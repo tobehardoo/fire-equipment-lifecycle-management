@@ -1,6 +1,10 @@
 package com.motorparts.config;
 
+import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.reflection.MetaObject;
 import org.springframework.context.annotation.Bean;
@@ -44,12 +48,31 @@ public class MyBatisPlusConfig {
     }
 
     /**
+     * 分页与乐观锁拦截器。
+     *
+     * <p>本项目自建了 {@code sqlSessionFactory}，MyBatis-Plus 的自动配置会退让，
+     * 因此拦截器必须显式注册到该工厂，否则 {@code selectPage} 不会追加 LIMIT，
+     * {@code @Version} 也不会生效。
+     *
+     * <p>顺序遵循官方建议：先分页，后乐观锁。
+     */
+    @Bean
+    public MybatisPlusInterceptor mybatisPlusInterceptor() {
+        MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
+        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
+        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
+        return interceptor;
+    }
+
+    /**
      * SqlSessionFactory 配置
      */
     @Bean
-    public MybatisSqlSessionFactoryBean sqlSessionFactory(DataSource dataSource) throws Exception {
+    public MybatisSqlSessionFactoryBean sqlSessionFactory(DataSource dataSource,
+                                                         MybatisPlusInterceptor mybatisPlusInterceptor) throws Exception {
         MybatisSqlSessionFactoryBean sqlSessionFactory = new MybatisSqlSessionFactoryBean();
         sqlSessionFactory.setDataSource(dataSource);
+        sqlSessionFactory.setPlugins(mybatisPlusInterceptor);
         // 不需要设置Mapper文件的位置，因为我们使用的是注解方式
         return sqlSessionFactory;
     }
