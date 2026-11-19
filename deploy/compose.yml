@@ -1,0 +1,200 @@
+name: firesafety
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-pg-conn: &pg-conn
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: langgraph_db
+  DB_USER: ${POSTGRES_USER:-firesafety}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+  DB_SSLMODE: disable
+  MYAGENT_AUTH_PG_HOST: postgres
+  MYAGENT_AUTH_PG_PORT: "5432"
+  MYAGENT_AUTH_PG_DATABASE: myagent_auth
+  MYAGENT_AUTH_PG_USER: ${POSTGRES_USER:-firesafety}
+  MYAGENT_AUTH_PG_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+
+x-model: &model
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?DEEPSEEK_API_KEY 未设置}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+
+x-sandbox: &sandbox
+  OPEN_SANDBOX_HOST: ${OPEN_SANDBOX_HOST:-host.docker.internal}
+  OPEN_SANDBOX_PORT: "18083"
+  OPEN_SANDBOX_API_KEY: ${OPEN_SANDBOX_API_KEY:-}
+  OPEN_SANDBOX_IMAGE: myagent-sandbox:1
+  OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS: "120"
+  OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS: "86400"
+  OPEN_SANDBOX_PREWARM_ENABLED: "false"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-firesafety}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+      POSTGRES_DB: fire_safety_db
+      TZ: ${TZ:-Asia/Shanghai}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=60
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=64MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-firesafety} -d fire_safety_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [firesafety]
+    logging: *default-logging
+
+  java-backend:
+    build:
+      context: ..
+      dockerfile: deploy/docker/java.Dockerfile
+    image: firesafety-java:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fire_safety_db
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-firesafety}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+      FIRESAFETY_INIT_ENABLED: "true"
+      FIRESAFETY_INIT_INSERT_SAMPLE_DATA: ${INSERT_SAMPLE_DATA:-false}
+      TZ: ${TZ:-Asia/Shanghai}
+    networks: [firesafety]
+    logging: *default-logging
+
+  mcp:
+    image: firesafety-api:${TAG:-local}
+    build:
+      context: ..
+      dockerfile: deploy/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      java-backend:
+        condition: service_started
+    command: ["python", "-m", "mcp_server.server_main"]
+    environment:
+      MYAGENT_MCP_HOST: 0.0.0.0
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      TZ: ${TZ:-Asia/Shanghai}
+    networks: [firesafety]
+    logging: *default-logging
+
+  async-agent:
+    image: firesafety-api:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /app
+    command:
+      - python
+      - -m
+      - langgraph_cli
+      - dev
+      - --config
+      - langgraph.json
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18082"
+      - --n-jobs-per-worker
+      - "10"
+      - --allow-blocking
+      - --no-browser
+      - --no-reload
+    environment:
+      <<: [*pg-conn, *model, *sandbox]
+      MYAGENT_MCP_HOST: mcp
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      MODELSCOPE_CHARTS_MCP_TOKEN: ${MODELSCOPE_CHARTS_MCP_TOKEN:-}
+      MODELSCOPE_BING_SEARCH_MCP_TOKEN: ${MODELSCOPE_BING_SEARCH_MCP_TOKEN:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [firesafety]
+    logging: *default-logging
+
+  api:
+    image: firesafety-api:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mcp:
+        condition: service_started
+      async-agent:
+        condition: service_started
+    command:
+      - uvicorn
+      - api.chat:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18000"
+      - --workers
+      - "1"
+      - --no-server-header
+    environment:
+      <<: [*pg-conn, *model, *sandbox]
+      MYAGENT_BACKEND_HOST: 0.0.0.0
+      MYAGENT_BACKEND_PORT: "18000"
+      MYAGENT_MCP_HOST: mcp
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      MYAGENT_ASYNC_AGENT_PROTOCOL_URL: http://async-agent:18082
+      MYAGENT_ASYNC_CHART_URL: http://async-agent:18082
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      MODELSCOPE_BING_SEARCH_MCP_TOKEN: ${MODELSCOPE_BING_SEARCH_MCP_TOKEN:-}
+      MODELSCOPE_CHARTS_MCP_TOKEN: ${MODELSCOPE_CHARTS_MCP_TOKEN:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - runtime:/app/runtime
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [firesafety]
+    logging: *default-logging
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../frontend/dist:/usr/share/nginx/html:ro
+    networks: [firesafety]
+    logging: *default-logging
+
+networks:
+  firesafety:
+    driver: bridge
+
+volumes:
+  pgdata:
+  runtime:

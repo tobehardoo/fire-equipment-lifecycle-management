@@ -1,0 +1,37 @@
+# 构建上下文为仓库根目录，本文件必须放在根目录才会生效。
+# 密钥与开发产物不进入镜像。
+
+.env
+.env.*
+!.env.example
+deploy/.env
+
+.git
+.gitattributes
+.github
+
+.workbuddy
+myagent
+.venv
+venv
+
+node_modules
+frontend/node_modules
+frontend/dist
+
+target
+java-backend/target
+
+__pycache__
+*.pyc
+*.pyo
+
+data
+doc
+docs
+tests
+sandbox
+runtime
+
+.vscode
+*.log
