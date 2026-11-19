@@ -43,6 +43,14 @@ public interface EquipmentItemService extends IService<EquipmentItem> {
     long countAvailable(Long modelId, Long locationId);
 
     /**
+     * 入库：待入库 → 在库。
+     *
+     * <p>器材由采购收货生成时处于"待入库"，验收合格后才进入在库，
+     * 这一步之后才可以被启用并绑定点位。
+     */
+    EquipmentItem inbound(Long id);
+
+    /**
      * 启用：在库 → 在用，绑定点位并按型号周期推导下次检验与维保日期。
      */
     EquipmentItem enable(Long id, Long locationId);

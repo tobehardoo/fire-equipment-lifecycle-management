@@ -32,6 +32,18 @@ public class PurchaseOrder extends BaseEntity {
     private String orderNumber;
 
     /**
+     * 来源采购申请ID
+     */
+    @TableField("request_id")
+    private Long requestId;
+
+    /**
+     * 供应商ID
+     */
+    @TableField("supplier_id")
+    private Long supplierId;
+
+    /**
      * 订单总金额
      */
     @TableField("total_amount")
@@ -70,6 +82,12 @@ public class PurchaseOrder extends BaseEntity {
      */
     @TableField("created_by")
     private Long createdBy;
+
+    /**
+     * 幂等键：Agent 重试时避免重复下单
+     */
+    @TableField("idempotency_key")
+    private String idempotencyKey;
 
     /**
      * 备注
@@ -138,6 +156,30 @@ public class PurchaseOrder extends BaseEntity {
 
     public void setCreatedBy(Long createdBy) {
         this.createdBy = createdBy;
+    }
+
+    public Long getRequestId() {
+        return requestId;
+    }
+
+    public void setRequestId(Long requestId) {
+        this.requestId = requestId;
+    }
+
+    public Long getSupplierId() {
+        return supplierId;
+    }
+
+    public void setSupplierId(Long supplierId) {
+        this.supplierId = supplierId;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public String getRemark() {

@@ -317,3 +317,15 @@ CREATE TABLE IF NOT EXISTS todo (
 CREATE INDEX IF NOT EXISTS idx_todo_status_due ON todo (status, due_date);
 CREATE INDEX IF NOT EXISTS idx_todo_priority ON todo (priority);
 COMMENT ON TABLE todo IS '器材待办：同一器材同类型同到期日只允许一条';
+
+-- ------------------------------------------------------------
+-- 器材编号序列：FE-{年份}-{四位序号}
+-- 起始值避开演示数据的 0001~0012，续号即可
+-- ------------------------------------------------------------
+CREATE SEQUENCE IF NOT EXISTS equipment_no_seq START WITH 13;
+
+-- ------------------------------------------------------------
+-- 单号序列：采购申请 PR-{年}-{四位}，采购单 PO-{年}-{四位}
+-- ------------------------------------------------------------
+CREATE SEQUENCE IF NOT EXISTS purchase_request_no_seq START WITH 1;
+CREATE SEQUENCE IF NOT EXISTS purchase_order_no_seq START WITH 1;

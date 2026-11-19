@@ -118,6 +118,15 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public EquipmentItem inbound(Long id) {
+        EquipmentItem item = requireItem(id);
+        return transition(item, EquipmentStatusEnum.IN_STOCK, LifecycleEventTypeEnum.INBOUND,
+                Map.of(), target -> {
+                });
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public EquipmentItem enable(Long id, Long locationId) {
         PlacementLocation location = requireLocation(locationId);
         EquipmentItem item = requireItem(id);
