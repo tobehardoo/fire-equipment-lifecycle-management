@@ -72,7 +72,7 @@ flowchart LR
 - 用户请求先进入前端和 FastAPI，再由主 Agent 决定直接回答、调用工具或委派子 Agent。
 - 同步采购订单子 Agent 参与主会话的执行和恢复；默认通用能力由 DeepAgents 框架提供；异步采购分析子 Agent 通过独立 Agent Protocol 运行，完成后将结果写回主会话。
 - PostgreSQL 保存会话索引、长期记忆、沙箱 ID 绑定和 LangGraph checkpoint；图表 HTML 保存在宿主运行时 artifact 目录，checkpoint 只保存资源标识。
-- OpenSandbox 提供按用户复用的文件与命令执行环境；服务启动时默认还会后台预热一个未分配实例。它是独立准备的外部服务，不在统一启动器托管的五个进程之内。MySQL 负责认证用户和登录会话，PostgreSQL 负责 Agent Store、Checkpointer、任务归属和报告元数据。
+- OpenSandbox 提供按用户复用的文件与命令执行环境；服务启动时默认还会后台预热一个未分配实例。它是独立准备的外部服务，不在统一启动器托管的五个进程之内。PostgreSQL 是唯一的关系型存储：认证用户与会话、业务数据、Agent Store、Checkpointer、任务归属和报告元数据都在同一个实例中。
 
 **推荐阅读入口**
 
@@ -213,7 +213,7 @@ Vite 的 API 代理读取后端端口，但目标主机固定为 `127.0.0.1`；�
 - 后端使用项目已有的 `myagent` 虚拟环境；Python 直接依赖统一记录在根目录 `requirements.txt`。在项目根目录执行 `uv pip install --python .\myagent\Scripts\python.exe -r requirements.txt` 可安装或校验运行环境中的依赖。
 - 前端依赖由 `frontend/package.json` 和 `frontend/package-lock.json` 描述。首次运行前可在 `frontend/` 目录执行 `npm install`，再使用统一启动器；可执行 `npm test` 运行 `frontend/tests/*.test.js` 的 Node 原生测试，并用 `npm run build` 验证构建。
 - Java 后端由 `java-backend/pom.xml` 描述，需要 JDK 17 或更高版本以及 Maven；可通过 `MYAGENT_JAVA_MAVEN_COMMAND` 指定 Maven 可执行文件。
-- 完整运行还需要 PostgreSQL、Java 后端依赖的 MySQL、异步 Agent Protocol、OpenSandbox 和模型服务，具体地址、密钥和模型配置以当前环境变量及根目录 `.env` 为准；OpenSandbox 客户端配置见 3.6。
+- 完整运行还需要 PostgreSQL、Java 后端依赖的 PostgreSQL、异步 Agent Protocol、OpenSandbox 和模型服务，具体地址、密钥和模型配置以当前环境变量及根目录 `.env` 为准；OpenSandbox 客户端配置见 3.6。
 - Python 测试使用标准库 `unittest` 组织，可使用项目虚拟环境运行：
 
   ```powershell
@@ -270,7 +270,7 @@ sequenceDiagram
 | 对话消息和执行状态 | PostgreSQL Checkpointer | 按 `thread_id` 保存和恢复对话状态、中断状态及工具执行状态。 |
 | 图表文件 | `runtime/visualizations/` | 保存 HTML 或历史图片 artifact，checkpoint 只保存 artifact 标识。 |
 | Markdown 报告 | 用户共享沙箱 `/analysis/` | 保存报告正文；Store 只保存报告元数据和用户归属。 |
-| 认证用户与会话 | MySQL | 保存账号、密码哈希和会话 token 摘要。 |
+| 认证用户与会话 | PostgreSQL | 保存账号、密码哈希和会话 token 摘要。 |
 
 同一用户的多个 `thread_id` 共用进程内的主 Agent，但 `thread_id` 会写入每次调用的 LangGraph 配置，因此不同会话使用不同的 checkpoint。不同 `user_id` 会创建不同的用户分组，长期记忆也使用不同的 Store 命名空间。
 
@@ -320,7 +320,7 @@ sequenceDiagram
 
 ## 1.4 用户认证与登录会话
 
-系统使用 MySQL 保存用户账号和持久化登录会话，前端进入聊天界面前会先验证当前会话。认证接口由 `src/api/auth.py` 提供，认证模型集中定义在 `src/agent/schema.py`。
+系统使用 PostgreSQL 保存用户账号和持久化登录会话，前端进入聊天界面前会先验证当前会话。认证接口由 `src/api/auth.py` 提供，认证模型集中定义在 `src/agent/schema.py`。
 
 ### 注册与登录
 
@@ -351,7 +351,7 @@ sequenceDiagram
 sequenceDiagram
     participant WEB as Vue 前端
     participant API as FastAPI
-    participant DB as MySQL
+    participant DB as PostgreSQL
     participant COOKIE as HttpOnly Cookie
 
     WEB->>API: GET /auth/captcha
@@ -1764,7 +1764,7 @@ sequenceDiagram
 | `POST /chat/stream` | `message`、`user_id`、`name`、`thread_id` | `ChatRequest` 兼容 `name` 和 `username`，优先使用 `username`，其次使用 `name`，最后回退到 `user_id`。 |
 | `POST /chat/{thread_id}/resume` | `user_id`、`username`、`resume` | 恢复流程使用归一化后的 `username` 和原 checkpoint。 |
 
-`thread_id` 可选；没有传入时，后端生成新的 ID。显式指定时必须已有属于当前用户的会话索引，不能提交任意陌生 ID 当作新会话。当前 `App.vue` 在加载时通过 `/auth/me` 校验 HttpOnly Cookie；无效或缺失时会清理本地身份并显示登录页。认证用户与会话保存在 MySQL 的 `myagent_auth` 库中，连接参数从 `.env` 的 `MYAGENT_AUTH_MYSQL_*` 读取；`.env.example` 只提供不含凭据的模板。账号为 6-20 位数字，密码为 8-64 位；注册需要一次性数字验证码，登录仅校验账号密码。密码以随机盐 PBKDF2 哈希保存，会话数据库中仅保存 Cookie 的 SHA-256 摘要。
+`thread_id` 可选；没有传入时，后端生成新的 ID。显式指定时必须已有属于当前用户的会话索引，不能提交任意陌生 ID 当作新会话。当前 `App.vue` 在加载时通过 `/auth/me` 校验 HttpOnly Cookie；无效或缺失时会清理本地身份并显示登录页。认证用户与会话保存在 PostgreSQL 的 `myagent_auth` 库中，连接参数从 `.env` 的 `MYAGENT_AUTH_PG_*` 读取；`.env.example` 只提供不含凭据的模板。账号为 6-20 位数字，密码为 8-64 位；注册需要一次性数字验证码，登录仅校验账号密码。密码以随机盐 PBKDF2 哈希保存，会话数据库中仅保存 Cookie 的 SHA-256 摘要。
 
 恢复请求使用 `ResumeChatRequest`，携带 `resume` 对象。恢复前，后端会检查 `thread_id` 是否属于当前用户；会话不存在或无权访问时返回 404。
 
@@ -2243,7 +2243,7 @@ flowchart TD
 | --- | --- |
 | `App.vue` | 管理认证状态、当前会话、SSE、消息展示、中断恢复和异步任务轮询。 |
 | `chat.py` | 提供对话、SSE、中断恢复、图表 artifact 和 Markdown 报告接口，转换 Agent 事件为前端响应。 |
-| `auth.py` | 提供验证码、注册、登录、当前用户查询和退出登录接口，使用 MySQL 持久化认证用户与会话。 |
+| `auth.py` | 提供验证码、注册、登录、当前用户查询和退出登录接口，使用 PostgreSQL 持久化认证用户与会话。 |
 | `AgentLoader` | 初始化 Store/Checkpointer 和沙箱管理器，按用户获取沙箱与缓存主 Agent，并维护会话和异步任务索引。 |
 | `SandboxManager` | 单槽位预热，按用户复用/复连及访问续期，确认消失后重新分配；关闭仅销毁未分配预热实例。 |
 | `SandboxBackendProxy` / `OpenSandboxBackend` | 保持图中 backend 引用稳定，转发文件传输与命令执行到远端实例。 |
@@ -2271,7 +2271,7 @@ flowchart TD
 普通工作文件与命令 -> 用户 OpenSandbox，不作为文件快照写入 checkpoint
 图表 HTML artifact  -> 宿主 runtime/visualizations/，由资源接口提供访问
 Markdown 报告正文   -> 用户共享沙箱 /analysis/，Store 仅保存报告元数据和用户归属
-认证用户与会话     -> MySQL，保存账号、密码哈希和会话 token 摘要
+认证用户与会话     -> PostgreSQL，保存账号、密码哈希和会话 token 摘要
 前端临时状态       -> App.vue 内存；localStorage 保存当前 thread_id 和侧边栏状态
 ```
 
