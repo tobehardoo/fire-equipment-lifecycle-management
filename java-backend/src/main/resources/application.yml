@@ -6,13 +6,12 @@ spring:
     allow-bean-definition-overriding: true
 
   datasource:
-    # PostgreSQL 无 createDatabaseIfNotExist，数据库需预先创建：
-    #   CREATE ROLE firesafety LOGIN PASSWORD 'firesafety_dev';
-    #   CREATE DATABASE fire_safety_db OWNER firesafety;
-    # 生产环境请改用环境变量或外部配置覆盖下面三项。
-    url: jdbc:postgresql://localhost:5432/fire_safety_db
-    username: firesafety
-    password: firesafety_dev
+    # PostgreSQL 无 createDatabaseIfNotExist，数据库需预先创建（见 deploy/init/00-databases.sql）。
+    # 默认值为本地开发配置；混合云部署经环境变量覆盖（SPRING_DATASOURCE_* 为 Spring 标准命名，
+    # start_web.py 经 load_dotenv 注入后由子进程继承）。sslmode=require 面向云端自签证书。
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/fire_safety_db?sslmode=disable}
+    username: ${SPRING_DATASOURCE_USERNAME:firesafety}
+    password: ${SPRING_DATASOURCE_PASSWORD:firesafety_dev}
     driver-class-name: org.postgresql.Driver
 
 mybatis-plus:

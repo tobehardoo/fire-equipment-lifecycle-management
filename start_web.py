@@ -20,6 +20,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_DIR = PROJECT_ROOT / "src"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 JAVA_BACKEND_DIR = PROJECT_ROOT / "java-backend"
+
+# 与 agent/config.py 读同一份 .env。必须在构造子进程环境之前执行：
+# Python 子服务会各自加载 .env，但 Java 子进程（mvn）只能继承本进程的
+# os.environ，若这里不加载，SPRING_DATASOURCE_* 等云端连接变量会丢失。
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(PROJECT_ROOT / ".env")
+
 def _detect_python() -> Path:
     """优先用显式环境变量，其次依次探测 .venv / myagent 两套常见布局。"""
     configured = os.environ.get("PYWEB_PYTHON")

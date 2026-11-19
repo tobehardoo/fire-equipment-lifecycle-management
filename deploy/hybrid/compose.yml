@@ -1,0 +1,61 @@
+# 混合拓扑（ADR 0008）：云主机只承载 PostgreSQL 与 OpenSandbox（宿主机进程）。
+# FastAPI、Java、MCP、异步 Agent 均在本地运行，经公网连接本实例。
+# 全栈上云的替代方案见 ../compose.yml（ADR 0007）。
+name: firesafety-hybrid
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    # 2C2G 内存预算：OS ~160M + dockerd ~110M + OpenSandbox 服务端 ~150M
+    # + 本容器 ~250M，峰值再加单个沙箱容器 500-700M。shared_buffers 压到
+    # 128MB、连接数压到 40，差额交给 swap（install.sh 已建 2G swap）。
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=40
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=48MB
+      # 自签证书由 install.sh 生成；本地连接统一走 sslmode=require（加密不验签）。
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-firesafety}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+      POSTGRES_DB: fire_safety_db
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      # 本地服务需要经公网直连，端口必须发布。访问控制依赖两层：
+      # 阿里云防火墙把 5432 的来源限制为家庭出口 IP；账号密码为强口令。
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+      - ./certs:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-firesafety} -d fire_safety_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: *default-logging
+
+networks:
+  default:
+    name: firesafety-hybrid
+
+volumes:
+  pgdata:
