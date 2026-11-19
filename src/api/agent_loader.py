@@ -362,7 +362,7 @@ class AgentLoader:
         # 空文件不是有效报告；返回空值让 API 给出明确的 404，而不是下载一个空附件。
         if response.error or not response.content:
             return None
-        return str(metadata.get("filename") or "procurement-analysis.md"), bytes(response.content)
+        return str(metadata.get("filename") or "compliance-analysis.md"), bytes(response.content)
 
     async def publish_async_task_result(
         self,

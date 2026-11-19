@@ -5,24 +5,34 @@ from mcp_server.server_config import MCP_HOST, MCP_PORT, MCP_PATH
 
 # 创建 FastMCP 实例，注入生命周期管理器
 mcp = FastMCP(
-    name="Java-Backend-MCP-Server",
-    instructions="调用 Java 后端 REST API 的工具集，支持按业务分组访问",
-    version="1.0.0",
+    name="Fire-Safety-ERP-MCP-Server",
+    instructions=(
+        "消防器材台账系统的业务工具集。"
+        "查询类：equipment_search / equipment_detail / equipment_availability / "
+        "model_query / location_query / supplier_query / todo_due_list / todo_overdue_list / "
+        "todo_count / inspection_history / purchase_order_query / purchase_order_lines。"
+        "动作类：equipment_enable / equipment_transfer / equipment_pending_scrap / "
+        "equipment_scrap / inspection_submit / purchase_request_create / "
+        "purchase_order_convert / purchase_order_receive。"
+    ),
+    version="2.0.0",
     lifespan=mcp_lifespan # 关键配置
 )
 
 # 导入各个分组的注册函数
-from mcp_server.tools.suppliers_tools import register_supplier_tools
-from mcp_server.tools.parts_tools import register_parts_tools
-from mcp_server.tools.order_tools import register_order_tools
-from mcp_server.tools.inventory_tools import register_inventory_tools
+from mcp_server.tools.equipment_tools import register_equipment_tools
+from mcp_server.tools.reference_tools import register_reference_tools
+from mcp_server.tools.inspection_tools import register_inspection_tools
+from mcp_server.tools.purchase_tools import register_purchase_tools
+from mcp_server.tools.todo_tools import register_todo_tools
 
 
 # 注册所有分组
-register_supplier_tools(mcp)
-register_parts_tools(mcp)
-register_order_tools(mcp)
-register_inventory_tools(mcp)
+register_equipment_tools(mcp)
+register_reference_tools(mcp)
+register_inspection_tools(mcp)
+register_purchase_tools(mcp)
+register_todo_tools(mcp)
 
 
 def main():

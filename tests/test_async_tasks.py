@@ -203,10 +203,10 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
     def test_removes_internal_artifact_references_from_task_report(self) -> None:
         """图表链接由响应字段提供，报告正文不能泄露资源标识或沙箱路径。"""
         content = _sanitize_task_content(
-            "结论：采购金额集中。\n• **资源 ID**： abcdef0123456789abcdef0123456789\n"
-            "• **静态 HTML 文件**： /mnt/procurement_chart.html\n建议：复核大额订单。"
+            "结论：超期器材集中。\n• **资源 ID**： abcdef0123456789abcdef0123456789\n"
+            "• **静态 HTML 文件**： /mnt/compliance_chart.html\n建议：优先处理超期器材。"
         )
-        self.assertEqual(content, "结论：采购金额集中。\n建议：复核大额订单。")
+        self.assertEqual(content, "结论：超期器材集中。\n建议：优先处理超期器材。")
 
     def test_extracts_only_standard_sandbox_report_path(self) -> None:
         """下载登记只能接受子 Agent 输出的标准沙箱报告路径。"""

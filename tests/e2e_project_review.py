@@ -81,7 +81,7 @@ async def main() -> None:
 
         events = await stream_events(client, "/chat/stream", {
             **request,
-            "message": "这是采购子 Agent 中断恢复验收。请委派 procurement_order 准备采购需求；目前没有供应商、配件和数量，请它调用 request_additional_info 索取缺失信息。不查询或修改 ERP，不创建订单。",
+            "message": "这是台账子 Agent 中断恢复验收。请委派 equipment_ledger 处理一次器材调拨；目前没有器材编号也没有目标点位，请它调用 request_additional_info 索取缺失信息。不查询或修改台账。",
         })
         delegation = next((event for event in events
                            if event["type"] == "tool_start" and event.get("tool_name") == "task"), None)
@@ -93,7 +93,7 @@ async def main() -> None:
         events = await stream_events(client, f"/chat/{thread_id}/resume", {
             "user_id": USER_ID, "username": "回归测试",
             "resume": {interrupt["interrupt_id"]: {
-                "information": "取消本次采购需求收集。这只是中断恢复测试，验收编号 NESTED-42。请结束子任务，不再追问，不查询或修改 ERP，不创建订单。",
+                "information": "取消本次调拨。这只是中断恢复测试，验收编号 NESTED-42。请结束子任务，不再追问，不查询或修改台账。",
             }},
         })
         assert not any(event["type"] == "interrupt" for event in events), events
@@ -105,7 +105,7 @@ async def main() -> None:
 
         events = await stream_events(client, "/chat/stream", {
             **request,
-            "message": "请通过 start_async_task 委派 procurement_analyst，用合成测试数据生成柱状图：A=2、B=5、C=3，标题为项目验收图。不查询或修改 ERP。",
+            "message": "请通过 start_async_task 委派 compliance_inspector，用合成测试数据生成柱状图：A=2、B=5、C=3，标题为项目验收图。不查询或修改台账。",
         })
         task_ids = []
         for event in events:

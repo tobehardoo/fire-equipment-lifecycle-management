@@ -97,11 +97,11 @@ async def _extract_memory_update(
     ai_summary: str,
 ) -> tuple[str, dict[str, Any]]:
     """从本轮对话提取近期查询及用户明确表达的开放偏好增量。"""
-    prompt = f"""Extract long-term memory updates from this ERP procurement exchange.
+    prompt = f"""Extract long-term memory updates from this fire-safety equipment ledger exchange.
 
 Return only JSON: {{"query": "", "preferred": {{}}}}.
-"query" is one concise ERP request summary in the user's language, at most 80
-characters, with no invented facts. Use "" when this is not an ERP request.
+"query" is one concise equipment ledger request summary in the user's language, at most 80
+characters, with no invented facts. Use "" when this is not an equipment ledger request.
 "preferred" is an open object: extract only stable preferences that the user
 explicitly states for future interactions. Keys are not predefined; use concise,
 meaningful keys that fit the preference. Do not infer preferences from a one-time

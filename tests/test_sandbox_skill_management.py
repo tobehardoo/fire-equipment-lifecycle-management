@@ -21,7 +21,7 @@ from agent.tools.sandbox_skill_management import MAX_BYTES, _local_path, _runtim
 from agent.backends.skill_sync import SANDBOX_MANIFEST_PATH, SandboxSkillSynchronizer
 
 
-def verify_real_sandbox_skill_flow(backend, subagent_name: str = "procurement_order") -> dict:
+def verify_real_sandbox_skill_flow(backend, subagent_name: str = "equipment_ledger") -> dict:
     """
     显式调用才执行真实沙箱验证；本地使用临时根，远端只操作唯一测试技能。
 
@@ -221,17 +221,17 @@ class SandboxSkillTests(unittest.TestCase):
         """列表查询应先同步本地固定技能，避免旧用户沙箱返回空列表。"""
         self.skill(
             self.local,
-            "subagents/procurement_analyst/procurement-analysis",
+            "subagents/compliance_inspector/compliance-analysis",
             description="采购订单分析与报告",
         )
-        skill_directory = self.local / "subagents/procurement_analyst/procurement-analysis"
+        skill_directory = self.local / "subagents/compliance_inspector/compliance-analysis"
         (skill_directory / "SKILL.md").write_text(
-            "---\nname: procurement-analysis\ndescription: 采购订单分析与报告\n---\n",
+            "---\nname: compliance-analysis\ndescription: 采购订单分析与报告\n---\n",
             encoding="utf-8",
         )
         (skill_directory / "metadata.json").write_text(
             json.dumps(
-                {"name": "procurement-analysis", "description": "采购订单分析与报告"},
+                {"name": "compliance-analysis", "description": "采购订单分析与报告"},
                 ensure_ascii=False,
             ),
             encoding="utf-8",
@@ -241,18 +241,18 @@ class SandboxSkillTests(unittest.TestCase):
         synchronizer = SandboxSkillSynchronizer(self.local, agents)
         tools = _skill_management_script.create_skill_management_tools(
             self.local,
-            {"procurement_analyst", "procurement_order"},
+            {"compliance_inspector", "equipment_ledger"},
             sandbox_backend=self.backend,
             synchronize=lambda: synchronizer.sync(self.backend),
         )
 
-        result = json.loads(tools[2].invoke({"subagent_name": "procurement_analyst"}))
+        result = json.loads(tools[2].invoke({"subagent_name": "compliance_inspector"}))
 
         self.assertEqual(
-            result["procurement_analyst"],
+            result["compliance_inspector"],
             [{
-                "skill_name": "procurement-analysis",
-                "name": "procurement-analysis",
+                "skill_name": "compliance-analysis",
+                "name": "compliance-analysis",
                 "description": "采购订单分析与报告",
             }],
         )

@@ -28,27 +28,27 @@ class AsyncSubagentRegistration:
     launch_instruction: str
 
 
-async def _load_procurement_analyst_tools() -> list[Any]:
-    """加载异步采购分析、图表与报告所需的只读业务工具。"""
-    common_tools, order_tools = await load_mcp_tools()
+async def _load_compliance_inspector_tools() -> list[Any]:
+    """加载异步合规巡检、图表与报告所需的只读业务工具。"""
+    common_tools, erp_tools = await load_mcp_tools()
     chart_tools = create_chart_tools(await load_chart_mcp_tools())
-    return [*chart_tools, *order_tools, *common_tools]
+    return [*chart_tools, *erp_tools, *common_tools]
 
 
 ASYNC_SUBAGENTS: dict[str, AsyncSubagentRegistration] = {
-    "procurement_analyst": AsyncSubagentRegistration(
-        name="procurement_analyst",
-        graph_id="procurement_analyst_async",
+    "compliance_inspector": AsyncSubagentRegistration(
+        name="compliance_inspector",
+        graph_id="compliance_inspector_async",
         description=(
-            "异步采购分析器。负责只读订单检索、外部信息检索、采购分析、交互式 "
-            "HTML 图表和沙箱 Markdown 报告。"
+            "异步合规巡检器。负责到期与超期盘点、巡检历史梳理、合规风险分析、"
+            "交互式 HTML 图表和沙箱 Markdown 报告。只读，不执行写操作。"
         ),
-        config_path=Path(__file__).parent / "configs" / "procurement_analyst.yaml",
-        tool_loader=_load_procurement_analyst_tools,
+        config_path=Path(__file__).parent / "configs" / "compliance_inspector.yaml",
+        tool_loader=_load_compliance_inspector_tools,
         launch_instruction=(
-            "处理需要采购分析、市场调研、趋势、对比或图表的 ERP 任务时，"
-            "必须使用 `start_async_task` 启动 `procurement_analyst`。不要同步委派；"
-            "子 Agent 负责查询、搜索、分析、图表和报告；用户要求报告时，必须由它写入沙箱并返回"
+            "处理需要合规盘点、到期/超期分析、巡检历史梳理、趋势对比或图表的任务时，"
+            "必须使用 `start_async_task` 启动 `compliance_inspector`。不要同步委派；"
+            "子 Agent 负责查询、分析、图表和报告；用户要求报告时，必须由它写入沙箱并返回"
             "标准 REPORT_PATH。任务 ID 仅供系统轮询，不得向用户展示。完成后的图表和报告会自动写回当前会话。"
         ),
     ),
@@ -83,7 +83,7 @@ def get_async_subagent_instructions() -> str:
         for registration in ASYNC_SUBAGENTS.values()
     )
     return f"""
-## 异步采购分析任务
+## 异步合规巡检任务
 
 {instructions}
 """.strip()

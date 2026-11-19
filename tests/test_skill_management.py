@@ -24,7 +24,7 @@ _update_subagent_skill = _skill_management_script._update_subagent_skill
 _download_skill = _skill_management_script._download_skill
 
 
-SUBAGENT_NAMES = {"procurement_order"}
+SUBAGENT_NAMES = {"equipment_ledger"}
 
 
 def write_standard_skill(skill_directory: Path, name: str, description: str) -> None:
@@ -55,12 +55,12 @@ class SkillManagementTests(unittest.TestCase):
             target_directory = _assign_skill(
                 skills_root,
                 "inventory-guide",
-                "procurement_order",
+                "equipment_ledger",
                 SUBAGENT_NAMES,
             )
             result = _list_subagent_skills(
                 skills_root,
-                "procurement_order",
+                "equipment_ledger",
                 SUBAGENT_NAMES,
             )
 
@@ -69,7 +69,7 @@ class SkillManagementTests(unittest.TestCase):
             self.assertEqual(
                 result,
                 {
-                    "procurement_order": [
+                    "equipment_ledger": [
                         {
                             "skill_name": "inventory-guide",
                             "name": "库存指引",
@@ -103,13 +103,13 @@ class SkillManagementTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             skills_root = Path(temporary_directory)
             _ensure_skill_directories(skills_root, SUBAGENT_NAMES)
-            skill_directory = skills_root / "subagents" / "procurement_order" / "obsolete-guide"
+            skill_directory = skills_root / "subagents" / "equipment_ledger" / "obsolete-guide"
             write_standard_skill(skill_directory, "旧指引", "待移除。")
 
             _delete_subagent_skill(
                 skills_root,
                 "obsolete-guide",
-                "procurement_order",
+                "equipment_ledger",
                 SUBAGENT_NAMES,
             )
 
@@ -135,7 +135,7 @@ class SkillManagementTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             skills_root = Path(temporary_directory)
             _ensure_skill_directories(skills_root, SUBAGENT_NAMES)
-            skill_directory = skills_root / "subagents" / "procurement_order" / "inventory-guide"
+            skill_directory = skills_root / "subagents" / "equipment_ledger" / "inventory-guide"
             write_standard_skill(skill_directory, "旧库存指引", "旧版本说明。")
 
             with patch.object(
@@ -147,7 +147,7 @@ class SkillManagementTests(unittest.TestCase):
                     _update_subagent_skill(
                         skills_root,
                         "https://example.com/inventory-guide.zip",
-                        "procurement_order",
+                        "equipment_ledger",
                         SUBAGENT_NAMES,
                     )
 

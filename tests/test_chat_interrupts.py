@@ -71,14 +71,14 @@ class ChatInterruptTests(unittest.TestCase):
         """
         source = _get_stream_source(
             {"ns": ("tools:task:child",)},
-            {"lc_agent_name": "procurement_analyst"},
+            {"lc_agent_name": "compliance_inspector"},
         )
 
-        self.assertEqual(source, "procurement_analyst")
+        self.assertEqual(source, "compliance_inspector")
 
     def test_hides_regular_subagent_events_from_the_user_stream(self) -> None:
         """子图文本和工具事件不应作为用户消息发送。"""
-        self.assertTrue(_is_subagent_stream("procurement_order"))
+        self.assertTrue(_is_subagent_stream("equipment_ledger"))
         self.assertTrue(_is_subagent_stream("subagent"))
         self.assertFalse(_is_subagent_stream("main"))
 
@@ -94,13 +94,13 @@ class ChatInterruptTests(unittest.TestCase):
     def test_reads_subagent_name_from_task_arguments(self) -> None:
         """task 参数应把子 Agent 原名传入 SSE 事件。"""
         self.assertEqual(
-            _get_subagent_name("{'subagent_type': 'procurement_analyst'}"),
-            "procurement_analyst",
+            _get_subagent_name("{'subagent_type': 'compliance_inspector'}"),
+            "compliance_inspector",
         )
 
     def test_serializes_structured_tool_args_as_json(self) -> None:
         """前端应能从 SSE 参数中稳定读取任务描述。"""
         self.assertEqual(
-            _serialize_tool_args({"subagent_type": "procurement_order", "description": "查询订单"}),
-            '{"subagent_type": "procurement_order", "description": "查询订单"}',
+            _serialize_tool_args({"subagent_type": "equipment_ledger", "description": "查询器材台账"}),
+            '{"subagent_type": "equipment_ledger", "description": "查询器材台账"}',
         )

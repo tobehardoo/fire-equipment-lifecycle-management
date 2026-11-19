@@ -2,7 +2,7 @@
   "$schema": "https://langgra.ph/schema.json",
   "dependencies": ["."],
   "graphs": {
-    "procurement_analyst_async": "./src/agent/subagents/async_entry.py:procurement_analyst_agent"
+    "compliance_inspector_async": "./src/agent/subagents/async_entry.py:compliance_inspector_agent"
   },
   "env": ".env"
 }

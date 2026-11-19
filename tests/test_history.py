@@ -72,7 +72,7 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
                             "id": "task-1",
                             "name": "task",
                             "args": {
-                                "subagent_type": "procurement_order",
+                                "subagent_type": "equipment_ledger",
                                 "description": "查询供应商信息",
                             },
                         }
@@ -82,7 +82,7 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(messages[0].role, "delegation")
-        self.assertEqual(messages[0].source, "procurement_order")
+        self.assertEqual(messages[0].source, "equipment_ledger")
         self.assertEqual(messages[0].args, "")
         self.assertEqual(messages[0].content, "查询供应商信息")
 
@@ -139,14 +139,14 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
                         {
                             "id": "task-1",
                             "name": "task",
-                            "args": {"subagent_type": "procurement_order"},
+                            "args": {"subagent_type": "equipment_ledger"},
                         }
                     ],
                 ),
                 ToolMessage(content="内部订单处理报告", tool_call_id="task-1"),
                 AIMessage(
                     content="子 Agent 的内部文本",
-                    additional_kwargs={"source": "procurement_order"},
+                    additional_kwargs={"source": "equipment_ledger"},
                 ),
                 AIMessage(content="订单已创建。", additional_kwargs={"source": "main"}),
             ]
@@ -169,7 +169,7 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
                             "id": "async-task-1",
                             "name": "start_async_task",
                             "args": {
-                                "subagent_type": "procurement_analyst",
+                                "subagent_type": "compliance_inspector",
                                 "description": "生成采购趋势图",
                             },
                         }

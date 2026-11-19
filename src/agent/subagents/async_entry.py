@@ -86,7 +86,7 @@ def build_async_subagent_graph(name: str, sandbox_backend: SandboxBackendProxy) 
 
 
 @asynccontextmanager
-async def procurement_analyst_agent(runtime: ServerRuntime) -> AsyncIterator[Any]:
+async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[Any]:
     """
     只在执行上下文连接沙箱，并在图的生命周期结束后释放客户端。
     """
@@ -124,7 +124,7 @@ async def procurement_analyst_agent(runtime: ServerRuntime) -> AsyncIterator[Any
                 await asyncio.to_thread(sandbox.close)
                 raise
             proxy.replace_backend(backend)
-        yield build_async_subagent_graph("procurement_analyst", proxy)
+        yield build_async_subagent_graph("compliance_inspector", proxy)
     finally:
         await asyncio.to_thread(proxy.close)
 
@@ -133,10 +133,10 @@ try:
     # Agent Protocol 在已有事件循环中调用图工厂；MCP 工具必须在模块导入时
     # 预加载，避免工厂内嵌套 asyncio.run() 使每个后台任务立刻失败。
     _SUBAGENT_CONFIGS = {
-        "procurement_analyst": asyncio.run(_load_subagent_config("procurement_analyst")),
+        "compliance_inspector": asyncio.run(_load_subagent_config("compliance_inspector")),
     }
 except RuntimeError as exc:
     raise RuntimeError(
-        "无法加载异步子 Agent procurement_analyst 的工具。"
+        "无法加载异步子 Agent compliance_inspector 的工具。"
         "请确认其依赖的 MCP 服务可访问后再启动 Agent Protocol 服务。"
     ) from exc

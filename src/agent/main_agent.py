@@ -1,5 +1,5 @@
 
-"""组装单个用户可复用的采购主 Agent 图。
+"""组装单个用户可复用的器材台账主 Agent 图。
 
 本模块是 Agent 层的组合根：它选择后端、工具、子 Agent 和中间件，并将它们交给 ``create_deep_agent``。
 
@@ -51,11 +51,11 @@ from agent.middlewares.skill_management_visibility import (
 from agent.middlewares.skills_sync import SandboxSkillsMiddleware
 
 
-# 同步采购订单子 Agent 的声明式配置。加载器会校验其中列出的工具均已加载。
-PROCUREMENT_ORDER_CONFIG_PATH = (
-    Path(__file__).parent / "subagents" / "configs" / "procurement_order.yaml"
+# 同步器材台账子 Agent 的声明式配置。加载器会校验其中列出的工具均已加载。
+EQUIPMENT_LEDGER_CONFIG_PATH = (
+    Path(__file__).parent / "subagents" / "configs" / "equipment_ledger.yaml"
 )
-# 异步采购分析 Agent 运行在独立的 Agent Protocol 服务中。保留旧变量名兼容已有部署。
+# 异步合规巡检 Agent 运行在独立的 Agent Protocol 服务中。保留旧变量名兼容已有部署。
 ASYNC_AGENT_PROTOCOL_URL = os.getenv(
     "MYAGENT_ASYNC_AGENT_PROTOCOL_URL",
     os.getenv(
@@ -89,7 +89,7 @@ async def create_main_agent(
         已配置主工具、同步子 Agent、中间件和持久化后端的 DeepAgents 图。
 
     MCP 工具的发现包含异步客户端操作，因此工厂必须保持异步。订单子 Agent 和
-    异步采购分析任务共享当前用户的沙箱，但工具权限与会话状态彼此独立。
+    异步合规巡检任务共享当前用户的沙箱，但工具权限与会话状态彼此独立。
     """
     configurable = config.get("configurable", {})
     user_id = str(configurable.get("user_id", "anonymous"))
@@ -115,20 +115,20 @@ async def create_main_agent(
 
     # 公共 MCP 当前提供 web_search；订单 MCP 提供三个订单接口。订单子 Agent
     # 显式选择两组中的所需工具，主 Agent 只保留公共搜索和异步任务提交能力。
-    common_tools, order_tools = await load_mcp_tools()
+    common_tools, erp_tools = await load_mcp_tools()
 
     # 配置文件决定订单 Agent 的提示词、技能目录、订单工具和 interrupt_on 规则；
     # request_additional_info 是本地工具，用于必填信息不足时暂停原图等待用户补充。
-    procurement_order_subagent = load_subagent(
-        PROCUREMENT_ORDER_CONFIG_PATH,
-        [*order_tools, *common_tools],
+    equipment_ledger_subagent = load_subagent(
+        EQUIPMENT_LEDGER_CONFIG_PATH,
+        [*erp_tools, *common_tools],
         local_tools=[request_additional_info],
     )
-    procurement_order_subagent["middleware"] = [
+    equipment_ledger_subagent["middleware"] = [
         # 子 Agent 在执行前同步自身技能，不能读取上一个线程遗留的沙箱技能状态。
         SandboxSkillsMiddleware(
             backend=backend,
-            sources=procurement_order_subagent.get("skills", []),
+            sources=equipment_ledger_subagent.get("skills", []),
             synchronizer=skill_synchronizer,
         ),
         # 子 Agent 独立限制模型和工具调用次数；其预算不消耗主 Agent 的本次 run 配额。
@@ -142,7 +142,7 @@ async def create_main_agent(
 
     # 异步子 Agent 的图不嵌入主图。
     # 这里只生成 start_async_task 等提交工具，主 Agent 调用后立即返回 task_id；
-    # 异步服务完成采购分析、图表和报告；终态轮询只将其交付物登记到当前会话。
+    # 异步服务完成合规盘点、图表和报告；终态轮询只将其交付物登记到当前会话。
     async_subagents = get_async_subagent_specs(ASYNC_AGENT_PROTOCOL_URL)
     async_sandbox_tools = create_async_sandbox_tools(
         async_subagents,
@@ -154,7 +154,7 @@ async def create_main_agent(
     skill_management_tools = create_skill_management_tools(
         SKILLS_ROOT,
         {
-            procurement_order_subagent["name"],
+            equipment_ledger_subagent["name"],
             *(subagent["name"] for subagent in async_subagents),
         },
         sandbox_backend=sandbox_backend,
@@ -176,8 +176,8 @@ async def create_main_agent(
         memory=[AGENTS_MD_FILENAME],
         tools=main_tools,
         # 省略 general-purpose，保留 DeepAgents 的默认配置；订单子 Agent 是项目自定义
-        # 的同步业务能力，异步采购分析任务由 AsyncSubAgentMiddleware 自动注册。
-        subagents=[procurement_order_subagent, *async_subagents],
+        # 的同步业务能力，异步合规巡检任务由 AsyncSubAgentMiddleware 自动注册。
+        subagents=[equipment_ledger_subagent, *async_subagents],
         middleware=[
             # 将 ProcurementContext 中的用户身份与记忆路径加入模型可见的系统上下文。
             ContextInjectionMiddleware(),
@@ -196,7 +196,7 @@ async def create_main_agent(
                 tool_run_limit=MAIN_AGENT_TOOL_RUN_LIMIT,
                 enable_compaction_tool=True,
             ),
-            # 普通采购对话隐藏技能维护工具；仅技能相关请求临时获得这些工具 schema。
+            # 普通台账对话隐藏技能维护工具；仅技能相关请求临时获得这些工具 schema。
             SkillManagementVisibilityMiddleware(skill_management_tools),
             # after_agent 阶段先执行，用最终对话结果更新用户长期偏好和近期查询。
             MemoryUpdateMiddleware(SUMMARY_MODEL),
