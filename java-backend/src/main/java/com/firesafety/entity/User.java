@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotBlank;
 /**
  * 用户/员工实体类
  */
-@TableName("`user`")
+@TableName("app_user")
 public class User extends BaseEntity {
 
     /**

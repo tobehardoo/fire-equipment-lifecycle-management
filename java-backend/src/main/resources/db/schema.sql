@@ -1,330 +1,319 @@
 -- ============================================================
--- 消防器材全生命周期管理 表结构
+-- 消防器材全生命周期管理 表结构（PostgreSQL 16）
 -- ============================================================
 -- 由 DatabaseInitializer 在应用启动时执行，因此必须保持幂等：只建不删。
--- 需要重置演示数据时，先执行 DROP DATABASE fire_safety_db，再重启应用。
+-- 需要重置演示数据时，先 DROP DATABASE fire_safety_db，再重建空库并重启应用。
 --
 -- 领域语言见根目录 CONTEXT.md；关键取舍见 docs/adr/0001~0005。
 --
--- 表清单（13 主表 + 1 待办表）：
---   型号与器材   equipment_model / equipment_item
---   空间        placement_location
---   采购        purchase_request / purchase_order / order_detail / supplier
---   履约        logistics
---   生命周期    inspection_record / maintenance_record / lifecycle_event
---   系统        user / audit_log / todo
---
--- 注意：不存在 inventory 数量表。可用台数按 model + status 聚合，
--- 原因见 docs/adr/0003-equipment-item-replaces-quantity-inventory.md。
+-- 与 MySQL 版的差异：
+--   1. 自增主键用 bigserial；tinyint 用 smallint；datetime 用 timestamp。
+--   2. 不使用 ON UPDATE CURRENT_TIMESTAMP，update_time 由 MyBatis-Plus 填充。
+--   3. user 是 PostgreSQL 保留字，表名改为 app_user。
+--   4. 无数量库存表：可用台数按 model + status 聚合（ADR 0003）。
+--   5. JSON 载荷暂用 text 存储，避免 jsonb 与 MyBatis 的类型映射开销。
 -- ============================================================
-
-SET NAMES utf8mb4;
 
 -- ------------------------------------------------------------
 -- 型号：检验与使用年限的规则载体
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `equipment_model` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '型号ID',
-  `model_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '型号编码',
-  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '型号名称，如 手提式干粉灭火器 MFZ/ABC4',
-  `category` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '器材类别(灭火器/消火栓/火灾探测/应急照明/防火门/防烟面罩)',
-  `specification` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '规格参数',
-  `unit` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT '台' COMMENT '计量单位',
-  `purchase_price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '参考采购单价',
-  `supplier_id` bigint DEFAULT NULL COMMENT '常用供应商ID',
-  `inspection_cycle_days` int NOT NULL DEFAULT '365' COMMENT '检验周期(天)，0 表示免检',
-  `maintenance_cycle_days` int DEFAULT NULL COMMENT '维保周期(天)，NULL 表示无需定期维保',
-  `service_life_years` int NOT NULL DEFAULT '10' COMMENT '使用年限，超龄须报废',
-  `requires_pressure_test` tinyint NOT NULL DEFAULT '0' COMMENT '是否需试压(0-否, 1-是)',
-  `description` text COLLATE utf8mb4_unicode_ci COMMENT '说明与适用标准',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_model_code` (`model_code`),
-  KEY `idx_category` (`category`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='器材型号';
+CREATE TABLE IF NOT EXISTS equipment_model (
+    id                      bigserial PRIMARY KEY,
+    model_code              varchar(50)  NOT NULL UNIQUE,          -- 型号编码
+    name                    varchar(100) NOT NULL,                 -- 型号名称
+    category                varchar(50),                           -- 灭火器/消火栓/火灾探测/应急照明/防火门/防烟面罩
+    specification           varchar(200),                          -- 规格参数
+    unit                    varchar(20)  DEFAULT '台',              -- 计量单位
+    purchase_price          numeric(10, 2) NOT NULL DEFAULT 0.00,  -- 参考采购单价
+    supplier_id             bigint,                                -- 常用供应商
+    inspection_cycle_days   integer      NOT NULL DEFAULT 365,     -- 检验周期(天)，0 表示免检
+    maintenance_cycle_days  integer,                               -- 维保周期(天)，NULL 表示无需定期维保
+    service_life_years      integer      NOT NULL DEFAULT 10,      -- 使用年限，超龄须报废
+    requires_pressure_test  smallint     NOT NULL DEFAULT 0,       -- 是否需试压(0-否,1-是)
+    description             text,                                  -- 说明与适用标准
+    deleted                 smallint     DEFAULT 0,                -- 逻辑删除(0-未删,1-已删)
+    create_time             timestamp    DEFAULT CURRENT_TIMESTAMP,
+    update_time             timestamp    DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_equipment_model_category ON equipment_model (category);
+COMMENT ON TABLE equipment_model IS '器材型号：检验周期与使用年限的配置载体';
 
 -- ------------------------------------------------------------
 -- 器材个体：系统的一等公民，一台一行
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `equipment_item` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '器材ID',
-  `equipment_no` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '器材编号，唯一且终身不变',
-  `model_id` bigint NOT NULL COMMENT '型号ID',
-  `serial_no` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '出厂序列号',
-  `status` tinyint NOT NULL DEFAULT '10' COMMENT '阶段(10-待入库, 20-在库, 30-在用, 40-维保中, 50-待报废, 60-已报废)',
-  `location_id` bigint DEFAULT NULL COMMENT '当前点位ID，仅在用/待报废时非空',
-  `supplier_id` bigint DEFAULT NULL COMMENT '来源供应商ID',
-  `purchase_order_id` bigint DEFAULT NULL COMMENT '来源采购单ID',
-  `produced_at` date DEFAULT NULL COMMENT '出厂日期',
-  `enabled_at` datetime DEFAULT NULL COMMENT '启用时间，履历起点',
-  `expire_at` date NOT NULL COMMENT '报废期限(按型号使用年限推算)',
-  `next_inspection_at` date DEFAULT NULL COMMENT '下次检验日期',
-  `next_maintenance_at` date DEFAULT NULL COMMENT '下次维保日期',
-  `last_inspection_at` datetime DEFAULT NULL COMMENT '最近检验时间',
-  `last_maintenance_at` datetime DEFAULT NULL COMMENT '最近维保时间',
-  `version` int NOT NULL DEFAULT '0' COMMENT '乐观锁版本号',
-  `remark` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_equipment_no` (`equipment_no`),
-  KEY `idx_model_status` (`model_id`, `status`),
-  KEY `idx_location` (`location_id`),
-  KEY `idx_next_inspection` (`next_inspection_at`),
-  KEY `idx_next_maintenance` (`next_maintenance_at`),
-  KEY `idx_expire` (`expire_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='器材个体';
+CREATE TABLE IF NOT EXISTS equipment_item (
+    id                   bigserial PRIMARY KEY,
+    equipment_no         varchar(50) NOT NULL UNIQUE,     -- 器材编号，终身不变
+    model_id             bigint      NOT NULL,
+    serial_no            varchar(100),                    -- 出厂序列号
+    status               smallint    NOT NULL DEFAULT 10, -- 10待入库 20在库 30在用 40维保中 50待报废 60已报废
+    location_id          bigint,                          -- 当前点位，仅在用/待报废时非空
+    supplier_id          bigint,
+    purchase_order_id    bigint,
+    produced_at          date,
+    enabled_at           timestamp,                       -- 启用时间，履历起点
+    expire_at            date        NOT NULL,            -- 报废期限，按型号使用年限推算
+    next_inspection_at   date,
+    next_maintenance_at  date,
+    last_inspection_at   timestamp,
+    last_maintenance_at  timestamp,
+    version              integer     NOT NULL DEFAULT 0,  -- 乐观锁版本号
+    remark               varchar(500),
+    deleted              smallint    DEFAULT 0,
+    create_time          timestamp   DEFAULT CURRENT_TIMESTAMP,
+    update_time          timestamp   DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_equipment_item_model_status ON equipment_item (model_id, status);
+CREATE INDEX IF NOT EXISTS idx_equipment_item_location ON equipment_item (location_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_item_next_inspection ON equipment_item (next_inspection_at);
+CREATE INDEX IF NOT EXISTS idx_equipment_item_next_maintenance ON equipment_item (next_maintenance_at);
+CREATE INDEX IF NOT EXISTS idx_equipment_item_expire ON equipment_item (expire_at);
+COMMENT ON TABLE equipment_item IS '器材个体：可用台数由本表按型号与阶段聚合，不落数量字段';
 
 -- ------------------------------------------------------------
 -- 点位：器材部署的物理位置
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `placement_location` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '点位ID',
-  `location_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '点位编码，如 A-3F-东',
-  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '点位名称',
-  `building` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '楼栋',
-  `floor` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '楼层',
-  `area` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '区域',
-  `category_required` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '该点位应配器材类别，逗号分隔',
-  `responsible_user_id` bigint DEFAULT NULL COMMENT '点位责任人ID',
-  `description` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '说明',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_location_code` (`location_code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='点位';
+CREATE TABLE IF NOT EXISTS placement_location (
+    id                  bigserial PRIMARY KEY,
+    location_code       varchar(50)  NOT NULL UNIQUE,  -- 点位编码，如 A-3F-东
+    name                varchar(100) NOT NULL,
+    building            varchar(50),
+    floor               varchar(20),
+    area                varchar(50),
+    category_required   varchar(200),                  -- 应配器材类别，逗号分隔
+    responsible_user_id bigint,
+    description         varchar(500),
+    deleted             smallint     DEFAULT 0,
+    create_time         timestamp    DEFAULT CURRENT_TIMESTAMP,
+    update_time         timestamp    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE placement_location IS '点位：器材保护的区域，带责任人';
 
 -- ------------------------------------------------------------
 -- 供应商
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `supplier` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '供应商ID',
-  `supplier_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '供应商编码',
-  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '供应商名称',
-  `contact_person` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '联系人',
-  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '联系电话',
-  `email` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '邮箱',
-  `address` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '地址',
-  `credit_rating` char(1) COLLATE utf8mb4_unicode_ci DEFAULT 'B' COMMENT '信用评级(A-优秀, B-良好, C-一般, D-较差)',
-  `status` tinyint DEFAULT '1' COMMENT '合作状态(1-合作中, 2-已终止, 3-审核中)',
-  `delivery_on_time_rate` decimal(5,2) DEFAULT NULL COMMENT '交付准时率(%)，由历史采购单推算',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_supplier_code` (`supplier_code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='供应商';
+CREATE TABLE IF NOT EXISTS supplier (
+    id                    bigserial PRIMARY KEY,
+    supplier_code         varchar(50)  NOT NULL UNIQUE,
+    name                  varchar(100) NOT NULL,
+    contact_person        varchar(50),
+    phone                 varchar(20),
+    email                 varchar(100),
+    address               varchar(200),
+    credit_rating         char(1)      DEFAULT 'B',   -- A优秀 B良好 C一般 D较差
+    status                smallint     DEFAULT 1,     -- 1合作中 2已终止 3审核中
+    delivery_on_time_rate numeric(5, 2),              -- 交付准时率(%)
+    deleted               smallint     DEFAULT 0,
+    create_time           timestamp    DEFAULT CURRENT_TIMESTAMP,
+    update_time           timestamp    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE supplier IS '消防器材供应商';
 
 -- ------------------------------------------------------------
 -- 采购申请：意图表达，尚未承诺金额
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `purchase_request` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '申请ID',
-  `request_no` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请单号',
-  `model_id` bigint NOT NULL COMMENT '型号ID',
-  `quantity` int NOT NULL DEFAULT '1' COMMENT '申请数量',
-  `reason` tinyint NOT NULL DEFAULT '1' COMMENT '事由(1-补库, 2-新增点位, 3-报废替换)',
-  `target_location_id` bigint DEFAULT NULL COMMENT '目标点位ID',
-  `status` tinyint NOT NULL DEFAULT '10' COMMENT '状态(10-待审批, 20-已批准, 30-已驳回, 40-已转采购单)',
-  `applicant_id` bigint DEFAULT NULL COMMENT '申请人ID',
-  `approver_id` bigint DEFAULT NULL COMMENT '审批人ID',
-  `approved_at` datetime DEFAULT NULL COMMENT '审批时间',
-  `reject_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '驳回原因',
-  `source` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT 'MANUAL' COMMENT '来源(MANUAL-人工, AGENT-Agent提议, SCHEDULED-巡检生成)',
-  `remark` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_request_no` (`request_no`),
-  KEY `idx_status` (`status`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='采购申请';
+CREATE TABLE IF NOT EXISTS purchase_request (
+    id                 bigserial PRIMARY KEY,
+    request_no         varchar(50) NOT NULL UNIQUE,
+    model_id           bigint      NOT NULL,
+    quantity           integer     NOT NULL DEFAULT 1,
+    reason             smallint    NOT NULL DEFAULT 1,   -- 1补库 2新增点位 3报废替换
+    target_location_id bigint,
+    status             smallint    NOT NULL DEFAULT 10,  -- 10待审批 20已批准 30已驳回 40已转采购单
+    applicant_id       bigint,
+    approver_id        bigint,
+    approved_at        timestamp,
+    reject_reason      varchar(500),
+    source             varchar(20) DEFAULT 'MANUAL',     -- MANUAL/AGENT/SCHEDULED
+    remark             varchar(500),
+    deleted            smallint    DEFAULT 0,
+    create_time        timestamp   DEFAULT CURRENT_TIMESTAMP,
+    update_time        timestamp   DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_request_status ON purchase_request (status);
+COMMENT ON TABLE purchase_request IS '采购申请：批准后才允许转采购单';
 
 -- ------------------------------------------------------------
 -- 采购单
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `purchase_order` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '采购单ID',
-  `order_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '采购单号',
-  `request_id` bigint DEFAULT NULL COMMENT '来源申请ID',
-  `supplier_id` bigint DEFAULT NULL COMMENT '供应商ID',
-  `total_amount` decimal(12,2) DEFAULT '0.00' COMMENT '订单总金额',
-  `status` tinyint DEFAULT '10' COMMENT '状态(10-待审核, 20-已审核, 30-采购中, 40-已入库, 50-已取消)',
-  `order_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '下单时间',
-  `expected_delivery_date` date DEFAULT NULL COMMENT '预计交货日期',
-  `actual_delivery_date` date DEFAULT NULL COMMENT '实际交货日期',
-  `created_by` bigint DEFAULT NULL COMMENT '创建人ID',
-  `idempotency_key` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '幂等键，Agent 重试防重复下单',
-  `remark` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_order_number` (`order_number`),
-  UNIQUE KEY `uk_idempotency_key` (`idempotency_key`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='采购单';
+CREATE TABLE IF NOT EXISTS purchase_order (
+    id                     bigserial PRIMARY KEY,
+    order_number           varchar(50) NOT NULL UNIQUE,
+    request_id             bigint,
+    supplier_id            bigint,
+    total_amount           numeric(12, 2) DEFAULT 0.00,
+    status                 smallint    DEFAULT 10,       -- 10待审核 20已审核 30采购中 40已入库 50已取消
+    order_time             timestamp   DEFAULT CURRENT_TIMESTAMP,
+    expected_delivery_date date,
+    actual_delivery_date   date,
+    created_by             bigint,
+    idempotency_key        varchar(64) UNIQUE,           -- Agent 重试防重复下单
+    remark                 varchar(500),
+    deleted                smallint    DEFAULT 0,
+    create_time            timestamp   DEFAULT CURRENT_TIMESTAMP,
+    update_time            timestamp   DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE purchase_order IS '采购单：idempotency_key 承担 Agent 重试幂等';
 
-CREATE TABLE IF NOT EXISTS `order_detail` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '明细ID',
-  `order_id` bigint NOT NULL COMMENT '采购单ID',
-  `model_id` bigint NOT NULL COMMENT '型号ID',
-  `quantity` int NOT NULL DEFAULT '1' COMMENT '采购数量',
-  `unit_price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '采购单价',
-  `subtotal` decimal(12,2) NOT NULL DEFAULT '0.00' COMMENT '小计金额',
-  `inbound_quantity` int NOT NULL DEFAULT '0' COMMENT '已实体化入库数量',
-  `remark` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_order` (`order_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='采购单明细';
+-- ------------------------------------------------------------
+-- 采购单明细
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS order_detail (
+    id               bigserial PRIMARY KEY,
+    order_id         bigint NOT NULL,
+    model_id         bigint NOT NULL,
+    quantity         integer NOT NULL DEFAULT 1,
+    unit_price       numeric(10, 2) NOT NULL DEFAULT 0.00,
+    subtotal         numeric(12, 2) NOT NULL DEFAULT 0.00,
+    inbound_quantity integer NOT NULL DEFAULT 0,   -- 已实体化入库数量
+    remark           varchar(200),
+    deleted          smallint  DEFAULT 0,
+    create_time      timestamp DEFAULT CURRENT_TIMESTAMP,
+    update_time      timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_order_detail_order ON order_detail (order_id);
+COMMENT ON TABLE order_detail IS '采购单明细';
 
 -- ------------------------------------------------------------
 -- 物流
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `logistics` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '物流ID',
-  `order_id` bigint NOT NULL COMMENT '采购单ID',
-  `logistics_company` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '物流公司',
-  `tracking_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '运单号',
-  `ship_time` datetime DEFAULT NULL COMMENT '发货时间',
-  `estimated_arrival_time` datetime DEFAULT NULL COMMENT '预计到达时间',
-  `actual_arrival_time` datetime DEFAULT NULL COMMENT '实际到达时间',
-  `status` tinyint DEFAULT '1' COMMENT '状态(1-待发货, 2-运输中, 3-已签收, 4-异常)',
-  `receiver` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '收货人',
-  `remark` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_order` (`order_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='物流';
+CREATE TABLE IF NOT EXISTS logistics (
+    id                     bigserial PRIMARY KEY,
+    order_id               bigint NOT NULL,
+    logistics_company      varchar(100),
+    tracking_number        varchar(100),
+    ship_time              timestamp,
+    estimated_arrival_time timestamp,
+    actual_arrival_time    timestamp,
+    status                 smallint DEFAULT 1,   -- 1待发货 2运输中 3已签收 4异常
+    receiver               varchar(100),
+    remark                 varchar(500),
+    deleted                smallint DEFAULT 0,
+    create_time            timestamp DEFAULT CURRENT_TIMESTAMP,
+    update_time            timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_logistics_order ON logistics (order_id);
+COMMENT ON TABLE logistics IS '采购履约物流';
 
 -- ------------------------------------------------------------
 -- 巡检记录：不改变状态，只留痕
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `inspection_record` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '巡检记录ID',
-  `item_id` bigint NOT NULL COMMENT '器材ID',
-  `inspector_id` bigint DEFAULT NULL COMMENT '巡检人ID',
-  `inspected_at` datetime NOT NULL COMMENT '巡检时间',
-  `result` tinyint NOT NULL DEFAULT '1' COMMENT '结果(1-正常, 2-异常)',
-  `anomaly_desc` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '异常描述',
-  `photo_path` varchar(300) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '现场照片路径',
-  `source` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT 'MANUAL' COMMENT '来源(MANUAL-人工录入, AGENT_DRAFT-Agent预填待确认)',
-  `todo_id` bigint DEFAULT NULL COMMENT '关联待办ID',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_item_time` (`item_id`, `inspected_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='巡检记录';
+CREATE TABLE IF NOT EXISTS inspection_record (
+    id           bigserial PRIMARY KEY,
+    item_id      bigint      NOT NULL,
+    inspector_id bigint,
+    inspected_at timestamp   NOT NULL,
+    result       smallint    NOT NULL DEFAULT 1,  -- 1正常 2异常
+    anomaly_desc varchar(500),
+    photo_path   varchar(300),
+    source       varchar(20) DEFAULT 'MANUAL',    -- MANUAL / AGENT_DRAFT
+    todo_id      bigint,
+    deleted      smallint    DEFAULT 0,
+    create_time  timestamp   DEFAULT CURRENT_TIMESTAMP,
+    update_time  timestamp   DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_inspection_record_item_time ON inspection_record (item_id, inspected_at);
+COMMENT ON TABLE inspection_record IS '巡检记录';
 
 -- ------------------------------------------------------------
 -- 维保记录
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `maintenance_record` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '维保记录ID',
-  `item_id` bigint NOT NULL COMMENT '器材ID',
-  `maintenance_type` tinyint NOT NULL DEFAULT '1' COMMENT '类型(1-充装, 2-换件, 3-试压, 4-其他)',
-  `performed_at` datetime NOT NULL COMMENT '维保时间',
-  `vendor` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '执行方',
-  `cost` decimal(10,2) DEFAULT NULL COMMENT '费用',
-  `next_due_at` date DEFAULT NULL COMMENT '本次维保推导的下次到期日',
-  `report_path` varchar(300) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '报告文件路径',
-  `operator_id` bigint DEFAULT NULL COMMENT '录入人ID',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_item_time` (`item_id`, `performed_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='维保记录';
+CREATE TABLE IF NOT EXISTS maintenance_record (
+    id               bigserial PRIMARY KEY,
+    item_id          bigint    NOT NULL,
+    maintenance_type smallint  NOT NULL DEFAULT 1,  -- 1充装 2换件 3试压 4其他
+    performed_at     timestamp NOT NULL,
+    vendor           varchar(100),
+    cost             numeric(10, 2),
+    next_due_at      date,
+    report_path      varchar(300),
+    operator_id      bigint,
+    deleted          smallint  DEFAULT 0,
+    create_time      timestamp DEFAULT CURRENT_TIMESTAMP,
+    update_time      timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_maintenance_record_item_time ON maintenance_record (item_id, performed_at);
+COMMENT ON TABLE maintenance_record IS '维保记录';
 
 -- ------------------------------------------------------------
 -- 履历事件：一台器材的全部历史
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `lifecycle_event` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '事件ID',
-  `item_id` bigint NOT NULL COMMENT '器材ID',
-  `event_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '事件(CREATED/INBOUND/ENABLED/TRANSFERRED/INSPECTED/MAINTAINED/SCRAPPED)',
-  `from_status` tinyint DEFAULT NULL COMMENT '变更前阶段',
-  `to_status` tinyint DEFAULT NULL COMMENT '变更后阶段',
-  `occurred_at` datetime NOT NULL COMMENT '发生时间',
-  `operator_id` bigint DEFAULT NULL COMMENT '操作人ID',
-  `related_id` bigint DEFAULT NULL COMMENT '关联记录ID(巡检/维保/采购单等)',
-  `related_type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联记录类型',
-  `detail` json DEFAULT NULL COMMENT '事件详情快照',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_item_time` (`item_id`, `occurred_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='器材履历事件';
+CREATE TABLE IF NOT EXISTS lifecycle_event (
+    id           bigserial PRIMARY KEY,
+    item_id      bigint      NOT NULL,
+    event_type   varchar(30) NOT NULL,  -- CREATED/INBOUND/ENABLED/TRANSFERRED/INSPECTED/MAINTAINED/SCRAPPED
+    from_status  smallint,
+    to_status    smallint,
+    occurred_at  timestamp   NOT NULL,
+    operator_id  bigint,
+    related_id   bigint,
+    related_type varchar(30),
+    detail       text,                  -- 事件详情快照(JSON)
+    create_time  timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_lifecycle_event_item_time ON lifecycle_event (item_id, occurred_at);
+COMMENT ON TABLE lifecycle_event IS '器材履历事件流：不可修改';
 
 -- ------------------------------------------------------------
--- 用户
+-- 用户（user 是 PostgreSQL 保留字，故命名为 app_user）
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `user` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '用户ID',
-  `username` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '用户名',
-  `password` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '密码(加密)',
-  `real_name` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '真实姓名',
-  `role` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT 'inspector' COMMENT '角色(admin-管理员, safety_officer-安全员, inspector-巡检员, purchaser-采购员)',
-  `department` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT '安全部' COMMENT '部门',
-  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '电话',
-  `email` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '邮箱',
-  `status` tinyint DEFAULT '1' COMMENT '状态(1-正常, 2-禁用)',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_username` (`username`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户';
+CREATE TABLE IF NOT EXISTS app_user (
+    id          bigserial PRIMARY KEY,
+    username    varchar(50)  NOT NULL UNIQUE,
+    password    varchar(100) NOT NULL,
+    real_name   varchar(50),
+    role        varchar(50)  DEFAULT 'inspector',  -- admin/safety_officer/inspector/purchaser
+    department  varchar(50)  DEFAULT '安全部',
+    phone       varchar(20),
+    email       varchar(100),
+    status      smallint     DEFAULT 1,            -- 1正常 2禁用
+    deleted     smallint     DEFAULT 0,
+    create_time timestamp    DEFAULT CURRENT_TIMESTAMP,
+    update_time timestamp    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE app_user IS '系统用户；表名避开 PostgreSQL 保留字 user';
 
 -- ------------------------------------------------------------
 -- Agent 写操作审计：AI 写入必须可追责
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `audit_log` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '审计ID',
-  `user_id` bigint DEFAULT NULL COMMENT '发起用户ID',
-  `thread_id` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '会话线程ID',
-  `agent_name` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '执行的 Agent 名称',
-  `tool_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '工具名',
-  `args_json` json DEFAULT NULL COMMENT '工具参数快照',
-  `result_summary` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '结果摘要',
-  `approval_required` tinyint DEFAULT '0' COMMENT '是否需审批(0-否, 1-是)',
-  `approved_by` bigint DEFAULT NULL COMMENT '审批人ID',
-  `approved_at` datetime DEFAULT NULL COMMENT '审批时间',
-  `idempotency_key` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '本次写操作幂等键',
-  `created_at` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '发生时间',
-  PRIMARY KEY (`id`),
-  KEY `idx_user_time` (`user_id`, `created_at`),
-  KEY `idx_tool` (`tool_name`),
-  KEY `idx_thread` (`thread_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent写操作审计';
+CREATE TABLE IF NOT EXISTS audit_log (
+    id                bigserial PRIMARY KEY,
+    user_id           bigint,
+    thread_id         varchar(100),
+    agent_name        varchar(50),
+    tool_name         varchar(100) NOT NULL,
+    args_json         text,                      -- 工具参数快照(JSON)
+    result_summary    varchar(500),
+    approval_required smallint DEFAULT 0,
+    approved_by       bigint,
+    approved_at       timestamp,
+    idempotency_key   varchar(64),
+    created_at        timestamp DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_user_time ON audit_log (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_log_tool ON audit_log (tool_name);
+CREATE INDEX IF NOT EXISTS idx_audit_log_thread ON audit_log (thread_id);
+COMMENT ON TABLE audit_log IS 'Agent 写操作审计';
 
 -- ------------------------------------------------------------
 -- 待办（P2 引入）：主动巡检的落点，不做消息推送
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `todo` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '待办ID',
-  `item_id` bigint NOT NULL COMMENT '器材ID',
-  `todo_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '类型(INSPECTION-检验, MAINTENANCE-维保, SCRAP-报废)',
-  `due_date` date NOT NULL COMMENT '应完成日期',
-  `alert_window` tinyint DEFAULT NULL COMMENT '预警档位(30/15/7)，超期后为 NULL',
-  `priority` tinyint NOT NULL DEFAULT '3' COMMENT '优先级(1-最高, 5-最低)',
-  `status` tinyint NOT NULL DEFAULT '0' COMMENT '状态(0-待处理, 1-已处理)',
-  `source` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT 'SCHEDULED' COMMENT '来源(SCHEDULED-定时巡检, AGENT-Agent生成, MANUAL-人工)',
-  `handled_at` datetime DEFAULT NULL COMMENT '处理时间',
-  `handled_by` bigint DEFAULT NULL COMMENT '处理人ID',
-  `deleted` tinyint DEFAULT '0' COMMENT '删除标志(0-未删除, 1-已删除)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_item_type_due` (`item_id`, `todo_type`, `due_date`),
-  KEY `idx_status_due` (`status`, `due_date`),
-  KEY `idx_priority` (`priority`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='器材待办';
+CREATE TABLE IF NOT EXISTS todo (
+    id           bigserial PRIMARY KEY,
+    item_id      bigint      NOT NULL,
+    todo_type    varchar(20) NOT NULL,   -- INSPECTION/MAINTENANCE/SCRAP
+    due_date     date        NOT NULL,
+    alert_window smallint,               -- 30/15/7，超期后为 NULL
+    priority     smallint    NOT NULL DEFAULT 3,
+    status       smallint    NOT NULL DEFAULT 0,  -- 0待处理 1已处理
+    source       varchar(20) DEFAULT 'SCHEDULED',
+    handled_at   timestamp,
+    handled_by   bigint,
+    deleted      smallint    DEFAULT 0,
+    create_time  timestamp   DEFAULT CURRENT_TIMESTAMP,
+    update_time  timestamp   DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_todo_item_type_due UNIQUE (item_id, todo_type, due_date)
+);
+CREATE INDEX IF NOT EXISTS idx_todo_status_due ON todo (status, due_date);
+CREATE INDEX IF NOT EXISTS idx_todo_priority ON todo (priority);
+COMMENT ON TABLE todo IS '器材待办：同一器材同类型同到期日只允许一条';

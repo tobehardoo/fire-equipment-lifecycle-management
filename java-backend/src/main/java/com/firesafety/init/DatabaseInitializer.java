@@ -19,11 +19,11 @@ import java.time.LocalDateTime;
  *
  * <p>职责只有两件：执行 {@code db/schema.sql} 建表，以及可选的演示数据播种。
  *
- * <p>数据库本身由 JDBC URL 上的 {@code createDatabaseIfNotExist=true} 创建，
- * 因此这里不再尝试 {@code CREATE DATABASE}——连接建立前拿不到连接，
- * 旧实现那段代码实际上从未生效。
+ * <p>PostgreSQL 没有 {@code createDatabaseIfNotExist} 这类连接参数，数据库与角色
+ * 必须预先创建（见 application.yml 注释），这里只负责库内的表结构与数据。
  *
- * <p>播种只在型号表为空时执行一次，重启不会重复插入。
+ * <p>播种只在型号表为空时执行一次，重启不会重复插入；单条插入同时带
+ * {@code ON CONFLICT DO NOTHING}，即使唯一键冲突也不会中断启动。
  */
 @Component("databaseInitializer")
 public class DatabaseInitializer implements ApplicationRunner {
@@ -85,8 +85,8 @@ public class DatabaseInitializer implements ApplicationRunner {
      * 播种演示数据：只在型号表为空时执行，避免重复。
      */
     private void seedSampleData() {
-        Integer modelCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM equipment_model", Integer.class);
+        Long modelCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM equipment_model", Long.class);
         if (modelCount != null && modelCount > 0) {
             log.info("检测到已有型号数据（{} 条），跳过演示数据播种", modelCount);
             return;
@@ -110,8 +110,9 @@ public class DatabaseInitializer implements ApplicationRunner {
         };
         for (String[] u : users) {
             jdbcTemplate.update(
-                    "INSERT IGNORE INTO `user` (username, password, real_name, role, department, phone, email, status) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                    "INSERT INTO app_user (username, password, real_name, role, department, phone, email, status) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, 1) "
+                            + "ON CONFLICT (username) DO NOTHING",
                     u[0], SAMPLE_PASSWORD_HASH, u[1], u[2], u[3], "13800000000", u[0] + "@example.com");
         }
     }
@@ -124,9 +125,10 @@ public class DatabaseInitializer implements ApplicationRunner {
 
     private void insertSupplier(String code, String name, String contact, String credit, String onTimeRate) {
         jdbcTemplate.update(
-                "INSERT IGNORE INTO supplier (supplier_code, name, contact_person, phone, email, address, "
+                "INSERT INTO supplier (supplier_code, name, contact_person, phone, email, address, "
                         + "credit_rating, status, delivery_on_time_rate) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) "
+                        + "ON CONFLICT (supplier_code) DO NOTHING",
                 code, name, contact, "021-6000" + code.substring(code.length() - 3),
                 code.toLowerCase() + "@example.com", "上海市浦东新区消防产业园", credit,
                 new java.math.BigDecimal(onTimeRate));
@@ -146,10 +148,11 @@ public class DatabaseInitializer implements ApplicationRunner {
                              int inspectionCycleDays, int maintenanceCycleDays,
                              int serviceLifeYears, int pressureTest) {
         jdbcTemplate.update(
-                "INSERT IGNORE INTO equipment_model (model_code, name, category, specification, unit, "
+                "INSERT INTO equipment_model (model_code, name, category, specification, unit, "
                         + "purchase_price, supplier_id, inspection_cycle_days, maintenance_cycle_days, "
                         + "service_life_years, requires_pressure_test, description) "
-                        + "VALUES (?, ?, ?, ?, '台', ?, ?, ?, ?, ?, ?, ?)",
+                        + "VALUES (?, ?, ?, ?, '台', ?, ?, ?, ?, ?, ?, ?) "
+                        + "ON CONFLICT (model_code) DO NOTHING",
                 code, name, category, spec, priceOf(category),
                 supplierIdOf("SUP-001"),
                 inspectionCycleDays,
@@ -185,8 +188,9 @@ public class DatabaseInitializer implements ApplicationRunner {
     private void insertLocation(String code, String name, String building, String floor,
                                 String area, String required) {
         jdbcTemplate.update(
-                "INSERT IGNORE INTO placement_location (location_code, name, building, floor, area, "
-                        + "category_required, description) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO placement_location (location_code, name, building, floor, area, "
+                        + "category_required, description) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                        + "ON CONFLICT (location_code) DO NOTHING",
                 code, name, building, floor, area, required, "演示点位");
     }
 
@@ -252,10 +256,11 @@ public class DatabaseInitializer implements ApplicationRunner {
         LocalDateTime enabledAt = status >= 30 && status != 60 ? producedAt.atTime(9, 0) : null;
 
         jdbcTemplate.update(
-                "INSERT IGNORE INTO equipment_item (equipment_no, model_id, serial_no, status, location_id, "
+                "INSERT INTO equipment_item (equipment_no, model_id, serial_no, status, location_id, "
                         + "supplier_id, purchase_order_id, produced_at, enabled_at, expire_at, "
                         + "next_inspection_at, next_maintenance_at, version) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 0)",
+                        + "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 0) "
+                        + "ON CONFLICT (equipment_no) DO NOTHING",
                 equipmentNo, modelId, serialNo, status, locationId,
                 supplierIdOf("SUP-001"), producedAt, enabledAt, expireAt,
                 nextInspectionAt, nextMaintenanceAt);

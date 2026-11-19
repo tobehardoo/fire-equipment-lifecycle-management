@@ -6,11 +6,14 @@ spring:
     allow-bean-definition-overriding: true
 
   datasource:
-    # createDatabaseIfNotExist=true 让连接时自动建库，无需人工执行 CREATE DATABASE。
-    url: jdbc:mysql://localhost:3306/fire_safety_db?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: 123456
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    # PostgreSQL 无 createDatabaseIfNotExist，数据库需预先创建：
+    #   CREATE ROLE firesafety LOGIN PASSWORD 'firesafety_dev';
+    #   CREATE DATABASE fire_safety_db OWNER firesafety;
+    # 生产环境请改用环境变量或外部配置覆盖下面三项。
+    url: jdbc:postgresql://localhost:5432/fire_safety_db
+    username: firesafety
+    password: firesafety_dev
+    driver-class-name: org.postgresql.Driver
 
 mybatis-plus:
   configuration:
