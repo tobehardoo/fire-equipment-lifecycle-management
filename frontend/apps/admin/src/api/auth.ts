@@ -7,6 +7,7 @@ interface AuthBody {
   user_id: string;
   username: string;
   role?: string | null;
+  business_user_id?: number | null;
 }
 
 function toCurrentUser(body: AuthBody): CurrentUser {
@@ -18,6 +19,7 @@ function toCurrentUser(body: AuthBody): CurrentUser {
     username: body.username,
     // 未知角色一律视为 null（只读），不接受后端返回约定外的取值。
     role: isRole(body.role) ? body.role : null,
+    businessUserId: body.business_user_id ?? null,
   };
 }
 

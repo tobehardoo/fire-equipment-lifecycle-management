@@ -20,6 +20,7 @@ class FakeAuthRepository:
         self.users: dict[str, dict[str, str]] = {}
         self.sessions: dict[str, str] = {}
         self.roles: dict[str, str] = {}
+        self.business_ids: dict[str, int] = {}
         self.initialized = False
 
     def ensure_initialized(self) -> None:
@@ -50,9 +51,12 @@ class FakeAuthRepository:
     def delete_session(self, token: str) -> None:
         self.sessions.pop(hashlib.sha256(token.encode("utf-8")).hexdigest(), None)
 
-    def find_role(self, account: str) -> str | None:
-        """模拟业务库 app_user 的角色查询；未建档返回 None。"""
-        return self.roles.get(account)
+    def find_business_identity(self, account: str) -> dict | None:
+        """模拟业务库 app_user 的身份查询；未建档返回 None。"""
+        role = self.roles.get(account)
+        if role is None:
+            return None
+        return {"id": self.business_ids.get(account, 1), "role": role}
 
 
 def make_request_with_cookie(token: str | None = None) -> Request:
@@ -134,6 +138,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         """登录与 /auth/me 都返回业务角色；业务库未建档时为 None 而不是猜一个角色。"""
         captcha = await auth.get_captcha()
         self.repository.roles["123456"] = "safety_officer"
+        self.repository.business_ids["123456"] = 7
         created = await auth.register(
             RegisterRequest(
                 account="123456",
@@ -148,10 +153,12 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
         logged_in = await auth.login(AuthRequest(account="123456", password="secure-pass"), Response())
         self.assertEqual(logged_in.role, "safety_officer")
+        self.assertEqual(logged_in.business_user_id, 7)
 
         token = self.repository.create_session(created.user_id)
         current = await auth.get_current_user(make_request_with_cookie(token))
         self.assertEqual(current.role, "safety_officer")
+        self.assertEqual(current.business_user_id, 7)
 
         # 业务目录里查不到的人（例如只注册了认证账号）必须得到 None，前端据此降级只读。
         other_captcha = await auth.get_captcha()
@@ -166,6 +173,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         )
         unprovisioned = await auth.login(AuthRequest(account="654321", password="secure-pass"), Response())
         self.assertIsNone(unprovisioned.role)
+        self.assertIsNone(unprovisioned.business_user_id)
 
     async def test_role_lookup_failure_degrades_to_read_only(self) -> None:
         """业务库不可用时 find_role 返回 None 并留下告警日志，而不是抛错或猜角色。"""
@@ -176,4 +184,4 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
         repository._connect_erp = broken_connection  # type: ignore[method-assign]
         with self.assertLogs("api.auth", level="WARNING"):
-            self.assertIsNone(repository.find_role("123456"))
+            self.assertIsNone(repository.find_business_identity("123456"))

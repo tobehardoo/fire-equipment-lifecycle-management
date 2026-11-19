@@ -70,7 +70,10 @@ export function isRole(value: unknown): value is Role {
 
 /** 认证服务返回的身份；role 为 null 时前端进入只读模式。 */
 export interface CurrentUser {
+  /** 认证库 auth_users.user_id（u-xxx），只用于会话标识。 */
   userId: string;
   username: string;
   role: Role | null;
+  /** 业务库 app_user.id，写操作留痕必须用它；与 userId 不是同一套编号。 */
+  businessUserId: number | null;
 }

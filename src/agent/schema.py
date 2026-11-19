@@ -98,6 +98,10 @@ class AuthResponse(BaseModel):
             "账号在业务库未建档或业务库不可用时为 null，前端据此降级为只读。"
         ),
     )
+    business_user_id: int | None = Field(
+        default=None,
+        description="业务库 app_user.id，用于采购申请、审批与待办留痕；与认证 user_id 不是同一套编号。",
+    )
 
 
 class Message(BaseModel):

@@ -5,6 +5,7 @@ import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.OrderLine;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
+import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.PurchaseOrder;
 import com.firesafety.entity.PurchaseRequest;
 import com.firesafety.service.PurchaseFlowService;
@@ -42,14 +43,13 @@ public class PurchaseController {
 
     @Operation(summary = "分页查询采购申请")
     @GetMapping("/purchase-requests/page")
-    public Result<PageResult<PurchaseRequest>> pageRequests(
+    public Result<PageResult<PurchaseRequestView>> pageRequests(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：10 待审批，20 已批准，30 已驳回，40 已转单")
             @RequestParam(required = false) Integer status,
             @Parameter(description = "型号ID") @RequestParam(required = false) Long modelId) {
-        Page<PurchaseRequest> page = new Page<>(current, size);
-        return Result.success(PageResult.from(purchaseFlowService.pageRequests(page, status, modelId)));
+        return Result.success(purchaseFlowService.pageRequests(current, size, status, modelId));
     }
 
     @Operation(summary = "批准采购申请")

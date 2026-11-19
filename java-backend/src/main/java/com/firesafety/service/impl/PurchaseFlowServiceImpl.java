@@ -2,6 +2,7 @@ package com.firesafety.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.common.PageResult;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
 import com.firesafety.common.enums.PurchaseOrderStatusEnum;
@@ -10,6 +11,7 @@ import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.OrderLine;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
+import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.EquipmentModel;
 import com.firesafety.entity.PurchaseOrder;
@@ -64,16 +66,12 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
     }
 
     @Override
-    public Page<PurchaseRequest> pageRequests(Page<PurchaseRequest> page, Integer status, Long modelId) {
-        LambdaQueryWrapper<PurchaseRequest> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) {
-            wrapper.eq(PurchaseRequest::getStatus, status);
-        }
-        if (modelId != null) {
-            wrapper.eq(PurchaseRequest::getModelId, modelId);
-        }
-        wrapper.orderByDesc(PurchaseRequest::getCreateTime);
-        return requestMapper.selectPage(page, wrapper);
+    public PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId) {
+        long pageSize = size > 0 ? size : 10;
+        long pageNo = current > 0 ? current : 1;
+        Page<PurchaseRequestView> page = new Page<>(pageNo, pageSize);
+        // 审批界面要的是"谁提的、什么型号、装到哪"，一次 JOIN 取齐，避免前端再拼一遍
+        return PageResult.from(requestMapper.selectViewPage(page, status, modelId));
     }
 
     @Override

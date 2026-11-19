@@ -1,8 +1,10 @@
 package com.firesafety.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.common.PageResult;
 import com.firesafety.dto.OrderLine;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
+import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.PurchaseOrder;
 import com.firesafety.entity.PurchaseRequest;
 
@@ -21,7 +23,7 @@ public interface PurchaseFlowService {
     /**
      * 分页查询采购申请。
      */
-    Page<PurchaseRequest> pageRequests(Page<PurchaseRequest> page, Integer status, Long modelId);
+    PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId);
 
     /**
      * 创建采购申请。

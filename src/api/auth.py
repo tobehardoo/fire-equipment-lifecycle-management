@@ -92,25 +92,28 @@ class AuthRepository:
             row_factory=dict_row,
         )
 
-    def find_role(self, account: str) -> str | None:
-        """按账号读取业务角色（ADR 0010）。
+    def find_business_identity(self, account: str) -> dict | None:
+        """按账号读取业务人员身份：``{"id": 业务ID, "role": 角色}``（ADR 0010）。
 
         业务库不可用或该账号在业务库未建档时返回 ``None``，而不是猜一个缺省角色：
         前端据此降级为只读，避免"业务库挂了就把所有人当成某个角色"的静默提权。
+
+        同时返回业务主键，是因为采购申请、审批、待办处理都要写"谁做的"（ADR 0005），
+        而认证库的 user_id 与业务库 app_user.id 是两套编号，前端无法自行换算。
         """
         try:
             with self._connect_erp() as connection:
                 record = connection.execute(
-                    "SELECT role FROM app_user "
+                    "SELECT id, role FROM app_user "
                     "WHERE username = %s AND deleted = 0 AND status = 1",
                     (account,),
                 ).fetchone()
         except psycopg.Error as error:
-            logger.warning("业务库角色查询失败，本次登录降级为只读：%s", error)
+            logger.warning("业务库身份查询失败，本次登录降级为只读：%s", error)
             return None
         if record is None:
             return None
-        return record["role"]
+        return {"id": record["id"], "role": record["role"]}
 
     def ensure_initialized(self) -> None:
         """创建认证库和表；此方法可重复调用且不覆盖已有用户。"""
@@ -327,6 +330,16 @@ def _set_session_cookie(response: Response, token: str) -> None:
     )
 
 
+def _auth_response(user: dict, identity: dict | None) -> AuthResponse:
+    """组装登录响应：认证身份 + 业务身份（未建档时为 None，前端降级只读）。"""
+    return AuthResponse(
+        user_id=user["user_id"],
+        username=user.get("account") or user.get("username"),
+        role=identity["role"] if identity else None,
+        business_user_id=identity["id"] if identity else None,
+    )
+
+
 @router.post("/register", response_model=AuthResponse)
 async def register(request: RegisterRequest, response: Response) -> AuthResponse:
     """验证注册验证码，创建认证用户并建立登录会话。"""
@@ -348,9 +361,9 @@ async def login(request: AuthRequest, response: Response) -> AuthResponse:
     if user is None or not _verify_password(request.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="账号或密码错误")
     token = await _repository_call(_repository.create_session, user["user_id"])
-    role = await _repository_call(_repository.find_role, user["account"])
+    identity = await _repository_call(_repository.find_business_identity, user["account"])
     _set_session_cookie(response, token)
-    return AuthResponse(user_id=user["user_id"], username=user["account"], role=role)
+    return _auth_response(user, identity)
 
 
 @router.get("/me", response_model=AuthResponse)
@@ -363,9 +376,9 @@ async def get_current_user(request: Request) -> AuthResponse:
     user = await _repository_call(_repository.find_session_user, token)
     if user is None:
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
-    # 每次 /me 都重新读角色：管理员改了某人的角色后，刷新页面即生效，不必重登。
-    role = await _repository_call(_repository.find_role, user["username"])
-    return AuthResponse(user_id=user["user_id"], username=user["username"], role=role)
+    # 每次 /me 都重新读身份：管理员改了某人的角色后，刷新页面即生效，不必重登。
+    identity = await _repository_call(_repository.find_business_identity, user["username"])
+    return _auth_response(user, identity)
 
 
 @router.post("/logout", status_code=204)
