@@ -44,7 +44,7 @@ frontend/
 | **B3 台账** | Java 侧 `EquipmentItemVO`；台账列表 + 筛选 + 分页 + 风险徽标 + 行内动作 + 履历抽屉 | 五种风险状态各一条可见；六态动作按状态机可用/禁用 | 唯一碰 Java 的前端批次 |
 | **B4 采购** | 申请表单、申请列表、审批抽屉（通过/驳回）、转单 | 申请 10→20→40 全链路可点；驳回必填理由 | 只到 convert |
 | **B5 待办** | `TodoVO`、待办列表、侧栏角标（`/api/todos/count`）、看板占位 | 角标数字与 `count` 接口一致 | 角标 60s 轮询 |
-| **B6 Agent** | 拆成两批：**B6a**（已完成）把 SSE 八分支、流循环、消息净化、HITL 面板迁到 `apps/agent` 并配 41 条断言；**B6b** 再按 store/composable 拆 `App.vue` 921 行并接上这些模块 | B6a：`npm run test:agent` 全绿；B6b：六项断言全绿 + 流式/中断/轮询人工回归 | 不阻塞 P0 |
+| **B6 Agent** | 拆成两批：**B6a**（已完成）把 SSE 八分支、流循环、消息净化、HITL 面板迁到 `apps/agent` 并配 41 条断言；**B6b**（已完成）新建 `apps/agent` 的 `chat` store + `useChatRuntime` composable + 真实聊天界面，接上这些模块 | B6a：`npm run test:agent` 全绿；B6b：六项断言全绿 + 流式/中断/轮询人工回归 | 不阻塞 P0 |
 | **B7 收口** | 视觉统一、删旧 `frontend/src`、更新 `AGENTS.md` 命令与部署脚本 | 旧命令不再指向已删路径 | — |
 
 时间盒：B1–B5 = 9 天（3+4+2），超时砍 P3 看板占位，不砍 B3/B4。B6 另计。

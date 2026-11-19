@@ -41,7 +41,9 @@ cd frontend && npm test && npm run build
 cd frontend && npm run dev:admin      # 后台管理，http://127.0.0.1:4001/admin/
 cd frontend && npm run build:admin    # 构建到 apps/admin/dist
 cd frontend && npm run typecheck:admin
-cd frontend && npm run dev:agent      # Agent 应用空壳，端口 4100（B6 接管后改为 / 与 4000）
+cd frontend && npm run dev:agent      # Agent 应用，端口 4100
+cd frontend && npm run test:agent     # Agent 侧 vitest（SSE/流/中断/轮询/store）
+cd frontend && npm run typecheck:agent
 
 # 启动全部本地服务（需项目虚拟环境）
 .\myagent\Scripts\python.exe .\start_web.py
