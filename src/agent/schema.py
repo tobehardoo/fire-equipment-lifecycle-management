@@ -181,8 +181,13 @@ class ResumeChatRequest(BaseModel):
     """
 
     resume: Dict[str, Any] = Field(..., description="补充信息或人工审批决策")
-    user_id: str = Field("laoxiao", min_length=1, description="用户唯一标识")
+    user_id: str = Field(..., min_length=1, description="用户唯一标识")
     username: Optional[str] = Field(None, min_length=1, description="用户名")
+    # 兼容旧客户端用 name 传用户名的契约；与新前端发送 username 等价
+    name: Optional[str] = Field(None, min_length=1, description="用户名（旧字段）")
+
+    def model_post_init(self, __context: Any) -> None:
+        self.username = self.username or self.name or self.user_id
 
 
 class AsyncTaskStatusResponse(BaseModel):

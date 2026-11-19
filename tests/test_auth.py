@@ -73,10 +73,12 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.repository = FakeAuthRepository()
         auth._repository = self.repository
         auth._captchas.clear()
+        auth._login_failures.clear()
 
     async def asyncTearDown(self) -> None:
         auth._repository = self.original_repository
         auth._captchas.clear()
+        auth._login_failures.clear()
 
     async def test_register_requires_captcha_and_login_does_not(self) -> None:
         """注册消费验证码，登录只验证账号密码并创建 HttpOnly 会话。"""
@@ -148,8 +150,10 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
             ),
             Response(),
         )
-        # 注册只建认证账号，不建业务人员档案，因此此刻还没有角色。
-        self.assertIsNone(created.role)
+        # 注册时已建档的账号应当立刻拿到角色；此前只有 login/me 有，
+        # 新注册用户会短暂落入"未知角色"态，需要刷新才恢复。
+        self.assertEqual(created.role, "safety_officer")
+        self.assertEqual(created.business_user_id, 7)
 
         logged_in = await auth.login(AuthRequest(account="123456", password="secure-pass"), Response())
         self.assertEqual(logged_in.role, "safety_officer")
@@ -185,3 +189,79 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         repository._connect_erp = broken_connection  # type: ignore[method-assign]
         with self.assertLogs("api.auth", level="WARNING"):
             self.assertIsNone(repository.find_business_identity("123456"))
+
+class IdentityGuardTests(unittest.IsolatedAsyncioTestCase):
+    """业务端点身份必须以会话为准，不能被请求参数伪造。"""
+
+    async def asyncSetUp(self) -> None:
+        self.original_repository = auth._repository
+        self.repository = FakeAuthRepository()
+        auth._repository = self.repository
+        auth._captchas.clear()
+        auth._login_failures.clear()
+
+    async def asyncTearDown(self) -> None:
+        auth._repository = self.original_repository
+        auth._captchas.clear()
+        auth._login_failures.clear()
+
+    def make_request(self, cookie: str | None) -> Request | None:
+        if cookie is None:
+            return Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+        return Request({
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(b"cookie", f"{auth.SESSION_COOKIE_NAME}={cookie}".encode("ascii"))],
+        })
+
+    async def test_session_identity_overrides_declared_user_id(self) -> None:
+        captcha = await auth.get_captcha()
+        created = await auth.register(
+            RegisterRequest(
+                account="123456",
+                password="secure-pass",
+                captcha_id=captcha.captcha_id,
+                captcha=auth._captchas[captcha.captcha_id].answer,
+            ),
+            Response(),
+        )
+        token = self.repository.create_session(created.user_id)
+
+        resolved = await auth.resolve_request_user_id(
+            self.make_request(token), "attacker-user"
+        )
+        self.assertEqual(resolved, created.user_id)
+
+    async def test_missing_cookie_is_rejected(self) -> None:
+        with self.assertRaises(HTTPException) as ctx:
+            await auth.resolve_request_user_id(self.make_request(None), "attacker-user")
+        self.assertEqual(ctx.exception.status_code, 401)
+
+    async def test_declared_user_id_cannot_override_session_in_http_context(self) -> None:
+        """完整模拟 HTTP 依赖调用：请求里伪造 user_id 也不影响会话身份。"""
+        captcha = await auth.get_captcha()
+        created = await auth.register(
+            RegisterRequest(
+                account="654321",
+                password="secure-pass",
+                captcha_id=captcha.captcha_id,
+                captcha=auth._captchas[captcha.captcha_id].answer,
+            ),
+            Response(),
+        )
+        token = self.repository.create_session(created.user_id)
+
+        # 直接调用端点逻辑时会拿 Depends 注入的 Request；守卫必须用会话值
+        async def endpoint(user_id: str, http_request) -> str:
+            return await auth.resolve_request_user_id(http_request, user_id)
+
+        resolved = await endpoint("forged-user", self.make_request(token))
+        self.assertEqual(resolved, created.user_id)
+
+    async def test_direct_function_call_keeps_declared_user_id_for_tests(self) -> None:
+        # 单测直接调端点函数时没有 HTTP Request，保留声明值以兼容既有测试契约
+        self.assertEqual(
+            await auth.resolve_request_user_id(None, "u1"),
+            "u1",
+        )

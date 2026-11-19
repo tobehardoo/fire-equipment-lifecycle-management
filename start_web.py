@@ -20,7 +20,25 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_DIR = PROJECT_ROOT / "src"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 JAVA_BACKEND_DIR = PROJECT_ROOT / "java-backend"
-PYTHON_EXE = PROJECT_ROOT / "myagent" / "Scripts" / "python.exe"
+def _detect_python() -> Path:
+    """优先用显式环境变量，其次依次探测 .venv / myagent 两套常见布局。"""
+    configured = os.environ.get("PYWEB_PYTHON")
+    if configured:
+        return Path(configured)
+    candidates = [
+        PROJECT_ROOT / ".venv" / "Scripts" / "python.exe",
+        PROJECT_ROOT / ".venv" / "bin" / "python",
+        PROJECT_ROOT / "myagent" / "Scripts" / "python.exe",
+        PROJECT_ROOT / "myagent" / "bin" / "python",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    # 都没找到时返回首选路径，由调用方给出清楚的报错
+    return candidates[0]
+
+
+PYTHON_EXE = _detect_python()
 
 BACKEND_HOST = os.environ.get("MYAGENT_BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("MYAGENT_BACKEND_PORT", "18000"))
@@ -335,12 +353,15 @@ def main() -> int:
             print("FastAPI failed to become ready.", file=sys.stderr)
             return 1
 
-        npm_command = str(
-            Path(os.environ.get("ProgramFiles", r"C://Program Files")) / "nodejs" / "npm.cmd"
-        )
+        npm_command = shutil.which("npm") or shutil.which("npm.cmd")
+        if not npm_command:
+            print("npm not found in PATH", file=sys.stderr)
+            return 1
         # Vite 配置读取 ADMIN_PORT / AGENT_PORT；这里必须把 start_web 的端口传下去。
         environment["ADMIN_PORT"] = str(ADMIN_PORT)
         environment["AGENT_PORT"] = str(AGENT_PORT)
+        # 两个 Vite 的 /api 代理读 JAVA_BACKEND_PORT；不传就会在改端口后仍指 18080
+        environment["JAVA_BACKEND_PORT"] = str(JAVA_BACKEND_PORT)
 
         admin = start_process(
             "Admin Frontend",

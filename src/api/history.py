@@ -13,7 +13,11 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from api.auth import request_dependency, resolve_request_user_id
 
 from agent.schema import (
     DeleteSessionResponse,
@@ -221,10 +225,14 @@ def _session_from_index(item: dict[str, Any], message_count: int) -> Session:
 
 
 @router.post("", response_model=Session)
-async def create_session(user_id: str = Query("u1", min_length=1)) -> Session:
+async def create_session(
+    user_id: str = Query("u1", min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> Session:
     """
     创建一条尚未发送消息的会话，并立即返回给侧边栏。
     """
+    user_id = await resolve_request_user_id(http_request, user_id)
     thread_id = str(uuid4())
     await agent_loader.save_session(user_id, thread_id, DEFAULT_SESSION_TITLE)
     session = await agent_loader.get_session(user_id, thread_id)
@@ -233,10 +241,14 @@ async def create_session(user_id: str = Query("u1", min_length=1)) -> Session:
 
 
 @router.get("", response_model=SessionListResponse)
-async def list_sessions(user_id: str = Query("u1", min_length=1)) -> SessionListResponse:
+async def list_sessions(
+    user_id: str = Query("u1", min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> SessionListResponse:
     """
     获取当前用户已登记的会话列表。
     """
+    user_id = await resolve_request_user_id(http_request, user_id)
     indexed_sessions = await agent_loader.list_sessions(user_id)
 
     # 索引只保存列表元数据；消息数由 DeepAgents 重建的框架状态决定。
@@ -249,10 +261,15 @@ async def list_sessions(user_id: str = Query("u1", min_length=1)) -> SessionList
 
 
 @router.get("/{thread_id}/messages", response_model=SessionMessagesResponse)
-async def get_session_messages(thread_id: str, user_id: str = Query("u1", min_length=1)) -> SessionMessagesResponse:
+async def get_session_messages(
+    thread_id: str,
+    user_id: str = Query("u1", min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> SessionMessagesResponse:
     """
     恢复当前用户指定会话的全部可展示消息。
     """
+    user_id = await resolve_request_user_id(http_request, user_id)
     # 先检查会话索引，避免仅凭 thread_id 读取到其他用户的 checkpoint。
     if await agent_loader.get_session(user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权访问")
@@ -266,10 +283,15 @@ async def get_session_messages(thread_id: str, user_id: str = Query("u1", min_le
 
 
 @router.delete("/{thread_id}", response_model=DeleteSessionResponse)
-async def delete_session(thread_id: str, user_id: str = Query("u1", min_length=1)) -> DeleteSessionResponse:
+async def delete_session(
+    thread_id: str,
+    user_id: str = Query("u1", min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> DeleteSessionResponse:
     """
     删除当前用户的一条会话及其 checkpoint 数据。
     """
+    user_id = await resolve_request_user_id(http_request, user_id)
     # 与读取接口使用同一所有权校验，防止跨用户删除已知的 thread_id。
     if await agent_loader.get_session(user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权访问")

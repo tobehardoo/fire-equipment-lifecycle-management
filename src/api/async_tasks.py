@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from langgraph_sdk import get_client
 
 from agent.schema import AsyncTaskStatusResponse
 from api.agent_loader import agent_loader
+from api.auth import request_dependency, resolve_request_user_id
 from api.message_utils import content_to_text, extract_visualization
 
 
@@ -150,9 +151,12 @@ def _sanitize_task_content(content: str) -> str:
 
 @router.get("/async-tasks/{task_id}", response_model=AsyncTaskStatusResponse)
 async def get_async_task_status(
-    task_id: str, user_id: str = Query(..., min_length=1),
+    task_id: str,
+    user_id: str = Query(..., min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
 ) -> AsyncTaskStatusResponse:
     """返回任务状态；终态结果写入主会话并回传任务卡片所需的 artifact。"""
+    user_id = await resolve_request_user_id(http_request, user_id)
     binding = await agent_loader.get_async_task_binding(task_id)
     if binding is None or binding.user_id != user_id:
         raise HTTPException(status_code=404, detail="任务不存在或无权访问")

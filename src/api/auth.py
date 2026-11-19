@@ -30,6 +30,11 @@ CAPTCHA_LENGTH = 4
 SESSION_COOKIE_NAME = "myagent_session"
 SESSION_TTL_DAYS = 7
 PBKDF2_ITERATIONS = 600_000
+# 失败限流：同一账号连续失败达到阈值后短暂锁定，挡住在线撞库；
+# 仅存进程内，多 worker 部署需换共享存储（与验证码同一限制）。
+LOGIN_MAX_FAILURES = 8
+LOGIN_LOCK_SECONDS = 60
+COOKIE_SECURE = os.getenv("MYAGENT_COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # 启动器与直接 uvicorn 启动都应读取同一份本地配置；环境变量始终优先于 .env。
@@ -58,6 +63,8 @@ class _Captcha:
 
 
 _captchas: dict[str, _Captcha] = {}
+# account -> (失败次数, 锁定截止时间)
+_login_failures: dict[str, tuple[int, float]] = {}
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -221,6 +228,10 @@ class AuthRepository:
 _repository = AuthRepository()
 
 
+# 与真实密码同迭代次数的固定摘要，仅用于账号不存在时抹平时序差
+_DUMMY_PASSWORD_HASH = "pbkdf2_sha256$600000$00000000000000000000000000000000$" + "0" * 64
+
+
 def _hash_session_token(token: str) -> str:
     """生成固定长度会话摘要，数据库中不保存可直接使用的 Cookie 值。"""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -325,7 +336,8 @@ def _set_session_cookie(response: Response, token: str) -> None:
         max_age=SESSION_TTL_DAYS * 24 * 60 * 60,
         httponly=True,
         samesite="lax",
-        secure=False,
+        # 本地 HTTP 开发默认 false；生产通过 MYAGENT_COOKIE_SECURE=true 打开
+        secure=COOKIE_SECURE,
         path="/",
     )
 
@@ -349,17 +361,29 @@ async def register(request: RegisterRequest, response: Response) -> AuthResponse
     if created is None:
         raise HTTPException(status_code=409, detail="账号已注册，请直接登录")
     token = await _repository_call(_repository.create_session, created["user_id"])
+    identity = await _repository_call(_repository.find_business_identity, request.account)
     _set_session_cookie(response, token)
-    return AuthResponse(**created)
+    return _auth_response(created, identity)
 
 
 @router.post("/login", response_model=AuthResponse)
 async def login(request: AuthRequest, response: Response) -> AuthResponse:
     """校验账号密码并建立登录会话；统一错误信息避免泄露账号是否存在。"""
+    failures, locked_until = _login_failures.get(request.account, (0, 0.0))
+    if time.monotonic() < locked_until:
+        raise HTTPException(status_code=429, detail="尝试次数过多，请稍后再试")
+
     await _ensure_repository()
     user = await _repository_call(_repository.find_user_by_account, request.account)
-    if user is None or not _verify_password(request.password, user["password_hash"]):
+    # 账号不存在时也跑一次等价 PBKDF2，消除"存在与否"的响应耗时差（用户枚举侧信道）
+    encoded = user["password_hash"] if user is not None else _DUMMY_PASSWORD_HASH
+    valid = _verify_password(request.password, encoded)
+    if user is None or not valid:
+        failures += 1
+        locked_until = time.monotonic() + LOGIN_LOCK_SECONDS if failures >= LOGIN_MAX_FAILURES else 0.0
+        _login_failures[request.account] = (failures, locked_until)
         raise HTTPException(status_code=401, detail="账号或密码错误")
+    _login_failures.pop(request.account, None)
     token = await _repository_call(_repository.create_session, user["user_id"])
     identity = await _repository_call(_repository.find_business_identity, user["account"])
     _set_session_cookie(response, token)
@@ -392,6 +416,34 @@ async def logout(request: Request, response: Response) -> Response:
     # 直接返回注入的 Response 时，路由装饰器的 status_code 不会覆盖默认 200。
     response.status_code = 204
     return response
+
+
+def request_dependency(request: Request) -> Request:
+    """FastAPI 依赖：把 Request 注入给业务端点，不能用 lambda（未标注参数会被当成 query）。"""
+    return request
+
+
+async def resolve_request_user_id(request: Request | None, declared: str | None) -> str:
+    """业务端点的身份来源：有 HTTP 请求时强制取会话，杜绝伪造 user_id 越权。
+
+    <p>单测直接调用端点函数时没有 Request（也无法带 Cookie），此时沿用声明值，
+    保持既有测试契约；真实 HTTP 请求一定有 Request，身份只从会话派生。
+
+    <p>这是 ADR 0010 的身份链路延伸：认证库 user_id 与业务库 app_user.id
+    是两套编号，但会话里的 user_id 就是 auth_users.user_id，业务端点用它做归属键。
+    """
+    if request is None:
+        if not declared:
+            raise HTTPException(status_code=401, detail="缺少用户身份")
+        return declared
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+    await _ensure_repository()
+    user = await _repository_call(_repository.find_session_user, token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+    return user["user_id"]
 
 
 @router.get("/health", include_in_schema=False)

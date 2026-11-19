@@ -12,7 +12,9 @@ from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
@@ -20,7 +22,7 @@ from langgraph.types import Command
 from agent.schema import ChatRequest, ChatResponse, ProcurementContext, ResumeChatRequest
 from api.agent_loader import agent_loader
 from api.async_tasks import extract_async_task_id, router as async_tasks_router
-from api.auth import router as auth_router
+from api.auth import request_dependency, resolve_request_user_id, router as auth_router
 from api.history import router as history_router
 from api.message_utils import (
     content_to_text, extract_visualization, make_session_title,
@@ -118,8 +120,10 @@ async def visualization(artifact_id: str, download: bool = False) -> FileRespons
 async def download_analysis_report(
     report_id: str,
     user_id: str = Query(..., min_length=1),
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
 ) -> Response:
     """在用户下载时按归属从沙箱读取 Markdown，不在项目目录保留副本。"""
+    user_id = await resolve_request_user_id(http_request, user_id)
     downloaded = await agent_loader.download_sandbox_report(user_id, report_id)
     if downloaded is None:
         raise HTTPException(status_code=404, detail="报告不存在、已过期或无权访问")
@@ -347,7 +351,7 @@ async def _run_chat_unlocked(request: ChatRequest, thread_id: str) -> ChatRespon
         }:
             raise HTTPException(
                 status_code=503,
-                detail="模型服务暂时不可用，请检查网络和 DEEPSEEK_BASE_URL 配置",
+                detail="模型服务暂时不可用，请稍后重试",
             ) from exc
         raise HTTPException(status_code=500, detail="Agent 调用失败") from exc
 
@@ -634,10 +638,15 @@ async def _stream_response_unlocked(
 
 
 @router.post("/chat/stream")
-async def chat_stream(request: ChatRequest) -> StreamingResponse:
+async def chat_stream(
+    request: ChatRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> StreamingResponse:
     """
     以 SSE 格式发送一条消息的流式回答和完成事件。
     """
+    # 身份一律从会话派生；请求体里的 user_id 仅为兼容旧契约而保留，不再作为授权依据。
+    request.user_id = await resolve_request_user_id(http_request, request.user_id)
     # 禁用代理缓冲，确保 token 和工具状态在生成时立即到达浏览器。
     thread_id = request.thread_id or str(uuid.uuid4())
     if request.thread_id:
@@ -656,10 +665,15 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
 
 
 @router.post("/chat/{thread_id}/resume")
-async def resume_chat(thread_id: str, request: ResumeChatRequest) -> StreamingResponse:
+async def resume_chat(
+    thread_id: str,
+    request: ResumeChatRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> StreamingResponse:
     """
     向同一会话的暂停图提交补充信息或审批决策，并恢复流式执行。
     """
+    request.user_id = await resolve_request_user_id(http_request, request.user_id)
     if await agent_loader.get_session(request.user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权恢复")
     return StreamingResponse(
