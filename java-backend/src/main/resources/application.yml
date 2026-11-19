@@ -16,7 +16,7 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
-motorparts:
+firesafety:
   init:
     enabled: true
     insert-sample-data: true

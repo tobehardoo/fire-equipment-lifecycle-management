@@ -5,13 +5,13 @@
          http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.motorparts</groupId>
-    <artifactId>MotorcyclePartsProcurementSystem</artifactId>
+    <groupId>com.firesafety</groupId>
+    <artifactId>fire-safety-equipment</artifactId>
     <version>1.0.0</version>
     <packaging>jar</packaging>
 
-    <name>Motorcycle Parts Procurement System</name>
-    <description>摩托车零部件采购管理系统</description>
+    <name>Fire Safety Equipment Lifecycle System</name>
+    <description>消防器材全生命周期管理系统</description>
 
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -95,7 +95,7 @@
                     </execution>
                 </executions>
                 <configuration>
-                    <mainClass>com.motorparts.MotorpartsApplication</mainClass>
+                    <mainClass>com.firesafety.FireSafetyApplication</mainClass>
                     <excludes>
                         <exclude>
                             <groupId>org.projectlombok</groupId>
