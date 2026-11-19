@@ -25,7 +25,9 @@ PYTHON_EXE = PROJECT_ROOT / "myagent" / "Scripts" / "python.exe"
 BACKEND_HOST = os.environ.get("MYAGENT_BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("MYAGENT_BACKEND_PORT", "18000"))
 FRONTEND_HOST = os.environ.get("MYAGENT_FRONTEND_HOST", "127.0.0.1")
-FRONTEND_PORT = int(os.environ.get("MYAGENT_FRONTEND_PORT", "19000"))
+# 双前端：admin 与 agent 同时启动（ADR 0009）。旧单应用端口 19000 不再使用。
+ADMIN_PORT = int(os.environ.get("MYAGENT_ADMIN_PORT", "4001"))
+AGENT_PORT = int(os.environ.get("MYAGENT_AGENT_PORT", "4100"))
 JAVA_BACKEND_HOST = os.environ.get("MYAGENT_JAVA_BACKEND_HOST", "127.0.0.1")
 JAVA_BACKEND_PORT = int(os.environ.get("MYAGENT_JAVA_BACKEND_PORT", "18080"))
 JAVA_MAVEN_COMMAND = os.environ.get(
@@ -259,7 +261,8 @@ def main() -> int:
 
     try:
         ensure_port_available(BACKEND_HOST, BACKEND_PORT, "FastAPI")
-        ensure_port_available(FRONTEND_HOST, FRONTEND_PORT, "Vue")
+        ensure_port_available(FRONTEND_HOST, ADMIN_PORT, "Admin 前端")
+        ensure_port_available(FRONTEND_HOST, AGENT_PORT, "Agent 前端")
         ensure_port_available(JAVA_BACKEND_HOST, JAVA_BACKEND_PORT, "Java ERP 后端")
         ensure_port_available(MCP_HOST, MCP_PORT, "Java ERP MCP")
         ensure_port_available(ASYNC_AGENT_HOST, ASYNC_AGENT_PORT, "异步子 Agent Protocol")
@@ -332,30 +335,40 @@ def main() -> int:
             print("FastAPI failed to become ready.", file=sys.stderr)
             return 1
 
-        frontend = start_process(
-            "Frontend",
-            [
-                str(Path(os.environ.get("ProgramFiles", r"C:\\Program Files")) / "nodejs" / "npm.cmd"),
-                "run",
-                "dev",
-                "--",
-                "--host",
-                FRONTEND_HOST,
-                "--port",
-                str(FRONTEND_PORT),
-                "--strictPort",
-            ],
+        npm_command = str(
+            Path(os.environ.get("ProgramFiles", r"C://Program Files")) / "nodejs" / "npm.cmd"
+        )
+        # Vite 配置读取 ADMIN_PORT / AGENT_PORT；这里必须把 start_web 的端口传下去。
+        environment["ADMIN_PORT"] = str(ADMIN_PORT)
+        environment["AGENT_PORT"] = str(AGENT_PORT)
+
+        admin = start_process(
+            "Admin Frontend",
+            [npm_command, "run", "dev:admin"],
             FRONTEND_DIR,
             environment,
         )
-        processes.append(frontend)
-        frontend_url = f"http://{FRONTEND_HOST}:{FRONTEND_PORT}/"
-        print(f"Waiting for Vue: {frontend_url}", flush=True)
-        if not wait_for_http(frontend_url, frontend):
-            print("Vue failed to become ready.", file=sys.stderr)
+        processes.append(admin)
+        admin_url = f"http://{FRONTEND_HOST}:{ADMIN_PORT}/admin/"
+        print(f"Waiting for Admin: {admin_url}", flush=True)
+        if not wait_for_http(admin_url, admin):
+            print("Admin frontend failed to become ready.", file=sys.stderr)
             return 1
 
-        print(f"Services started. Open: {frontend_url}", flush=True)
+        agent = start_process(
+            "Agent Frontend",
+            [npm_command, "run", "dev:agent"],
+            FRONTEND_DIR,
+            environment,
+        )
+        processes.append(agent)
+        agent_url = f"http://{FRONTEND_HOST}:{AGENT_PORT}/"
+        print(f"Waiting for Agent: {agent_url}", flush=True)
+        if not wait_for_http(agent_url, agent):
+            print("Agent frontend failed to become ready.", file=sys.stderr)
+            return 1
+
+        print(f"Services started. Open: Agent {agent_url} | Admin {admin_url}", flush=True)
         print("Press Ctrl+C to stop all services.", flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(1)

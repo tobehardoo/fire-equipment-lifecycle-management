@@ -8,22 +8,18 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "test": "node --test tests/*.test.js",
-    "preview": "vite preview",
+    "dev": "npm run dev:agent",
     "dev:admin": "npm run dev -w @fe/admin",
-    "build:admin": "npm run build -w @fe/admin",
-    "typecheck:admin": "npm run typecheck -w @fe/admin",
     "dev:agent": "npm run dev -w @fe/agent",
+    "build": "npm run build:agent && npm run build:admin",
+    "build:admin": "npm run build -w @fe/admin",
     "build:agent": "npm run build -w @fe/agent",
+    "test": "npm run test:agent",
     "test:agent": "npm run test -w @fe/agent",
+    "typecheck:admin": "npm run typecheck -w @fe/admin",
     "typecheck:agent": "npm run typecheck -w @fe/agent"
   },
   "dependencies": {
-    "@phosphor-icons/vue": "^2.2.1",
-    "dompurify": "^3.4.15",
-    "marked": "^18.0.13",
     "vue": "^3.4.21"
   },
   "devDependencies": {
