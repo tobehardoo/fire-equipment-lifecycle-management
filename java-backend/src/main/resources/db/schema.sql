@@ -1,6 +1,9 @@
 -- ============================================================
--- 消防器材全生命周期管理 数据库初始化
+-- 消防器材全生命周期管理 表结构
 -- ============================================================
+-- 由 DatabaseInitializer 在应用启动时执行，因此必须保持幂等：只建不删。
+-- 需要重置演示数据时，先执行 DROP DATABASE fire_safety_db，再重启应用。
+--
 -- 领域语言见根目录 CONTEXT.md；关键取舍见 docs/adr/0001~0005。
 --
 -- 表清单（13 主表 + 1 待办表）：
@@ -16,13 +19,11 @@
 -- ============================================================
 
 SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
 
 -- ------------------------------------------------------------
 -- 型号：检验与使用年限的规则载体
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `equipment_model`;
-CREATE TABLE `equipment_model` (
+CREATE TABLE IF NOT EXISTS `equipment_model` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '型号ID',
   `model_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '型号编码',
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '型号名称，如 手提式干粉灭火器 MFZ/ABC4',
@@ -47,8 +48,7 @@ CREATE TABLE `equipment_model` (
 -- ------------------------------------------------------------
 -- 器材个体：系统的一等公民，一台一行
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `equipment_item`;
-CREATE TABLE `equipment_item` (
+CREATE TABLE IF NOT EXISTS `equipment_item` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '器材ID',
   `equipment_no` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '器材编号，唯一且终身不变',
   `model_id` bigint NOT NULL COMMENT '型号ID',
@@ -81,8 +81,7 @@ CREATE TABLE `equipment_item` (
 -- ------------------------------------------------------------
 -- 点位：器材部署的物理位置
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `placement_location`;
-CREATE TABLE `placement_location` (
+CREATE TABLE IF NOT EXISTS `placement_location` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '点位ID',
   `location_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '点位编码，如 A-3F-东',
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '点位名称',
@@ -102,8 +101,7 @@ CREATE TABLE `placement_location` (
 -- ------------------------------------------------------------
 -- 供应商
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `supplier`;
-CREATE TABLE `supplier` (
+CREATE TABLE IF NOT EXISTS `supplier` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '供应商ID',
   `supplier_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '供应商编码',
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '供应商名称',
@@ -124,8 +122,7 @@ CREATE TABLE `supplier` (
 -- ------------------------------------------------------------
 -- 采购申请：意图表达，尚未承诺金额
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `purchase_request`;
-CREATE TABLE `purchase_request` (
+CREATE TABLE IF NOT EXISTS `purchase_request` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '申请ID',
   `request_no` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '申请单号',
   `model_id` bigint NOT NULL COMMENT '型号ID',
@@ -150,8 +147,7 @@ CREATE TABLE `purchase_request` (
 -- ------------------------------------------------------------
 -- 采购单
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `purchase_order`;
-CREATE TABLE `purchase_order` (
+CREATE TABLE IF NOT EXISTS `purchase_order` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '采购单ID',
   `order_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '采购单号',
   `request_id` bigint DEFAULT NULL COMMENT '来源申请ID',
@@ -172,8 +168,7 @@ CREATE TABLE `purchase_order` (
   UNIQUE KEY `uk_idempotency_key` (`idempotency_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='采购单';
 
-DROP TABLE IF EXISTS `order_detail`;
-CREATE TABLE `order_detail` (
+CREATE TABLE IF NOT EXISTS `order_detail` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '明细ID',
   `order_id` bigint NOT NULL COMMENT '采购单ID',
   `model_id` bigint NOT NULL COMMENT '型号ID',
@@ -192,8 +187,7 @@ CREATE TABLE `order_detail` (
 -- ------------------------------------------------------------
 -- 物流
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `logistics`;
-CREATE TABLE `logistics` (
+CREATE TABLE IF NOT EXISTS `logistics` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '物流ID',
   `order_id` bigint NOT NULL COMMENT '采购单ID',
   `logistics_company` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '物流公司',
@@ -214,8 +208,7 @@ CREATE TABLE `logistics` (
 -- ------------------------------------------------------------
 -- 巡检记录：不改变状态，只留痕
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `inspection_record`;
-CREATE TABLE `inspection_record` (
+CREATE TABLE IF NOT EXISTS `inspection_record` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '巡检记录ID',
   `item_id` bigint NOT NULL COMMENT '器材ID',
   `inspector_id` bigint DEFAULT NULL COMMENT '巡检人ID',
@@ -235,8 +228,7 @@ CREATE TABLE `inspection_record` (
 -- ------------------------------------------------------------
 -- 维保记录
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `maintenance_record`;
-CREATE TABLE `maintenance_record` (
+CREATE TABLE IF NOT EXISTS `maintenance_record` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '维保记录ID',
   `item_id` bigint NOT NULL COMMENT '器材ID',
   `maintenance_type` tinyint NOT NULL DEFAULT '1' COMMENT '类型(1-充装, 2-换件, 3-试压, 4-其他)',
@@ -256,8 +248,7 @@ CREATE TABLE `maintenance_record` (
 -- ------------------------------------------------------------
 -- 履历事件：一台器材的全部历史
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `lifecycle_event`;
-CREATE TABLE `lifecycle_event` (
+CREATE TABLE IF NOT EXISTS `lifecycle_event` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '事件ID',
   `item_id` bigint NOT NULL COMMENT '器材ID',
   `event_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '事件(CREATED/INBOUND/ENABLED/TRANSFERRED/INSPECTED/MAINTAINED/SCRAPPED)',
@@ -276,8 +267,7 @@ CREATE TABLE `lifecycle_event` (
 -- ------------------------------------------------------------
 -- 用户
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `user`;
-CREATE TABLE `user` (
+CREATE TABLE IF NOT EXISTS `user` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '用户ID',
   `username` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '用户名',
   `password` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '密码(加密)',
@@ -297,8 +287,7 @@ CREATE TABLE `user` (
 -- ------------------------------------------------------------
 -- Agent 写操作审计：AI 写入必须可追责
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `audit_log`;
-CREATE TABLE `audit_log` (
+CREATE TABLE IF NOT EXISTS `audit_log` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '审计ID',
   `user_id` bigint DEFAULT NULL COMMENT '发起用户ID',
   `thread_id` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '会话线程ID',
@@ -320,8 +309,7 @@ CREATE TABLE `audit_log` (
 -- ------------------------------------------------------------
 -- 待办（P2 引入）：主动巡检的落点，不做消息推送
 -- ------------------------------------------------------------
-DROP TABLE IF EXISTS `todo`;
-CREATE TABLE `todo` (
+CREATE TABLE IF NOT EXISTS `todo` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '待办ID',
   `item_id` bigint NOT NULL COMMENT '器材ID',
   `todo_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '类型(INSPECTION-检验, MAINTENANCE-维保, SCRAP-报废)',
@@ -340,5 +328,3 @@ CREATE TABLE `todo` (
   KEY `idx_status_due` (`status`, `due_date`),
   KEY `idx_priority` (`priority`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='器材待办';
-
-SET FOREIGN_KEY_CHECKS = 1;
