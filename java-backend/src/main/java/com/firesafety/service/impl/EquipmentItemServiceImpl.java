@@ -139,11 +139,18 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         }
         rows.sort(LEDGER_ORDER);
 
-        long pageSize = size > 0 ? size : 10;
+        // 先给 size 封顶再算 offset：否则 current/size 取极大值相乘会 long 溢出成负数，
+        // subList(-2,...) 直接把分页接口打成 500。
+        long pageSize = Math.min(size > 0 ? size : 10, 200);
         long pageNo = current > 0 ? current : 1;
-        int from = (int) Math.min((pageNo - 1) * pageSize, rows.size());
-        int to = (int) Math.min(from + pageSize, rows.size());
-        return PageResult.of(pageNo, pageSize, (long) rows.size(), new ArrayList<>(rows.subList(from, to)));
+        int totalRows = rows.size();
+        if (pageNo - 1 > totalRows / pageSize) {
+            return PageResult.of(pageNo, pageSize, (long) totalRows, List.of());
+        }
+        long offset = (pageNo - 1) * pageSize;
+        int from = (int) offset;
+        int to = (int) Math.min(offset + pageSize, totalRows);
+        return PageResult.of(pageNo, pageSize, (long) totalRows, new ArrayList<>(rows.subList(from, to)));
     }
 
     @Override
@@ -313,11 +320,15 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem markPendingScrap(Long id, String reason) {
         EquipmentItem item = requireItem(id);
-        return transition(item, EquipmentStatusEnum.PENDING_SCRAP,
+        EquipmentItem updated = transition(item, EquipmentStatusEnum.PENDING_SCRAP,
                 LifecycleEventTypeEnum.PENDING_SCRAP,
                 reason == null ? Map.of() : Map.of("reason", reason),
                 target -> {
                 });
+        // 进入报废流程后不再产生新的检验/维保待办；旧的也必须一并关闭，
+        // 否则角标与列表里会留下永远处理不掉的"僵尸待办"。
+        closeScrapRelatedTodos(id);
+        return updated;
     }
 
     @Override
@@ -325,7 +336,8 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     public EquipmentItem scrap(Long id, String reason) {
         EquipmentItem item = requireItem(id);
 
-        return transition(item, EquipmentStatusEnum.SCRAPPED, LifecycleEventTypeEnum.SCRAPPED,
+        EquipmentItem updated = transition(item, EquipmentStatusEnum.SCRAPPED,
+                LifecycleEventTypeEnum.SCRAPPED,
                 reason == null ? Map.of() : Map.of("reason", reason),
                 target -> {
                     // 报废后不再归属任何点位；最后位置记在履历里，供追溯
@@ -333,6 +345,15 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                     target.setNextInspectionAt(null);
                     target.setNextMaintenanceAt(null);
                 });
+        closeScrapRelatedTodos(id);
+        return updated;
+    }
+
+    /** 报废终点同时关闭三类待办：检验、维保与超龄未报废。 */
+    private void closeScrapRelatedTodos(Long itemId) {
+        todoService.closePending(itemId, TodoTypeEnum.INSPECTION.getCode());
+        todoService.closePending(itemId, TodoTypeEnum.MAINTENANCE.getCode());
+        todoService.closePending(itemId, TodoTypeEnum.SCRAP.getCode());
     }
 
     // ============================================================

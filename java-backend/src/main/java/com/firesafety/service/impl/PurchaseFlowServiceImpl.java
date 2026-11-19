@@ -106,27 +106,50 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseRequest approve(Long id, Long approverId) {
+        if (approverId == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "审批人不能为空");
+        }
         PurchaseRequest request = requireRequest(id);
         requireRequestStatus(request, PurchaseRequestStatusEnum.APPROVED);
 
+        // 条件更新而非"读对象→改→updateById"：并发时只有一个审批结论能落地
+        int updated = requestMapper.decideIfPending(
+                id,
+                PurchaseRequestStatusEnum.PENDING.getCode(),
+                PurchaseRequestStatusEnum.APPROVED.getCode(),
+                approverId,
+                null);
+        if (updated != 1) {
+            throw new BusinessException("该申请已被其他审批人处理，请刷新后重试");
+        }
         request.setStatus(PurchaseRequestStatusEnum.APPROVED.getCode());
         request.setApproverId(approverId);
         request.setApprovedAt(LocalDateTime.now());
-        requestMapper.updateById(request);
         return request;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseRequest reject(Long id, Long approverId, String reason) {
+        if (approverId == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "审批人不能为空");
+        }
         PurchaseRequest request = requireRequest(id);
         requireRequestStatus(request, PurchaseRequestStatusEnum.REJECTED);
 
+        int updated = requestMapper.decideIfPending(
+                id,
+                PurchaseRequestStatusEnum.PENDING.getCode(),
+                PurchaseRequestStatusEnum.REJECTED.getCode(),
+                approverId,
+                reason);
+        if (updated != 1) {
+            throw new BusinessException("该申请已被其他审批人处理，请刷新后重试");
+        }
         request.setStatus(PurchaseRequestStatusEnum.REJECTED.getCode());
         request.setApproverId(approverId);
         request.setApprovedAt(LocalDateTime.now());
         request.setRejectReason(reason);
-        requestMapper.updateById(request);
         return request;
     }
 
@@ -223,8 +246,19 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
             throw new BusinessException("采购单没有明细行，无法收货");
         }
 
-        int generated = 0;
         LocalDate today = LocalDate.now();
+        // 原子抢占：UPDATE ... WHERE status=30 只有一方能成功。抢不到就整体失败，
+        // 不能继续生成器材，否则并发两次收货会让库存翻倍。
+        int claimed = flowMapper.claimForReceive(
+                orderId,
+                PurchaseOrderStatusEnum.PURCHASING.getCode(),
+                PurchaseOrderStatusEnum.RECEIVED.getCode(),
+                today);
+        if (claimed != 1) {
+            throw new BusinessException("该采购单正在被其他请求收货，请稍后查看结果");
+        }
+
+        int generated = 0;
         int year = today.getYear();
 
         for (OrderLine line : lines) {
@@ -268,9 +302,9 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
             flowMapper.addInboundQuantity(line.getId(), remaining);
         }
 
+        // 状态与实到日期已在 claimForReceive 中原子写入，这里只更新内存对象供响应使用。
         order.setStatus(PurchaseOrderStatusEnum.RECEIVED.getCode());
         order.setActualDeliveryDate(today);
-        orderMapper.updateById(order);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNumber", order.getOrderNumber());

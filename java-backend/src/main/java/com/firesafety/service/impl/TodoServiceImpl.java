@@ -37,7 +37,6 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
     private static final Logger log = LoggerFactory.getLogger(TodoServiceImpl.class);
 
     /** 预警视野：只提前 30 天生成待办，更远的未来不打扰人 */
-    private static final int ALERT_HORIZON_DAYS = 30;
 
     private final EquipmentItemMapper itemMapper;
 
@@ -64,7 +63,7 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
     @Transactional(rollbackFor = Exception.class)
     public int scanAndGenerate() {
         LocalDate today = LocalDate.now();
-        LocalDate horizon = today.plusDays(ALERT_HORIZON_DAYS);
+        LocalDate horizon = today.plusDays(Todo.ALERT_WINDOW_DAYS);
 
         int created = 0;
 
@@ -102,9 +101,13 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
             Todo existing = pending.get(0);
             if (!java.util.Objects.equals(existing.getAlertWindow(), alertWindow)
                     || !java.util.Objects.equals(existing.getPriority(), priority)) {
-                existing.setAlertWindow(alertWindow);
-                existing.setPriority(priority);
-                baseMapper.updateById(existing);
+                // 超期时 alertWindow 要被清成 null；updateById 默认 NOT_NULL 策略
+                // 会忽略 null 字段，必须用显式 set 的 UpdateWrapper 才能真正清空。
+                LambdaUpdateWrapper<Todo> update = new LambdaUpdateWrapper<>();
+                update.eq(Todo::getId, existing.getId())
+                        .set(Todo::getAlertWindow, alertWindow)
+                        .set(Todo::getPriority, priority);
+                baseMapper.update(null, update);
             }
             return 0;
         }

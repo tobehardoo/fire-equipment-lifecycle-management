@@ -8,6 +8,7 @@ import com.firesafety.entity.PurchaseRequest;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 /**
  * 采购申请 Mapper 接口
@@ -37,4 +38,20 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
     IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
                                               @Param("status") Integer status,
                                               @Param("modelId") Long modelId);
+
+    /**
+     * 条件审批：只有状态仍是"待审批"时才能落审批结论。
+     *
+     * <p>并发 approve / reject 时，两个事务都会先读到 PENDING，
+     * 但只有先提交的那条 UPDATE 能命中 1 行；另一条必须放弃，
+     * 否则后提交者会覆盖审批人和审批结果，审计链断裂。
+     */
+    @Update("UPDATE purchase_request SET status = #{targetStatus}, approver_id = #{approverId}, "
+            + "approved_at = now(), reject_reason = #{rejectReason}, update_time = now() "
+            + "WHERE id = #{requestId} AND deleted = 0 AND status = #{pendingStatus}")
+    int decideIfPending(@Param("requestId") Long requestId,
+                        @Param("pendingStatus") Integer pendingStatus,
+                        @Param("targetStatus") Integer targetStatus,
+                        @Param("approverId") Long approverId,
+                        @Param("rejectReason") String rejectReason);
 }

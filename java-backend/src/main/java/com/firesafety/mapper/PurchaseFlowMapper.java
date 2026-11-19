@@ -40,10 +40,25 @@ public interface PurchaseFlowMapper {
     List<OrderLine> selectLines(@Param("orderId") Long orderId);
 
     /**
+     * 原子抢占收货权：只有状态仍为"采购中"时才能改成"已入库"。
+     *
+     * <p>返回 1 表示本事务抢到了独占权，可以继续生成器材；
+     * 返回 0 说明另一个并发收货已经抢先，调用方必须整体放弃。
+     * 仅靠"先 SELECT 判断再 updateById"在 READ COMMITTED 下挡不住并发双收。
+     */
+    @Update("UPDATE purchase_order SET status = #{receivedStatus}, "
+            + "actual_delivery_date = #{today}, update_time = now() "
+            + "WHERE id = #{orderId} AND deleted = 0 AND status = #{purchasingStatus}")
+    int claimForReceive(@Param("orderId") Long orderId,
+                        @Param("purchasingStatus") Integer purchasingStatus,
+                        @Param("receivedStatus") Integer receivedStatus,
+                        @Param("today") java.time.LocalDate today);
+
+    /**
      * 累加已入库数量。
      */
     @Update("UPDATE order_detail SET inbound_quantity = inbound_quantity + #{delta}, "
-            + "update_time = now() WHERE id = #{lineId}")
+            + "update_time = now() WHERE id = #{lineId} AND deleted = 0")
     int addInboundQuantity(@Param("lineId") Long lineId, @Param("delta") int delta);
 
     /**

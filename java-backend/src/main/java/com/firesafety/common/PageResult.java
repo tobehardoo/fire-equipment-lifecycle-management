@@ -102,7 +102,10 @@ public class PageResult<T> implements Serializable {
     }
 
     public static <T> PageResult<T> of(Long current, Long size, Long total, List<T> records) {
-        Long pages = size == 0 ? 0 : (total + size - 1) / size;
+        // (total + size - 1) 在极大值下会溢出成负数；先减一再加一可避免。
+        Long pages = (size == null || size <= 0 || total == null || total <= 0)
+                ? 0L
+                : (total - 1) / size + 1;
         return new PageResult<>(current, size, total, pages, records);
     }
 }
