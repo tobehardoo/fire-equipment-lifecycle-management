@@ -1,6 +1,7 @@
 package com.firesafety.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.firesafety.common.enums.ResultCode;
@@ -147,5 +148,17 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
         todo.setHandledBy(handledBy);
         baseMapper.updateById(todo);
         return todo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int closePending(Long itemId, String todoType) {
+        LambdaUpdateWrapper<Todo> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(Todo::getItemId, itemId)
+                .eq(Todo::getTodoType, todoType)
+                .eq(Todo::getStatus, Todo.STATUS_PENDING)
+                .set(Todo::getStatus, Todo.STATUS_HANDLED)
+                .set(Todo::getHandledAt, LocalDateTime.now());
+        return baseMapper.update(null, wrapper);
     }
 }

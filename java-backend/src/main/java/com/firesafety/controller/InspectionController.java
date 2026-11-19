@@ -1,0 +1,55 @@
+package com.firesafety.controller;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.common.PageResult;
+import com.firesafety.common.Result;
+import com.firesafety.common.enums.ResultCode;
+import com.firesafety.dto.InspectionRequest;
+import com.firesafety.entity.InspectionRecord;
+import com.firesafety.service.InspectionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * 巡检管理控制器。
+ */
+@Tag(name = "巡检管理")
+@RestController
+@RequestMapping("/api/inspections")
+@RequiredArgsConstructor
+@Validated
+public class InspectionController {
+
+    private final InspectionService inspectionService;
+
+    @Operation(summary = "提交巡检记录")
+    @PostMapping("/create")
+    public Result<InspectionRecord> create(@RequestBody InspectionRequest request) {
+        return Result.success(inspectionService.submit(request));
+    }
+
+    @Operation(summary = "分页查询巡检记录")
+    @GetMapping("/page")
+    public Result<PageResult<InspectionRecord>> page(
+            @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
+            @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
+            @Parameter(description = "器材ID") @RequestParam(required = false) Long itemId,
+            @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result) {
+        Page<InspectionRecord> page = new Page<>(current, size);
+        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result)));
+    }
+
+    @Operation(summary = "获取单条巡检记录")
+    @GetMapping("/get/{id}")
+    public Result<InspectionRecord> getById(@Parameter(description = "记录ID") @PathVariable Long id) {
+        InspectionRecord record = inspectionService.getById(id);
+        if (record == null) {
+            return Result.error(ResultCode.DATA_NOT_EXISTS);
+        }
+        return Result.success(record);
+    }
+}

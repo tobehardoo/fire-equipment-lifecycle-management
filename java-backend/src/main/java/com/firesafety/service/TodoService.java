@@ -41,4 +41,16 @@ public interface TodoService extends IService<Todo> {
      * 处理待办。只有待处理的待办可以被处理，重复处理抛出业务异常。
      */
     Todo handle(Long id, Long handledBy);
+
+    /**
+     * 由业务动作自动关闭待办。
+     *
+     * <p>与 {@link #handle} 的区别：这是"事情已经做完了，待办随之消失"，
+     * 不是"人手工点掉了待办"。因此不校验处理人，也不因为已处理而报错。
+     *
+     * @param itemId   器材ID
+     * @param todoType 待办类型
+     * @return 被关闭的待办数量
+     */
+    int closePending(Long itemId, String todoType);
 }

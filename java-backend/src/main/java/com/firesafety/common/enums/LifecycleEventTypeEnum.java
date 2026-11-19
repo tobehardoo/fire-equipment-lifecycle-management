@@ -26,6 +26,9 @@ public enum LifecycleEventTypeEnum {
     /** 维保完成 */
     MAINTAINED("MAINTAINED", "维保完成"),
 
+    /** 巡检：不改变阶段，但会顺延下次检验日期 */
+    INSPECTED("INSPECTED", "巡检"),
+
     /** 标记待报废 */
     PENDING_SCRAP("PENDING_SCRAP", "标记待报废"),
 

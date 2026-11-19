@@ -3,22 +3,26 @@ package com.firesafety.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
 import com.firesafety.common.enums.ResultCode;
+import com.firesafety.common.enums.TodoTypeEnum;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.EquipmentDetail;
+import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.EquipmentModel;
 import com.firesafety.entity.LifecycleEvent;
+import com.firesafety.entity.MaintenanceRecord;
 import com.firesafety.entity.PlacementLocation;
 import com.firesafety.mapper.EquipmentItemMapper;
 import com.firesafety.mapper.LifecycleEventMapper;
+import com.firesafety.mapper.MaintenanceRecordMapper;
 import com.firesafety.service.EquipmentItemService;
 import com.firesafety.service.EquipmentModelService;
+import com.firesafety.service.LifecycleEventService;
 import com.firesafety.service.PlacementLocationService;
+import com.firesafety.service.TodoService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -26,7 +30,6 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -40,18 +43,25 @@ import java.util.function.Consumer;
 public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, EquipmentItem>
         implements EquipmentItemService {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
-
     private final LifecycleEventMapper eventMapper;
+    private final MaintenanceRecordMapper maintenanceMapper;
+    private final LifecycleEventService eventService;
     private final EquipmentModelService modelService;
     private final PlacementLocationService locationService;
+    private final TodoService todoService;
 
     public EquipmentItemServiceImpl(LifecycleEventMapper eventMapper,
+                                    MaintenanceRecordMapper maintenanceMapper,
+                                    LifecycleEventService eventService,
                                     EquipmentModelService modelService,
-                                    PlacementLocationService locationService) {
+                                    PlacementLocationService locationService,
+                                    TodoService todoService) {
         this.eventMapper = eventMapper;
+        this.maintenanceMapper = maintenanceMapper;
+        this.eventService = eventService;
         this.modelService = modelService;
         this.locationService = locationService;
+        this.todoService = todoService;
     }
 
     @Override
@@ -136,8 +146,8 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             throw new BusinessException("目标点位与当前点位相同，无需调拨");
         }
 
-        Long fromLocationId = item.getLocationId();
         EquipmentStatusEnum current = item.currentStatus();
+        Long fromLocationId = item.getLocationId();
 
         item.setLocationId(locationId);
         persist(item);
@@ -145,7 +155,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("fromLocationId", fromLocationId);
         detail.put("toLocationCode", location.getLocationCode());
-        writeEvent(item.getId(), LifecycleEventTypeEnum.TRANSFERRED, current, current, detail);
+        eventService.record(item.getId(), LifecycleEventTypeEnum.TRANSFERRED, current, current, detail);
         return item;
     }
 
@@ -162,14 +172,61 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public EquipmentItem finishMaintenance(Long id) {
+    public EquipmentItem finishMaintenance(Long id, MaintenanceFinishRequest request) {
         EquipmentItem item = requireItem(id);
-        return transition(item, EquipmentStatusEnum.IN_USE, LifecycleEventTypeEnum.MAINTAINED,
-                Map.of(),
-                target -> {
-                    target.setLastMaintenanceAt(LocalDateTime.now());
-                    applyCycles(target);
-                });
+        EquipmentStatusEnum current = requireTransition(item, EquipmentStatusEnum.IN_USE);
+
+        item.setLastMaintenanceAt(LocalDateTime.now());
+        applyCycles(item);
+        item.setStatus(EquipmentStatusEnum.IN_USE.getCode());
+        persist(item);
+
+        // 先更新器材再写记录，这样记录上的"下次到期日"与器材上的值天然一致
+        MaintenanceRecord record = null;
+        if (request != null) {
+            record = new MaintenanceRecord();
+            record.setItemId(id);
+            record.setMaintenanceType(request.getMaintenanceType() == null
+                    ? MaintenanceRecord.TYPE_OTHER : request.getMaintenanceType());
+            record.setPerformedAt(item.getLastMaintenanceAt());
+            record.setVendor(request.getVendor());
+            record.setCost(request.getCost());
+            record.setReportPath(request.getReportPath());
+            record.setOperatorId(request.getOperatorId());
+            record.setNextDueAt(item.getNextMaintenanceAt());
+            maintenanceMapper.insert(record);
+        }
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        if (record != null) {
+            detail.put("recordId", record.getId());
+            detail.put("maintenanceType", record.getMaintenanceType());
+        }
+        eventService.record(id, LifecycleEventTypeEnum.MAINTAINED, current,
+                EquipmentStatusEnum.IN_USE, detail);
+
+        // 维保做完，对应的维保待办自然消失
+        todoService.closePending(id, TodoTypeEnum.MAINTENANCE.getCode());
+        return item;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EquipmentItem completeInspection(Long id) {
+        EquipmentItem item = requireItem(id);
+        EquipmentStatusEnum current = item.currentStatus();
+        if (current != EquipmentStatusEnum.IN_USE) {
+            throw new BusinessException("只有「在用」器材需要巡检，当前为「"
+                    + statusLabel(item) + "」");
+        }
+
+        item.setLastInspectionAt(LocalDateTime.now());
+        EquipmentModel model = modelService.getById(item.getModelId());
+        if (model != null && !model.isInspectionExempt()) {
+            item.setNextInspectionAt(LocalDate.now().plusDays(model.getInspectionCycleDays()));
+        }
+        persist(item);
+        return item;
     }
 
     @Override
@@ -209,6 +266,20 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                                      LifecycleEventTypeEnum eventType,
                                      Map<String, Object> detail,
                                      Consumer<EquipmentItem> mutation) {
+        EquipmentStatusEnum current = requireTransition(item, target);
+
+        mutation.accept(item);
+        item.setStatus(target.getCode());
+        persist(item);
+
+        eventService.record(item.getId(), eventType, current, target, detail);
+        return item;
+    }
+
+    /**
+     * 校验跃迁是否合法，返回变更前阶段。
+     */
+    private EquipmentStatusEnum requireTransition(EquipmentItem item, EquipmentStatusEnum target) {
         EquipmentStatusEnum current = item.currentStatus();
         if (current == null) {
             throw new BusinessException("器材当前状态码非法：" + item.getStatus());
@@ -217,13 +288,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             throw new BusinessException("不允许从「" + current.getDescription()
                     + "」变更为「" + target.getDescription() + "」");
         }
-
-        mutation.accept(item);
-        item.setStatus(target.getCode());
-        persist(item);
-
-        writeEvent(item.getId(), eventType, current, target, detail);
-        return item;
+        return current;
     }
 
     /**
@@ -251,31 +316,6 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         }
         if (model.requiresMaintenance()) {
             item.setNextMaintenanceAt(today.plusDays(model.getMaintenanceCycleDays()));
-        }
-    }
-
-    private void writeEvent(Long itemId, LifecycleEventTypeEnum eventType,
-                            EquipmentStatusEnum from, EquipmentStatusEnum to,
-                            Map<String, Object> detail) {
-        LifecycleEvent event = new LifecycleEvent();
-        event.setItemId(itemId);
-        event.setEventType(eventType.getCode());
-        event.setFromStatus(from == null ? null : from.getCode());
-        event.setToStatus(to == null ? null : to.getCode());
-        event.setOccurredAt(LocalDateTime.now());
-        event.setDetail(toJson(detail));
-        eventMapper.insert(event);
-    }
-
-    private String toJson(Map<String, Object> detail) {
-        if (detail == null || detail.isEmpty()) {
-            return null;
-        }
-        try {
-            return JSON.writeValueAsString(detail);
-        } catch (JsonProcessingException e) {
-            // 详情只是辅助信息，序列化失败不应阻断业务动作
-            return null;
         }
     }
 

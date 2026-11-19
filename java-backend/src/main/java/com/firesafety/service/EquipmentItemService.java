@@ -3,6 +3,7 @@ package com.firesafety.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.firesafety.dto.EquipmentDetail;
+import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 
 /**
@@ -57,9 +58,21 @@ public interface EquipmentItemService extends IService<EquipmentItem> {
     EquipmentItem startMaintenance(Long id, String reason);
 
     /**
-     * 维保完成：维保中 → 在用，并顺延维保日期。
+     * 维保完成：维保中 → 在用，写入维保记录并顺延维保日期。
+     *
+     * @param request 维保明细，可为 null（表示只登记完成，不记录类型与费用）
      */
-    EquipmentItem finishMaintenance(Long id);
+    EquipmentItem finishMaintenance(Long id, MaintenanceFinishRequest request);
+
+    /**
+     * 巡检通过：顺延下次检验日期。
+     *
+     * <p>巡检不改变阶段，因此这里不做跃迁，只推进日期。履历由调用方写入——
+     * 一次巡检只应产生一条 INSPECTED 事件，放在这里会和异常分支重复。
+     *
+     * @param id 器材ID
+     */
+    EquipmentItem completeInspection(Long id);
 
     /**
      * 标记待报废：在库/在用/维保中 → 待报废。

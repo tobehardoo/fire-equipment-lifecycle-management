@@ -5,6 +5,7 @@ import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.EquipmentDetail;
 import com.firesafety.dto.ItemActionRequest;
+import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.service.EquipmentItemService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -86,11 +87,12 @@ public class EquipmentItemController {
                 request == null ? null : request.getReason()));
     }
 
-    @Operation(summary = "维保完成（维保中 → 在用）")
+    @Operation(summary = "维保完成（维保中 → 在用），可同时登记维保明细")
     @PostMapping("/{id}/maintenance/finish")
     public Result<EquipmentItem> finishMaintenance(
-            @Parameter(description = "器材ID") @PathVariable Long id) {
-        return Result.success(itemService.finishMaintenance(id));
+            @Parameter(description = "器材ID") @PathVariable Long id,
+            @RequestBody(required = false) MaintenanceFinishRequest request) {
+        return Result.success(itemService.finishMaintenance(id, request));
     }
 
     @Operation(summary = "标记待报废")
