@@ -1,7 +1,9 @@
 package com.firesafety.config;
 
 import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
+import com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
@@ -65,14 +67,25 @@ public class MyBatisPlusConfig {
     }
 
     /**
-     * SqlSessionFactory 配置
+     * SqlSessionFactory 配置。
+     *
+     * <p>自建工厂会让 MyBatis-Plus 的自动配置退让，因此两样东西必须手动挂上：
+     * 拦截器（分页、乐观锁）与 GlobalConfig（自动填充）。漏掉 GlobalConfig 的后果很隐蔽——
+     * 插入时 {@code deleted}/{@code create_time} 保持 NULL，而逻辑删除的查询条件要求
+     * {@code deleted = 0}，新插入的行会"写成功了但查不到"。
      */
     @Bean
     public MybatisSqlSessionFactoryBean sqlSessionFactory(DataSource dataSource,
-                                                         MybatisPlusInterceptor mybatisPlusInterceptor) throws Exception {
+                                                         MybatisPlusInterceptor mybatisPlusInterceptor,
+                                                         MetaObjectHandler metaObjectHandler) throws Exception {
         MybatisSqlSessionFactoryBean sqlSessionFactory = new MybatisSqlSessionFactoryBean();
         sqlSessionFactory.setDataSource(dataSource);
         sqlSessionFactory.setPlugins(mybatisPlusInterceptor);
+
+        GlobalConfig globalConfig = GlobalConfigUtils.defaults();
+        globalConfig.setMetaObjectHandler(metaObjectHandler);
+        sqlSessionFactory.setGlobalConfig(globalConfig);
+
         // 不需要设置Mapper文件的位置，因为我们使用的是注解方式
         return sqlSessionFactory;
     }
