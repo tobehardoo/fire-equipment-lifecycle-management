@@ -137,6 +137,28 @@ public class Todo extends BaseEntity {
         return null;
     }
 
+    /**
+     * 计算优先级：1 最高，5 最低。
+     *
+     * <p>超期本身就是合规事件，必须排在所有未超期事项之前；
+     * 剩余天数越少越急，与预警档位保持一致的粒度。
+     */
+    public static int resolvePriority(long daysRemaining) {
+        if (daysRemaining < 0) {
+            return 1;
+        }
+        if (daysRemaining <= 7) {
+            return 2;
+        }
+        if (daysRemaining <= 15) {
+            return 3;
+        }
+        if (daysRemaining <= 30) {
+            return 4;
+        }
+        return 5;
+    }
+
     public Long getId() {
         return id;
     }
