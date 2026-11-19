@@ -1,4 +1,4 @@
-"""MySQL 认证接口的输入、凭据与会话回归测试。"""
+"""PostgreSQL 认证接口的输入、凭据与会话回归测试。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from api import auth
 
 
 class FakeAuthRepository:
-    """隔离认证单元测试的内存仓储，接口与生产 MySQL 仓储保持一致。"""
+    """隔离认证单元测试的内存仓储，接口与生产 PostgreSQL 仓储保持一致。"""
 
     def __init__(self) -> None:
         self.users: dict[str, dict[str, str]] = {}

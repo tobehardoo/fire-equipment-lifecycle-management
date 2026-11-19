@@ -1,4 +1,4 @@
-"""基于 MySQL 的账号密码认证与注册验证码接口。"""
+"""基于 PostgreSQL 的账号密码认证与注册验证码接口。"""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
-import pymysql
+import psycopg
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request, Response
+from psycopg.rows import dict_row
 
 from agent.schema import AuthRequest, AuthResponse, CaptchaResponse, RegisterRequest
 
@@ -33,14 +33,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # 启动器与直接 uvicorn 启动都应读取同一份本地配置；环境变量始终优先于 .env。
 load_dotenv(PROJECT_ROOT / ".env")
-MYSQL_HOST = os.getenv("MYAGENT_AUTH_MYSQL_HOST", "127.0.0.1")
-MYSQL_PORT = int(os.getenv("MYAGENT_AUTH_MYSQL_PORT", "3306"))
-MYSQL_DATABASE = os.getenv("MYAGENT_AUTH_MYSQL_DATABASE", "myagent_auth")
-MYSQL_USER = os.getenv("MYAGENT_AUTH_MYSQL_USER", "root")
-MYSQL_PASSWORD = os.getenv("MYAGENT_AUTH_MYSQL_PASSWORD", "")
+PG_HOST = os.getenv("MYAGENT_AUTH_PG_HOST", "127.0.0.1")
+PG_PORT = int(os.getenv("MYAGENT_AUTH_PG_PORT", "5432"))
+PG_DATABASE = os.getenv("MYAGENT_AUTH_PG_DATABASE", "myagent_auth")
+PG_USER = os.getenv("MYAGENT_AUTH_PG_USER", "firesafety")
+PG_PASSWORD = os.getenv("MYAGENT_AUTH_PG_PASSWORD", "firesafety_dev")
 
-if not re.fullmatch(r"[A-Za-z0-9_]+", MYSQL_DATABASE):
-    raise RuntimeError("MYAGENT_AUTH_MYSQL_DATABASE 只能包含字母、数字和下划线")
+if not re.fullmatch(r"[A-Za-z0-9_]+", PG_DATABASE):
+    raise RuntimeError("MYAGENT_AUTH_PG_DATABASE 只能包含字母、数字和下划线")
 
 
 @dataclass
@@ -54,26 +54,23 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class AuthRepository:
-    """封装认证用户与持久化会话的 MySQL 访问。"""
+    """封装认证用户与持久化会话的 PostgreSQL 访问。"""
 
     def __init__(self) -> None:
         self._initialized = False
         self._initialization_lock = threading.Lock()
 
     def _connect(self, *, database: bool = True):
-        """建立短生命周期连接，避免在异步请求间共享 MySQL 游标。"""
-        options: dict[str, Any] = {
-            "host": MYSQL_HOST,
-            "port": MYSQL_PORT,
-            "user": MYSQL_USER,
-            "password": MYSQL_PASSWORD,
-            "charset": "utf8mb4",
-            "autocommit": True,
-            "cursorclass": pymysql.cursors.DictCursor,
-        }
-        if database:
-            options["database"] = MYSQL_DATABASE
-        return pymysql.connect(**options)
+        """建立短生命周期连接，避免在异步请求间共享游标。"""
+        return psycopg.connect(
+            host=PG_HOST,
+            port=PG_PORT,
+            dbname=PG_DATABASE if database else "postgres",
+            user=PG_USER,
+            password=PG_PASSWORD,
+            autocommit=True,
+            row_factory=dict_row,
+        )
 
     def ensure_initialized(self) -> None:
         """创建认证库和表；此方法可重复调用且不覆盖已有用户。"""
@@ -82,38 +79,40 @@ class AuthRepository:
         with self._initialization_lock:
             if self._initialized:
                 return
+            # PostgreSQL 没有 CREATE DATABASE IF NOT EXISTS，只能先查 pg_database。
+            # 建库语句也不能处于事务块内，故依赖 autocommit。
             with self._connect(database=False) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DATABASE}` "
-                        "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                    )
+                exists = connection.execute(
+                    "SELECT 1 FROM pg_database WHERE datname = %s", (PG_DATABASE,)
+                ).fetchone()
+                if exists is None:
+                    connection.execute(f'CREATE DATABASE "{PG_DATABASE}"')
             with self._connect() as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS auth_users (
-                            user_id CHAR(38) PRIMARY KEY,
-                            account VARCHAR(20) NOT NULL UNIQUE,
-                            password_hash VARCHAR(255) NOT NULL,
-                            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-                        """
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS auth_users (
+                        user_id VARCHAR(38) PRIMARY KEY,
+                        account VARCHAR(20) NOT NULL UNIQUE,
+                        password_hash VARCHAR(255) NOT NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )
-                    cursor.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS auth_sessions (
-                            session_hash CHAR(64) PRIMARY KEY,
-                            user_id CHAR(38) NOT NULL,
-                            expires_at DATETIME NOT NULL,
-                            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                            INDEX idx_auth_sessions_expires_at (expires_at),
-                            CONSTRAINT fk_auth_sessions_user
-                                FOREIGN KEY (user_id) REFERENCES auth_users(user_id)
-                                ON DELETE CASCADE
-                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-                        """
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS auth_sessions (
+                        session_hash VARCHAR(64) PRIMARY KEY,
+                        user_id VARCHAR(38) NOT NULL
+                            REFERENCES auth_users(user_id) ON DELETE CASCADE,
+                        expires_at TIMESTAMP NOT NULL,
+                        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )
+                    """
+                )
+                connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at "
+                    "ON auth_sessions (expires_at)"
+                )
             self._initialized = True
 
     def create_user(self, account: str, password_hash: str) -> dict[str, str] | None:
@@ -121,24 +120,21 @@ class AuthRepository:
         user_id = f"u-{uuid.uuid4().hex}"
         try:
             with self._connect() as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        "INSERT INTO auth_users (user_id, account, password_hash) VALUES (%s, %s, %s)",
-                        (user_id, account, password_hash),
-                    )
-        except pymysql.err.IntegrityError:
+                connection.execute(
+                    "INSERT INTO auth_users (user_id, account, password_hash) VALUES (%s, %s, %s)",
+                    (user_id, account, password_hash),
+                )
+        except psycopg.errors.UniqueViolation:
             return None
         return {"user_id": user_id, "username": account}
 
     def find_user_by_account(self, account: str) -> dict[str, str] | None:
         """返回验证密码所需的用户记录，不存在时返回 ``None``。"""
         with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT user_id, account, password_hash FROM auth_users WHERE account = %s",
-                    (account,),
-                )
-                return cursor.fetchone()
+            return connection.execute(
+                "SELECT user_id, account, password_hash FROM auth_users WHERE account = %s",
+                (account,),
+            ).fetchone()
 
     def create_session(self, user_id: str) -> str:
         """创建一周有效的随机会话，并只持久化其 SHA-256 摘要。"""
@@ -146,28 +142,27 @@ class AuthRepository:
         session_hash = _hash_session_token(token)
         expires_at = datetime.now(UTC) + timedelta(days=SESSION_TTL_DAYS)
         with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM auth_sessions WHERE expires_at <= UTC_TIMESTAMP()")
-                cursor.execute(
-                    "INSERT INTO auth_sessions (session_hash, user_id, expires_at) VALUES (%s, %s, %s)",
-                    (session_hash, user_id, expires_at.replace(tzinfo=None)),
-                )
+            connection.execute(
+                "DELETE FROM auth_sessions WHERE expires_at <= (now() AT TIME ZONE 'utc')"
+            )
+            connection.execute(
+                "INSERT INTO auth_sessions (session_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+                (session_hash, user_id, expires_at.replace(tzinfo=None)),
+            )
         return token
 
     def find_session_user(self, token: str) -> dict[str, str] | None:
         """验证会话令牌并返回当前登录用户。"""
         with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT u.user_id, u.account
-                    FROM auth_sessions AS s
-                    INNER JOIN auth_users AS u ON u.user_id = s.user_id
-                    WHERE s.session_hash = %s AND s.expires_at > UTC_TIMESTAMP()
-                    """,
-                    (_hash_session_token(token),),
-                )
-                record = cursor.fetchone()
+            record = connection.execute(
+                """
+                SELECT u.user_id, u.account
+                FROM auth_sessions AS s
+                INNER JOIN auth_users AS u ON u.user_id = s.user_id
+                WHERE s.session_hash = %s AND s.expires_at > (now() AT TIME ZONE 'utc')
+                """,
+                (_hash_session_token(token),),
+            ).fetchone()
         if record is None:
             return None
         return {"user_id": record["user_id"], "username": record["account"]}
@@ -175,8 +170,9 @@ class AuthRepository:
     def delete_session(self, token: str) -> None:
         """删除退出登录时提供的会话，未知令牌无需报错。"""
         with self._connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM auth_sessions WHERE session_hash = %s", (_hash_session_token(token),))
+            connection.execute(
+                "DELETE FROM auth_sessions WHERE session_hash = %s", (_hash_session_token(token),)
+            )
 
 
 _repository = AuthRepository()
@@ -209,7 +205,7 @@ def _verify_password(password: str, encoded: str) -> bool:
 
 
 async def _repository_call(method, *args):
-    """将同步 MySQL 调用隔离到工作线程，避免阻塞 FastAPI 事件循环。"""
+    """将同步数据库调用隔离到工作线程，避免阻塞 FastAPI 事件循环。"""
     return await asyncio.to_thread(method, *args)
 
 
@@ -217,7 +213,7 @@ async def _ensure_repository() -> None:
     """确保认证数据库已初始化，并将连接故障转换为可理解的服务错误。"""
     try:
         await _repository_call(_repository.ensure_initialized)
-    except pymysql.MySQLError as error:
+    except psycopg.Error as error:
         raise HTTPException(status_code=503, detail="认证数据库暂时不可用，请稍后重试") from error
 
 
@@ -293,7 +289,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 @router.post("/register", response_model=AuthResponse)
 async def register(request: RegisterRequest, response: Response) -> AuthResponse:
-    """验证注册验证码，创建 MySQL 用户并建立登录会话。"""
+    """验证注册验证码，创建认证用户并建立登录会话。"""
     _verify_captcha(request)
     await _ensure_repository()
     created = await _repository_call(_repository.create_user, request.account, _hash_password(request.password))

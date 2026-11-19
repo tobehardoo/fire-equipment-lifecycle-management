@@ -1,4 +1,4 @@
-# MotoParts Agent ERP Python 运行时与测试依赖。
+# 消防器材全生命周期管理 Python 运行时与测试依赖。
 # 使用项目根目录的 uv 环境安装：
 # uv pip install --python .\myagent\Scripts\python.exe -r requirements.txt
 
@@ -22,7 +22,6 @@ uvicorn==0.53.0
 # 数据库、配置和模型
 opensandbox==0.1.16
 psycopg[binary,pool]==3.3.5
-pymysql==1.1.1
 pydantic==2.13.5
 python-dotenv==1.2.3
 PyYAML==6.0.3
