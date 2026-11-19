@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import InterruptPanel from "./components/InterruptPanel.vue";
-import { useChatStore } from "./stores/chat";
+import { useChatStore, type ChatMessage } from "./stores/chat";
 import { useChatRuntime } from "./composables/useChatRuntime";
+import { isInternalAgentNarration, userVisibleAssistantContent } from "./chat/chatState";
 
 const store = useChatStore();
 const runtime = useChatRuntime();
@@ -16,8 +17,23 @@ const checking = computed(() => runtime.isChecking.value);
 const busy = computed(() => runtime.isBusy.value);
 const streaming = computed(() => store.isStreaming);
 const resuming = computed(() => store.isResuming);
-const messages = computed(() => store.messages);
+const messages = computed(() =>
+  store.messages
+    .filter((m) => m.role !== "assistant" || !isInternalAgentNarration(m.content))
+    .map((m) =>
+      m.role === "assistant"
+        ? { ...m, content: userVisibleAssistantContent(m.content ?? "") }
+        : m,
+    ),
+);
 const errorText = computed(() => store.error);
+
+/** 模型旁白过滤 + 限额错误改写只在这里接一次，不让坏文案流到界面。 */
+function displayContent(message: ChatMessage): string {
+  return message.role === "assistant"
+    ? userVisibleAssistantContent(message.content ?? "")
+    : (message.content ?? "");
+}
 
 const canSend = computed(
   () => draft.value.trim().length > 0 && !busy.value && !store.interrupt,
@@ -91,12 +107,16 @@ function onKeydown(event: KeyboardEvent) {
               {{ message.toolStatus }}
             </span>
           </header>
-          <p v-if="message.content" class="content">{{ message.content }}</p>
+          <p v-if="message.content" class="content">{{ displayContent(message) }}</p>
           <details v-if="message.args" class="detail">
             <summary>调用参数</summary>
             <pre>{{ message.args }}</pre>
           </details>
           <p v-if="message.result" class="result">{{ message.result }}</p>
+          <div v-if="message.deliveryStatus === 'retryable'" class="retry">
+            <span>后台任务未确认，可重试</span>
+            <button type="button" @click="runtime.retryTask(message)">重试</button>
+          </div>
         </article>
 
         <InterruptPanel
@@ -151,6 +171,8 @@ function onKeydown(event: KeyboardEvent) {
 .tool-status[data-status="failed"] { color: var(--risk-over); }
 .tool-status[data-status="done"] { color: var(--risk-ok); }
 .detail { margin-top: 8px; font-size: var(--text-xs); color: var(--color-ink-3); }
+.retry { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: var(--text-xs); color: var(--risk-over); }
+.retry button { padding: 4px 10px; font-size: var(--text-xs); }
 pre { font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; }
 .error { margin: 0 24px 8px; color: var(--risk-over); font-size: var(--text-sm); }
 .composer { display: flex; gap: 12px; align-items: flex-end; padding: 12px 24px 20px; border-top: 1px solid var(--color-line); background: var(--color-surface); }

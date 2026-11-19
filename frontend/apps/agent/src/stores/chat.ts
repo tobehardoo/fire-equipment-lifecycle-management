@@ -137,6 +137,9 @@ export const useChatStore = defineStore("chat", () => {
 
   function finishPendingTools(status: ToolStatus = "pending"): void {
     for (const message of messages.value) {
+      // 后台任务提交后 toolStatus 保持 calling 等待轮询；流结束/中断时不能把它
+      // 改成 pending（更不能在 fail 时改成 failed），否则轮询完成前状态来回跳。
+      if (message.role === "delegation" && message.asyncTaskId) continue;
       if (message.toolStatus === "calling") {
         message.toolStatus = status;
       }
@@ -167,9 +170,10 @@ export const useChatStore = defineStore("chat", () => {
     isStreaming.value = false;
   }
 
-  function restore(list: ChatMessage[]): void {
+  function restore(list: ChatMessage[], restoredInterrupt: Record<string, unknown> | null = null): void {
     messages.value = list;
     finishPendingTools("pending");
+    interrupt.value = restoredInterrupt;
   }
 
   return {

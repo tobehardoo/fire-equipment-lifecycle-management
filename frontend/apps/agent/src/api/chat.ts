@@ -76,18 +76,46 @@ export async function getCurrentUser(signal?: AbortSignal) {
   return requestJson<{ user_id: string; username: string }>("/auth/me", { signal });
 }
 
-export async function getSessions(userId: string, signal?: AbortSignal) {
-  return requestJson<Array<{ threadId: string; title: string; createdAt: string }>>(
+/** 后端 Session 是 snake_case；在接口边界一次性转成前端命名，与 admin 的 toCurrentUser 同一模式。 */
+export interface Session {
+  threadId: string;
+  title: string;
+  createdAt: string;
+}
+
+interface RawSession {
+  thread_id: string;
+  title: string;
+  created_at: string;
+}
+
+export function normalizeSession(raw: RawSession): Session {
+  return {
+    threadId: String(raw.thread_id ?? ""),
+    title: String(raw.title || "新对话"),
+    createdAt: String(raw.created_at ?? ""),
+  };
+}
+
+/** 后端 /history 返回 { sessions: [...] } 包装对象，不是裸数组。 */
+export function normalizeSessionList(body: { sessions?: RawSession[] }): Session[] {
+  return (body.sessions ?? []).map(normalizeSession);
+}
+
+export async function getSessions(userId: string, signal?: AbortSignal): Promise<Session[]> {
+  const body = await requestJson<{ sessions?: RawSession[] }>(
     `/history?user_id=${encodeURIComponent(userId)}`,
     { signal },
   );
+  return normalizeSessionList(body);
 }
 
-export async function createSession(userId: string, signal?: AbortSignal) {
-  return requestJson<{ threadId: string }>(`/history?user_id=${encodeURIComponent(userId)}`, {
+export async function createSession(userId: string, signal?: AbortSignal): Promise<Session> {
+  const raw = await requestJson<RawSession>(`/history?user_id=${encodeURIComponent(userId)}`, {
     method: "POST",
     signal,
   });
+  return normalizeSession(raw);
 }
 
 export async function requestAsyncTaskStatus(
@@ -101,9 +129,26 @@ export async function requestAsyncTaskStatus(
   );
 }
 
-export async function getSessionMessages(userId: string, threadId: string, signal?: AbortSignal) {
-  return requestJson<{ messages: Array<Record<string, unknown>> }>(
+export interface SessionMessages {
+  messages: Array<Record<string, unknown>>;
+  /** 图中断点未恢复时非空，刷新页面后必须原样还给 store，否则审批面板丢失。 */
+  interrupt: Record<string, unknown> | null;
+}
+
+export async function getSessionMessages(
+  userId: string,
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<SessionMessages> {
+  const body = await requestJson<{
+    messages?: Array<Record<string, unknown>>;
+    interrupt?: Record<string, unknown> | null;
+  }>(
     `/history/${encodeURIComponent(threadId)}/messages?user_id=${encodeURIComponent(userId)}`,
     { signal },
   );
+  return {
+    messages: body.messages ?? [],
+    interrupt: body.interrupt ?? null,
+  };
 }

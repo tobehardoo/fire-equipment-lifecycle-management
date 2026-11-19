@@ -27,11 +27,18 @@ export function approvalDecisions(
   return { decisions: (actions ?? []).map(() => ({ type })) };
 }
 
-/** 过滤模型泄露的内部执行旁白，保留面向业务的最终结果。 */
+/**
+ * 识别模型泄露的内部执行旁白。
+ *
+ * <p>刻意只匹配整句以委派动词开头、且对象明确是子任务的表述，
+ * 不用宽松的 \bdelegate\b——"We must delegate this approval to the officer"
+ * 是正常的业务句子，不能被当成旁白抹掉。
+ */
 export function isInternalAgentNarration(content: unknown): boolean {
   if (typeof content !== "string") return false;
-  return /(?:\b(?:delegate|delegating|sub-?agent|preferences?\s+file)\b|\b(?:i|we)['’]?ll\s+(?:(?:re)?launch|start|dispatch|run)\b.*\b(?:analysis|task)\b|我将委派|正在委派|读取.*(?:偏好|记忆).*(?:文件|后))/i.test(
-    content,
+  const text = content.trim();
+  return /^(?:(?:i|we)['’]?ll\s+(?:re)?launch\b|(?:i|we)['’]?ll\s+(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|(?:i|we)\s+(?:will\s+)?(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|正在(?:委派|启动).*(?:子\s*agent|分析|任务)|我将委派.*(?:子\s*agent|分析|任务))/i.test(
+    text,
   );
 }
 
@@ -40,9 +47,11 @@ export function userVisibleAssistantContent(content: string): string {
   if (/(?:tool call limit reached|model call limits exceeded)/i.test(content)) {
     return "本次分析未能形成完整结论。请重试或缩小分析范围后再获取报告。";
   }
+  // 只清"整行是资源 ID/静态文件路径说明"的行：要求标签后紧跟冒号。
+  // 这样"资源 ID 为 FE-001 的器材已报废"这类正常结论不会被整行抹掉。
   return content
     .replace(
-      /^[^\r\n]*(?:资源(?:\s|\*|_)*ID|静态(?:\s|\*|_)*HTML(?:\s|\*|_)*文件)[^\r\n]*(?:\r?\n|$)/gim,
+      /^\s*(?:[-*]\s*)?(?:资源(?:\s|\*|_)*ID|静态(?:\s|\*|_)*HTML(?:\s|\*|_)*文件)\s*[:：][^\r\n]*(?:\r?\n|$)/gim,
       "",
     )
     .replace(/^\s*(?:主\s*Agent|main\s+agent)\s*[：:,，]?\s*/i, "");

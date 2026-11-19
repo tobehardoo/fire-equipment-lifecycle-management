@@ -72,4 +72,14 @@ describe("消息净化", () => {
     expect(cleaned).not.toContain("资源 ID");
     expect(cleaned).toContain("结论是两台待报废");
   });
+
+  it("业务句子里的资源 ID 不被当成内部前缀抹掉", () => {
+    const raw = "资源 ID 为 FE-001 的器材已报废";
+    expect(userVisibleAssistantContent(raw)).toBe(raw);
+  });
+
+  it("整句委派才过滤，业务句子里的 delegate 不误杀", () => {
+    expect(isInternalAgentNarration("We must delegate this approval to the officer")).toBe(false);
+    expect(isInternalAgentNarration("I'll delegate this to a sub-agent")).toBe(true);
+  });
 });
