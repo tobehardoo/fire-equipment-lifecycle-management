@@ -19,6 +19,7 @@ class FakeAuthRepository:
     def __init__(self) -> None:
         self.users: dict[str, dict[str, str]] = {}
         self.sessions: dict[str, str] = {}
+        self.roles: dict[str, str] = {}
         self.initialized = False
 
     def ensure_initialized(self) -> None:
@@ -48,6 +49,10 @@ class FakeAuthRepository:
 
     def delete_session(self, token: str) -> None:
         self.sessions.pop(hashlib.sha256(token.encode("utf-8")).hexdigest(), None)
+
+    def find_role(self, account: str) -> str | None:
+        """模拟业务库 app_user 的角色查询；未建档返回 None。"""
+        return self.roles.get(account)
 
 
 def make_request_with_cookie(token: str | None = None) -> Request:
@@ -124,3 +129,51 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         for account, password in (("12345", "secure-pass"), ("123456", "short"), ("123456a", "secure-pass")):
             with self.assertRaises(ValidationError):
                 AuthRequest(account=account, password=password)
+
+    async def test_role_is_returned_from_business_directory(self) -> None:
+        """登录与 /auth/me 都返回业务角色；业务库未建档时为 None 而不是猜一个角色。"""
+        captcha = await auth.get_captcha()
+        self.repository.roles["123456"] = "safety_officer"
+        created = await auth.register(
+            RegisterRequest(
+                account="123456",
+                password="secure-pass",
+                captcha_id=captcha.captcha_id,
+                captcha=auth._captchas[captcha.captcha_id].answer,
+            ),
+            Response(),
+        )
+        # 注册只建认证账号，不建业务人员档案，因此此刻还没有角色。
+        self.assertIsNone(created.role)
+
+        logged_in = await auth.login(AuthRequest(account="123456", password="secure-pass"), Response())
+        self.assertEqual(logged_in.role, "safety_officer")
+
+        token = self.repository.create_session(created.user_id)
+        current = await auth.get_current_user(make_request_with_cookie(token))
+        self.assertEqual(current.role, "safety_officer")
+
+        # 业务目录里查不到的人（例如只注册了认证账号）必须得到 None，前端据此降级只读。
+        other_captcha = await auth.get_captcha()
+        await auth.register(
+            RegisterRequest(
+                account="654321",
+                password="secure-pass",
+                captcha_id=other_captcha.captcha_id,
+                captcha=auth._captchas[other_captcha.captcha_id].answer,
+            ),
+            Response(),
+        )
+        unprovisioned = await auth.login(AuthRequest(account="654321", password="secure-pass"), Response())
+        self.assertIsNone(unprovisioned.role)
+
+    async def test_role_lookup_failure_degrades_to_read_only(self) -> None:
+        """业务库不可用时 find_role 返回 None 并留下告警日志，而不是抛错或猜角色。"""
+        repository = auth.AuthRepository()
+
+        def broken_connection():
+            raise auth.psycopg.OperationalError("business database is down")
+
+        repository._connect_erp = broken_connection  # type: ignore[method-assign]
+        with self.assertLogs("api.auth", level="WARNING"):
+            self.assertIsNone(repository.find_role("123456"))

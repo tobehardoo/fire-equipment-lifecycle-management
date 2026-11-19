@@ -1,0 +1,34 @@
+import type { CurrentUser } from "@shared/src/role";
+import { isRole } from "@shared/src/role";
+import { postJson, requestJson } from "@shared/src/http";
+
+/** 认证服务响应用 snake_case（Pydantic），在接口边界一次性转成前端命名。 */
+interface AuthBody {
+  user_id: string;
+  username: string;
+  role?: string | null;
+}
+
+function toCurrentUser(body: AuthBody): CurrentUser {
+  if (!body.user_id || !body.username) {
+    throw new Error("认证响应缺少用户身份");
+  }
+  return {
+    userId: body.user_id,
+    username: body.username,
+    // 未知角色一律视为 null（只读），不接受后端返回约定外的取值。
+    role: isRole(body.role) ? body.role : null,
+  };
+}
+
+export async function fetchCurrentUser(): Promise<CurrentUser> {
+  return toCurrentUser(await requestJson<AuthBody>("/auth/me"));
+}
+
+export async function login(account: string, password: string): Promise<CurrentUser> {
+  return toCurrentUser(await postJson<AuthBody>("/auth/login", { account, password }));
+}
+
+export async function logout(): Promise<void> {
+  await postJson<void>("/auth/logout");
+}

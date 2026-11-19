@@ -1,19 +1,33 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import type { Permission } from "@shared/src/role";
+import { useAuthStore } from "../stores/auth";
 
 const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
 
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
-const navItems = [
+const navItems: Array<{ to: string; label: string; permission?: Permission }> = [
   { to: "/equipment", label: "器材台账" },
   { to: "/purchase-requests", label: "采购申请" },
-  { to: "/approvals", label: "审批" },
+  { to: "/approvals", label: "审批", permission: "request.approve" },
   { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
   { to: "/dashboard", label: "合规看板" }, // P3
 ];
+
+// 菜单按权限过滤只是体验；真正的边界在 router 守卫里。
+const visibleNav = computed(() =>
+  navItems.filter((item) => !item.permission || auth.allow(item.permission)),
+);
+
+async function signOut() {
+  await auth.signOut();
+  await router.replace({ name: "login" });
+}
 </script>
 
 <template>
@@ -25,7 +39,7 @@ const navItems = [
       </div>
       <nav class="nav-list">
         <RouterLink
-          v-for="item in navItems"
+          v-for="item in visibleNav"
           :key="item.to"
           :to="item.to"
           class="nav-item"
@@ -34,8 +48,14 @@ const navItems = [
           {{ item.label }}
         </RouterLink>
       </nav>
-      <!-- B2: 显示 currentUser.username 与角色标签 -->
-      <div class="nav-foot">未登录</div>
+
+      <div class="nav-foot">
+        <div class="who">
+          <span class="name">{{ auth.user?.username ?? "未登录" }}</span>
+          <span class="role" :class="{ unknown: auth.isReadOnly }">{{ auth.roleLabel }}</span>
+        </div>
+        <button type="button" class="sign-out" @click="signOut">退出</button>
+      </div>
     </aside>
 
     <section class="content">
@@ -45,9 +65,72 @@ const navItems = [
           <p v-if="subtitle" class="page-sub">{{ subtitle }}</p>
         </div>
       </header>
+
+      <p v-if="auth.isReadOnly" class="readonly">
+        当前账号在业务库中没有人员档案，或业务库暂时不可用——已降级为只读，所有处置与审批动作不可用。
+      </p>
+
       <main class="body">
         <RouterView />
       </main>
     </section>
   </div>
 </template>
+
+<style scoped>
+.nav-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--text-xs);
+  color: #dbe5f4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--color-nav-badge-ink);
+}
+
+.role.unknown {
+  color: var(--color-nav-badge-alert-ink);
+}
+
+.sign-out {
+  padding: 0;
+  font-size: 11px;
+  color: #6b7c99;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.sign-out:hover {
+  color: var(--color-nav-ink-hover);
+}
+
+.readonly {
+  margin: 0 var(--space-7) var(--space-4);
+  padding: 9px 12px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-base);
+  color: var(--risk-soon);
+  background: color-mix(in srgb, var(--risk-soon) 7%, #fff);
+  border: 1px solid color-mix(in srgb, var(--risk-soon) 25%, #fff);
+  border-radius: var(--radius-sm);
+}
+</style>

@@ -6,6 +6,7 @@ import base64
 import asyncio
 import hashlib
 import html
+import logging
 import os
 import secrets
 import re
@@ -36,11 +37,18 @@ load_dotenv(PROJECT_ROOT / ".env")
 PG_HOST = os.getenv("MYAGENT_AUTH_PG_HOST", "127.0.0.1")
 PG_PORT = int(os.getenv("MYAGENT_AUTH_PG_PORT", "5432"))
 PG_DATABASE = os.getenv("MYAGENT_AUTH_PG_DATABASE", "myagent_auth")
+# 业务库与认证库同实例不同 database（ADR 0006）；角色只在 app_user 里（ADR 0010）。
+PG_ERP_DATABASE = os.getenv("MYAGENT_ERP_PG_DATABASE", "fire_safety_db")
 PG_USER = os.getenv("MYAGENT_AUTH_PG_USER", "firesafety")
 PG_PASSWORD = os.getenv("MYAGENT_AUTH_PG_PASSWORD", "firesafety_dev")
 
 if not re.fullmatch(r"[A-Za-z0-9_]+", PG_DATABASE):
     raise RuntimeError("MYAGENT_AUTH_PG_DATABASE 只能包含字母、数字和下划线")
+
+if not re.fullmatch(r"[A-Za-z0-9_]+", PG_ERP_DATABASE):
+    raise RuntimeError("MYAGENT_ERP_PG_DATABASE 只能包含字母、数字和下划线")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -71,6 +79,38 @@ class AuthRepository:
             autocommit=True,
             row_factory=dict_row,
         )
+
+    def _connect_erp(self):
+        """业务库连接：同实例、不同 database，PostgreSQL 不支持跨库 JOIN。"""
+        return psycopg.connect(
+            host=PG_HOST,
+            port=PG_PORT,
+            dbname=PG_ERP_DATABASE,
+            user=PG_USER,
+            password=PG_PASSWORD,
+            autocommit=True,
+            row_factory=dict_row,
+        )
+
+    def find_role(self, account: str) -> str | None:
+        """按账号读取业务角色（ADR 0010）。
+
+        业务库不可用或该账号在业务库未建档时返回 ``None``，而不是猜一个缺省角色：
+        前端据此降级为只读，避免"业务库挂了就把所有人当成某个角色"的静默提权。
+        """
+        try:
+            with self._connect_erp() as connection:
+                record = connection.execute(
+                    "SELECT role FROM app_user "
+                    "WHERE username = %s AND deleted = 0 AND status = 1",
+                    (account,),
+                ).fetchone()
+        except psycopg.Error as error:
+            logger.warning("业务库角色查询失败，本次登录降级为只读：%s", error)
+            return None
+        if record is None:
+            return None
+        return record["role"]
 
     def ensure_initialized(self) -> None:
         """创建认证库和表；此方法可重复调用且不覆盖已有用户。"""
@@ -308,8 +348,9 @@ async def login(request: AuthRequest, response: Response) -> AuthResponse:
     if user is None or not _verify_password(request.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="账号或密码错误")
     token = await _repository_call(_repository.create_session, user["user_id"])
+    role = await _repository_call(_repository.find_role, user["account"])
     _set_session_cookie(response, token)
-    return AuthResponse(user_id=user["user_id"], username=user["account"])
+    return AuthResponse(user_id=user["user_id"], username=user["account"], role=role)
 
 
 @router.get("/me", response_model=AuthResponse)
@@ -322,7 +363,9 @@ async def get_current_user(request: Request) -> AuthResponse:
     user = await _repository_call(_repository.find_session_user, token)
     if user is None:
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
-    return AuthResponse(**user)
+    # 每次 /me 都重新读角色：管理员改了某人的角色后，刷新页面即生效，不必重登。
+    role = await _repository_call(_repository.find_role, user["username"])
+    return AuthResponse(user_id=user["user_id"], username=user["username"], role=role)
 
 
 @router.post("/logout", status_code=204)

@@ -91,6 +91,13 @@ class AuthResponse(BaseModel):
 
     user_id: str = Field(..., description="用户唯一标识")
     username: str = Field(..., description="用户名")
+    role: str | None = Field(
+        default=None,
+        description=(
+            "业务角色：admin / safety_officer / inspector / purchaser。"
+            "账号在业务库未建档或业务库不可用时为 null，前端据此降级为只读。"
+        ),
+    )
 
 
 class Message(BaseModel):

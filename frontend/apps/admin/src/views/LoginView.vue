@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, reactive } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../stores/auth";
 
-// B2 接入：POST /auth/login，成功后跳转 /equipment；登录守卫在 router 中。
-const account = ref("");
-const password = ref("");
+const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+const form = reactive({ account: "", password: "" });
+const canSubmit = computed(
+  () => form.account.trim().length > 0 && form.password.length > 0 && !auth.pending,
+);
+
+async function submit() {
+  if (!canSubmit.value) return;
+  const ok = await auth.signIn(form.account.trim(), form.password);
+  if (!ok) return;
+  const redirect = route.query.redirect;
+  await router.replace(
+    typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/equipment",
+  );
+}
 </script>
 
 <template>
@@ -12,23 +29,42 @@ const password = ref("");
       <h1 class="title">消防器材管理</h1>
       <p class="sub">全生命周期台账 · 安全合规系统</p>
 
-      <el-form label-position="top" size="large" @submit.prevent>
+      <el-form label-position="top" size="large" @submit.prevent="submit">
         <el-form-item label="账号">
-          <el-input v-model="account" placeholder="请输入账号" autocomplete="username" />
+          <el-input v-model="form.account" placeholder="请输入账号" autocomplete="username" />
         </el-form-item>
         <el-form-item label="密码">
           <el-input
-            v-model="password"
+            v-model="form.password"
             type="password"
             placeholder="请输入密码"
             autocomplete="current-password"
             show-password
+            @keyup.enter="submit"
           />
         </el-form-item>
       </el-form>
 
-      <el-button type="primary" size="large" class="submit" disabled>登录</el-button>
-      <p class="hint">B2 批次接入 /auth/login，并在此显示后端返回的角色。</p>
+      <el-alert
+        v-if="auth.error"
+        :title="auth.error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="alert"
+      />
+
+      <el-button
+        type="primary"
+        size="large"
+        class="submit"
+        :loading="auth.pending"
+        :disabled="!canSubmit"
+        @click="submit"
+      >
+        登录
+      </el-button>
+      <p class="hint">角色由业务库决定，管理员改角色后刷新页面即生效。</p>
     </div>
   </div>
 </template>
@@ -61,6 +97,10 @@ const password = ref("");
   margin: 6px 0 var(--space-6);
   font-size: var(--text-sm);
   color: var(--color-ink-4);
+}
+
+.alert {
+  margin-bottom: var(--space-3);
 }
 
 .submit {

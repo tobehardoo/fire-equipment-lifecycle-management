@@ -1,9 +1,11 @@
 import { createRouter, createWebHistory } from "vue-router";
+import type { Permission } from "@shared/src/role";
 import AdminLayout from "../layouts/AdminLayout.vue";
+import { useAuthStore } from "../stores/auth";
 
 /**
  * base 必须与 vite.config.ts 的 base 一致（线上为 /admin/）。
- * B2 将在此处接入登录守卫：未登录 → /login。
+ * 守卫每次跳转都先确保登录态已解析，再按 meta.permission 判权。
  */
 const router = createRouter({
   history: createWebHistory("/admin/"),
@@ -35,7 +37,7 @@ const router = createRouter({
           path: "approvals",
           name: "approvals",
           component: () => import("../views/ApprovalView.vue"),
-          meta: { title: "审批" },
+          meta: { title: "审批", permission: "request.approve" satisfies Permission },
         },
         {
           path: "todos",
@@ -52,6 +54,30 @@ const router = createRouter({
       ],
     },
   ],
+});
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore();
+  if (!auth.resolved) {
+    await auth.restore();
+  }
+
+  if (to.name === "login") {
+    return auth.isAuthenticated ? { path: "/equipment" } : true;
+  }
+
+  if (!auth.isAuthenticated) {
+    const redirect = to.fullPath === "/" ? undefined : to.fullPath;
+    return { name: "login", query: redirect ? { redirect } : {} };
+  }
+
+  // 直接输 URL 也要拦住：菜单隐藏只是体验，守卫才是边界。
+  const permission = to.meta.permission as Permission | undefined;
+  if (permission && !auth.allow(permission)) {
+    return { path: "/equipment" };
+  }
+
+  return true;
 });
 
 router.afterEach((to) => {
