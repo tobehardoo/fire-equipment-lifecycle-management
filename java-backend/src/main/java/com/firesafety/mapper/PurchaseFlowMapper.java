@@ -13,8 +13,8 @@ import java.util.List;
 /**
  * 采购履约链路的专有 SQL。
  *
- * <p>单独一个 Mapper 而不是复用 {@code OrderDetail} 实体：旧实体的行以 part_id 计量，
- * 与新域的 model_id 是两套语义，混在一起会让"这一行到底指零件还是型号"变得含混。
+ * <p>这里不建 order_detail 实体：行只需要按型号读写，用 DTO 承接比维护一个
+ * 只服务单条链路的实体更直接。旧域那套以 part_id 计量的实体已随领域改造移除。
  */
 @Mapper
 public interface PurchaseFlowMapper {
