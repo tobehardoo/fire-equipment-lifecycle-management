@@ -99,6 +99,10 @@ docker build -t myagent-sandbox:1 sandbox   # 需先上传 sandbox/ 目录
 
 ## 5. 本地接线
 
+本地侧有两种运行方式，连接配置相同，任选其一。
+
+### 5.1 开发模式：start_web.py
+
 本地仓库根目录建 `.env`（模板见根目录 `.env.example`），然后照常 `python start_web.py`：
 
 ```ini
@@ -115,6 +119,35 @@ OPEN_SANDBOX_HOST=<云IP>
 OPEN_SANDBOX_API_KEY=<与云上 ~/.sandbox.toml 一致>
 OPEN_SANDBOX_PREWARM_ENABLED=false
 ```
+
+### 5.2 打包模式：应用容器化（local.yml）
+
+把 Java 与三个 Python 服务打包进 Docker 在本地运行，连接同一云端。凭据与地址
+统一放在 `deploy/hybrid/.env`（模板 `.env.example`，核心新增项 `CLOUD_HOST`）：
+
+```bash
+# 1. 构建 jar 并构建镜像（Python 依赖层有缓存，日常只重建 jar 与 COPY 层）
+./deploy/hybrid/local-build.sh
+
+# 2. 启动本地应用栈（java-backend、mcp、async-agent、api）
+docker compose -f deploy/hybrid/local.yml --env-file deploy/hybrid/.env up -d
+
+# 3. 状态与日志
+docker compose -f deploy/hybrid/local.yml ps
+docker compose -f deploy/hybrid/local.yml logs -f --tail 50 api
+```
+
+要点：
+
+- **端口只发布到 127.0.0.1**：api 在 `127.0.0.1:18000`、java 在 `127.0.0.1:18080`。
+  前端 vite dev server（宿主机进程）的代理目标不变，照常访问。
+- **服务间走容器网络**：MCP→Java、api→MCP/async-agent 都是 compose 内部名
+  （`java-backend`、`mcp`、`async-agent`），不经公网；只有数据库与沙箱两路出公网。
+- **Java 镜像构建需要 jar 先就位**（`deploy/artifacts/app.jar`），由
+  `local-build.sh` 负责；改 Java 代码后重跑该脚本，改 Python 代码后只需
+  `docker compose -f deploy/hybrid/local.yml build python-base` 再 `up -d`。
+- 开发态调试（断点、热重载）用 5.1；演示与验证"打包产物可用"用 5.2。两者
+  连接同一云库，**不要同时启动**——同一用户会话双写会产生冲突。
 
 链路自查（全部应通）：
 

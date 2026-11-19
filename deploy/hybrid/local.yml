@@ -1,0 +1,166 @@
+# 混合拓扑的本地应用栈：Java 与 Python 服务容器化运行在本地 Docker，
+# 数据库与 OpenSandbox 连云端（deploy/hybrid/DEPLOY.md §5.2）。
+# 与全栈版 ../compose.yml 的差异：无 postgres/nginx，所有外部连接经 CLOUD_HOST 走公网。
+#
+# 使用前提：
+#   1. Java 镜像需要先构建 jar：mvn -f java-backend/pom.xml -DskipTests package
+#      并把 target/fire-safety-equipment-*.jar 复制为 deploy/artifacts/app.jar
+#   2. deploy/hybrid/.env 中填好 CLOUD_HOST、POSTGRES_PASSWORD、DEEPSEEK_API_KEY 等
+name: firesafety-local
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# 云端 Postgres 连接。sslmode=require 对应 install.sh 生成的自签证书。
+x-cloud-db: &cloud-db
+  DB_HOST: ${CLOUD_HOST:?CLOUD_HOST 未设置}
+  DB_PORT: "5432"
+  DB_NAME: langgraph_db
+  DB_USER: ${POSTGRES_USER:-firesafety}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+  DB_SSLMODE: require
+  MYAGENT_AUTH_PG_HOST: ${CLOUD_HOST}
+  MYAGENT_AUTH_PG_PORT: "5432"
+  MYAGENT_AUTH_PG_DATABASE: myagent_auth
+  MYAGENT_AUTH_PG_USER: ${POSTGRES_USER:-firesafety}
+  MYAGENT_AUTH_PG_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+
+x-model: &model
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?DEEPSEEK_API_KEY 未设置}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+
+# 云端沙箱。预热必须关闭：2G 云主机扛不住常驻沙箱容器。
+x-cloud-sandbox: &cloud-sandbox
+  OPEN_SANDBOX_HOST: ${CLOUD_HOST}
+  OPEN_SANDBOX_PORT: "18083"
+  OPEN_SANDBOX_API_KEY: ${OPEN_SANDBOX_API_KEY:?OPEN_SANDBOX_API_KEY 未设置}
+  OPEN_SANDBOX_IMAGE: myagent-sandbox:1
+  OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS: "120"
+  OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS: "86400"
+  OPEN_SANDBOX_PREWARM_ENABLED: "false"
+
+services:
+  java-backend:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/java.Dockerfile
+    image: firesafety-java:${TAG:-local}
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${CLOUD_HOST}:5432/fire_safety_db?sslmode=require
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-firesafety}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+      FIRESAFETY_INIT_ENABLED: "true"
+      FIRESAFETY_INIT_INSERT_SAMPLE_DATA: ${INSERT_SAMPLE_DATA:-false}
+      TZ: ${TZ:-Asia/Shanghai}
+    ports:
+      # 仅发布到回环地址：vite 代理与本地验证够用，不向局域网暴露。
+      - "127.0.0.1:18080:18080"
+    logging: *default-logging
+
+  python-base:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api.Dockerfile
+    image: firesafety-api:${TAG:-local}
+    restart: "no"
+    command: ["true"]
+    logging: *default-logging
+
+  mcp:
+    image: firesafety-api:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      java-backend:
+        condition: service_started
+      python-base:
+        condition: service_completed_successfully
+    command: ["python", "-m", "mcp_server.server_main"]
+    environment:
+      MYAGENT_MCP_HOST: 0.0.0.0
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      TZ: ${TZ:-Asia/Shanghai}
+    logging: *default-logging
+
+  async-agent:
+    image: firesafety-api:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      python-base:
+        condition: service_completed_successfully
+    working_dir: /app
+    command:
+      - python
+      - -m
+      - langgraph_cli
+      - dev
+      - --config
+      - langgraph.json
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18082"
+      - --n-jobs-per-worker
+      - "10"
+      - --allow-blocking
+      - --no-browser
+      - --no-reload
+    environment:
+      <<: [*cloud-db, *model, *cloud-sandbox]
+      MYAGENT_MCP_HOST: mcp
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      MODELSCOPE_CHARTS_MCP_TOKEN: ${MODELSCOPE_CHARTS_MCP_TOKEN:-}
+      MODELSCOPE_BING_SEARCH_MCP_TOKEN: ${MODELSCOPE_BING_SEARCH_MCP_TOKEN:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    logging: *default-logging
+
+  api:
+    image: firesafety-api:${TAG:-local}
+    restart: unless-stopped
+    depends_on:
+      mcp:
+        condition: service_started
+      async-agent:
+        condition: service_started
+    command:
+      - uvicorn
+      - api.chat:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18000"
+      - --workers
+      - "1"
+      - --no-server-header
+    environment:
+      <<: [*cloud-db, *model, *cloud-sandbox]
+      MYAGENT_BACKEND_HOST: 0.0.0.0
+      MYAGENT_BACKEND_PORT: "18000"
+      MYAGENT_MCP_HOST: mcp
+      MYAGENT_MCP_PORT: "18081"
+      MYAGENT_MCP_PATH: /mcp
+      MYAGENT_ASYNC_AGENT_PROTOCOL_URL: http://async-agent:18082
+      MYAGENT_ASYNC_CHART_URL: http://async-agent:18082
+      JAVA_API_BASE_URL: http://java-backend:18080/api
+      MODELSCOPE_BING_SEARCH_MCP_TOKEN: ${MODELSCOPE_BING_SEARCH_MCP_TOKEN:-}
+      MODELSCOPE_CHARTS_MCP_TOKEN: ${MODELSCOPE_CHARTS_MCP_TOKEN:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - runtime:/app/runtime
+    ports:
+      - "127.0.0.1:18000:18000"
+    logging: *default-logging
+
+networks:
+  default:
+    name: firesafety-local
+
+volumes:
+  runtime:
