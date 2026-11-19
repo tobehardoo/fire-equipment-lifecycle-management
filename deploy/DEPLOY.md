@@ -64,7 +64,9 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 ./deploy/deploy.sh root@<IP>
 ```
 
-脚本依次：`npm run build` → `mvn package` → 打 tar → scp 上传 → 远端 `docker compose up -d --build`。
+脚本依次：`npm run build:agent` + `npm run build:admin` → `mvn package` → 打 tar → scp 上传 → 远端 `docker compose up -d --build`。
+
+Nginx 以路径前缀分流：`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009）；`/api` 转到 Java 18080，鉴权/对话等六个前缀转到 FastAPI 18000。
 
 首次构建在服务器上执行，Python 依赖安装约 8–15 分钟（走腾讯云 PyPI 镜像）。之后改代码只重建 `COPY src` 那一层，约 1–2 分钟。
 
@@ -163,7 +165,7 @@ ssh root@<IP> 'cd /opt/firesafety/deploy && docker compose up -d java-backend'
 ./deploy/deploy.sh root@<IP>
 ```
 
-只改前端时可以加 `--skip-build` 复用已有 jar：`./deploy/deploy.sh root@<IP> --skip-build`（需 `frontend/dist` 与 `deploy/artifacts/app.jar` 已存在）。
+只改前端时可以加 `--skip-build` 复用已有 jar：`./deploy/deploy.sh root@<IP> --skip-build`（需 `frontend/apps/agent/dist`、`frontend/apps/admin/dist` 与 `deploy/artifacts/app.jar` 已存在）。
 
 ## 5. 回滚
 

@@ -16,7 +16,7 @@ die() { printf '[deploy] ERROR: %s\n' "$*" >&2; exit 1; }
 
 if [ "$SKIP_BUILD" != "--skip-build" ]; then
     log "构建前端"
-    (cd frontend && npm run build)
+    (cd frontend && npm run build:agent && npm run build:admin)
 
     log "打包 Java 后端"
     mvn -f java-backend/pom.xml -DskipTests -q package
@@ -27,7 +27,8 @@ if [ "$SKIP_BUILD" != "--skip-build" ]; then
     cp $JAR_GLOB deploy/artifacts/app.jar
     log "jar 已就绪：$(du -h deploy/artifacts/app.jar | cut -f1)"
 else
-    [ -d frontend/dist ] || die "--skip-build 需要已存在的 frontend/dist"
+    [ -d frontend/apps/agent/dist ] || die "--skip-build 需要已存在的 frontend/apps/agent/dist"
+    [ -d frontend/apps/admin/dist ] || die "--skip-build 需要已存在的 frontend/apps/admin/dist"
     [ -f deploy/artifacts/app.jar ] || die "--skip-build 需要已存在的 deploy/artifacts/app.jar"
     log "跳过构建，沿用现有产物"
 fi
@@ -37,7 +38,9 @@ STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/deploy" "$STAGE/frontend"
 cp deploy/compose.yml "$STAGE/deploy/"
 cp -r deploy/docker deploy/nginx deploy/init deploy/artifacts "$STAGE/deploy/"
-cp -r frontend/dist "$STAGE/frontend/dist"
+mkdir -p "$STAGE/frontend/apps/agent" "$STAGE/frontend/apps/admin"
+cp -r frontend/apps/agent/dist "$STAGE/frontend/apps/agent/dist"
+cp -r frontend/apps/admin/dist "$STAGE/frontend/apps/admin/dist"
 cp -r src "$STAGE/src"
 cp langgraph.json requirements.txt .dockerignore "$STAGE/"
 
@@ -68,4 +71,5 @@ REMOTE
 
 log "完成。验证："
 log "  curl -sI http://${TARGET#*@}/ | head -1"
+log "  curl -sI http://${TARGET#*@}/admin/ | head -1"
 log "  ssh $TARGET 'cd $REMOTE_DIR && docker compose logs --tail=50 api'"
