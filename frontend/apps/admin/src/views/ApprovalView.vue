@@ -11,6 +11,7 @@ import {
   REQUEST_REASON_LABELS,
   REQUEST_STATUS_LABELS,
 } from "../api/purchase";
+import { sourceLabel } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
@@ -18,8 +19,11 @@ import { useTable } from "../hooks/useTable";
 const auth = useAuthStore();
 const { can } = useRole();
 
-// 默认只看待审批：审批页的第一眼应该是"有几件事等我决定"
-const INITIAL_QUERY = { status: 10 as number | null };
+// 默认视图按角色分流：审批人看"待审批"，采购员看"已批准（可转单）"。
+// 两者共用这个页面，但第一眼看到的应该是"我能做的那件事"。
+const INITIAL_QUERY = {
+  status: (can("request.approve") ? 10 : can("request.convert") ? 20 : null) as number | null,
+};
 
 const { rows, total, page, size, query, loading, error, load, search, reset, goPage, changeSize } =
   useTable<PurchaseRequestView, typeof INITIAL_QUERY>(
@@ -64,8 +68,9 @@ function openDecision(row: PurchaseRequestView, mode: "approve" | "reject") {
   drawer.row = row;
 }
 
+// 提交函数入口再校验一次权限：按钮隐藏只是体验，函数本身也要有防线。
 async function submitDecision() {
-  if (!drawer.row) return;
+  if (!drawer.row || !can("request.approve")) return;
   if (decision.mode === "reject" && !canReject.value) {
     ElMessage.warning("驳回必须填写理由");
     return;
@@ -97,7 +102,7 @@ function openConvert(row: PurchaseRequestView) {
 }
 
 async function submitConvert() {
-  if (!convertDialog.row || convertDialog.supplierId == null) return;
+  if (!convertDialog.row || !can("request.convert") || convertDialog.supplierId == null) return;
   convertDialog.loading = true;
   try {
     const order = await convertRequest(
@@ -215,7 +220,7 @@ function timeText(value?: string | null) {
           <div><dt>目标点位</dt><dd>{{ drawer.row.locationName ?? "—" }}</dd></div>
           <div><dt>申请人</dt><dd>{{ drawer.row.applicantName ?? "—" }}</dd></div>
           <div><dt>申请时间</dt><dd class="num">{{ timeText(drawer.row.createTime) }}</dd></div>
-          <div><dt>来源</dt><dd>{{ drawer.row.source === "AGENT" ? "Agent 发起" : "人工填写" }}</dd></div>
+          <div><dt>来源</dt><dd>{{ sourceLabel(drawer.row.source) }}</dd></div>
         </dl>
 
         <p v-if="drawer.row.remark" class="remark">备注：{{ drawer.row.remark }}</p>

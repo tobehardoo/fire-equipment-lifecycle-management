@@ -50,7 +50,7 @@ const form = reactive({
 });
 
 const canSubmit = computed(
-  () => form.modelId != null && form.quantity >= 1 && !dialog.loading,
+  () => form.modelId != null && form.quantity >= 1 && form.quantity <= 999 && !dialog.loading,
 );
 
 function openCreate() {
@@ -63,7 +63,7 @@ function openCreate() {
 }
 
 async function submit() {
-  if (!canSubmit.value || form.modelId == null) return;
+  if (!canSubmit.value || form.modelId == null || !can("request.create")) return;
   dialog.loading = true;
   try {
     await createRequest({

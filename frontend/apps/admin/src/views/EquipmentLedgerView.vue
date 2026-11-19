@@ -9,8 +9,12 @@ import RiskBadge from "../components/RiskBadge.vue";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
+import { useAuthStore } from "../stores/auth";
+import { useTodoBadgeStore } from "../stores/todoBadge";
 
 const { can } = useRole();
+const auth = useAuthStore();
+const badge = useTodoBadgeStore();
 
 const INITIAL_QUERY = {
   keyword: "",
@@ -111,6 +115,8 @@ function openAction(row: EquipmentItemView, action: EquipmentAction) {  dialog.r
 async function submitAction() {
   if (!dialog.row) return;
   const meta = ACTION_META[dialog.action];
+  // 按钮隐藏只是体验；提交入口再校验一次，防止只读降级后经非常规触发写入。
+  if (!can(meta.permission)) return;
   if (needsLocation.value && form.locationId == null) {
     ElMessage.warning("请选择目标点位");
     return;
@@ -123,11 +129,14 @@ async function submitAction() {
       maintenanceType: needsMaintenance.value ? form.maintenanceType : undefined,
       vendor: needsMaintenance.value ? form.vendor || undefined : undefined,
       cost: needsMaintenance.value ? form.cost : undefined,
+      operatorId: needsMaintenance.value ? (auth.user?.businessUserId ?? null) : undefined,
     });
     dialog.open = false;
     drawer.open = false; // 履历已变，抽屉里的旧数据不能再展示
     ElMessage.success(`${meta.label}成功`);
     await load();
+    // 维保完成会在服务端关掉对应待办，角标必须立刻跟上
+    await badge.refresh();
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : `${meta.label}失败`);
   } finally {

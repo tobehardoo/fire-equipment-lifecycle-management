@@ -14,10 +14,11 @@
     "build": "npm run build:agent && npm run build:admin",
     "build:admin": "npm run build -w @fe/admin",
     "build:agent": "npm run build -w @fe/agent",
-    "test": "npm run test:agent",
+    "test": "npm run test:agent && npm run test:admin",
     "test:agent": "npm run test -w @fe/agent",
     "typecheck:admin": "npm run typecheck -w @fe/admin",
-    "typecheck:agent": "npm run typecheck -w @fe/agent"
+    "typecheck:agent": "npm run typecheck -w @fe/agent",
+    "test:admin": "npm run test -w @fe/admin"
   },
   "dependencies": {
     "vue": "^3.4.21"

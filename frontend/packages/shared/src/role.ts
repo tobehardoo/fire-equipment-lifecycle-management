@@ -68,6 +68,18 @@ export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
 
+/** 来源字段三值域，多处视图共用一个映射，避免折叠丢失语义。 */
+export const SOURCE_LABELS: Record<string, string> = {
+  MANUAL: "人工填写",
+  AGENT: "Agent 发起",
+  SCHEDULED: "定时扫描",
+};
+
+export function sourceLabel(value: string | null | undefined): string {
+  if (!value) return "—";
+  return SOURCE_LABELS[value] ?? value;
+}
+
 /** 认证服务返回的身份；role 为 null 时前端进入只读模式。 */
 export interface CurrentUser {
   /** 认证库 auth_users.user_id（u-xxx），只用于会话标识。 */

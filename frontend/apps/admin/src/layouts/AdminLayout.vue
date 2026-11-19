@@ -26,17 +26,25 @@ onUnmounted(() => {
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
-const navItems: Array<{ to: string; label: string; permission?: Permission }> = [
+const navItems: Array<{ to: string; label: string; permission?: Permission; permissions?: Permission[] }> = [
   { to: "/equipment", label: "器材台账" },
   { to: "/purchase-requests", label: "采购申请" },
-  { to: "/approvals", label: "审批", permission: "request.approve" },
+  {
+    to: "/approvals",
+    label: "审批",
+    // 安全员审批、采购员转单，两者都要能看到入口
+    permissions: ["request.approve", "request.convert"],
+  },
   { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
   { to: "/dashboard", label: "合规看板" }, // P3
 ];
 
 // 菜单按权限过滤只是体验；真正的边界在 router 守卫里。
 const visibleNav = computed(() =>
-  navItems.filter((item) => !item.permission || auth.allow(item.permission)),
+  navItems.filter((item) => {
+    if (item.permissions) return item.permissions.some((permission) => auth.allow(permission));
+    return !item.permission || auth.allow(item.permission);
+  }),
 );
 
 async function signOut() {

@@ -23,20 +23,25 @@ export function useTable<T, Q extends object>(
   const query: Ref<Q> = ref({ ...initialQuery }) as Ref<Q>;
   const loading = ref(false);
   const error = ref("");
+  // 快速翻页/连续查询时，先发后到的旧响应不能覆盖新结果：只有最后一次请求有权写状态。
+  let requestSeq = 0;
 
   async function load(): Promise<void> {
+    const seq = ++requestSeq;
     loading.value = true;
     error.value = "";
     try {
       const result = await fetcher({ ...query.value, current: page.value, size: size.value });
+      if (seq !== requestSeq) return;
       rows.value = result.records ?? [];
       total.value = result.total ?? 0;
     } catch (cause) {
+      if (seq !== requestSeq) return;
       rows.value = [];
       total.value = 0;
       error.value = cause instanceof Error ? cause.message : "加载失败";
     } finally {
-      loading.value = false;
+      if (seq === requestSeq) loading.value = false;
     }
   }
 

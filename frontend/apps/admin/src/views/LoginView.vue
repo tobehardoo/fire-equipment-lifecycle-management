@@ -17,9 +17,11 @@ async function submit() {
   const ok = await auth.signIn(form.account.trim(), form.password);
   if (!ok) return;
   const redirect = route.query.redirect;
-  await router.replace(
-    typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/equipment",
-  );
+  const target =
+    typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")
+      ? redirect
+      : "/equipment";
+  await router.replace(target);
 }
 </script>
 

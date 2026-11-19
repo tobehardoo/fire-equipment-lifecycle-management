@@ -9,6 +9,7 @@ import {
   TODO_STATUS_LABELS,
   TODO_TYPE_LABELS,
 } from "../api/todo";
+import { sourceLabel } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
 import { useRole } from "../hooks/useRole";
@@ -46,6 +47,7 @@ const statusOptions = Object.entries(TODO_STATUS_LABELS).map(([code, label]) => 
 const handling = reactive({ id: null as number | null });
 
 async function handle(row: TodoView) {
+  if (!can("todo.handle")) return;
   handling.id = row.id;
   try {
     await handleTodo(row.id, auth.user?.businessUserId ?? null);
@@ -105,7 +107,7 @@ function dueText(row: TodoView) {
           <template #default="{ row }"><span class="num">{{ dueText(row) }}</span></template>
         </el-table-column>
         <el-table-column label="来源" width="92">
-          <template #default="{ row }">{{ row.source === "SCHEDULED" ? "定时扫描" : row.source ?? "—" }}</template>
+          <template #default="{ row }">{{ sourceLabel(row.source) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="92">
           <template #default="{ row }">

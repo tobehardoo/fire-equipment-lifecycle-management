@@ -37,7 +37,12 @@ const router = createRouter({
           path: "approvals",
           name: "approvals",
           component: () => import("../views/ApprovalView.vue"),
-          meta: { title: "审批", permission: "request.approve" satisfies Permission },
+          // 审批页同时承载"审批"与"转单"：安全员来审批，采购员来转单，
+          // 两者都必须能进。守卫 below 按任一权限放行，页内按钮各自再收口。
+          meta: {
+            title: "审批",
+            permissions: ["request.approve", "request.convert"] satisfies Permission[],
+          },
         },
         {
           path: "todos",
@@ -72,8 +77,11 @@ router.beforeEach(async (to) => {
   }
 
   // 直接输 URL 也要拦住：菜单隐藏只是体验，守卫才是边界。
-  const permission = to.meta.permission as Permission | undefined;
-  if (permission && !auth.allow(permission)) {
+  // permissions 是"任一满足即可"，用于审批页这种多角色共用的页面。
+  const permissions = (to.meta.permissions ?? []) as Permission[];
+  const single = to.meta.permission as Permission | undefined;
+  const required = permissions.length ? permissions : single ? [single] : [];
+  if (required.length && !required.some((item) => auth.allow(item))) {
     return { path: "/equipment" };
   }
 
