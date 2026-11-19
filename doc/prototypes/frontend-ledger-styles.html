@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>器材台账 · 三种视觉风格原型</title>
+<link rel="stylesheet" href="https://unpkg.com/element-plus@2.7.6/dist/index.css" />
+<style>
+  [v-cloak] { display: none; }
+  :root {
+    --font: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font); background: #eef0f3; color: #1f2933; }
+
+  /* ---------- 顶部原型切换条（不属于任何风格） ---------- */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 10px 20px; background: #1b2430; color: #dbe3ee;
+    font-size: 12px; letter-spacing: .02em;
+  }
+  .proto-title { font-weight: 600; font-size: 13px; }
+  .proto-tabs { display: flex; gap: 4px; }
+  .proto-tabs button {
+    padding: 6px 14px; border: 1px solid #33414f; background: transparent; color: #b7c3d1;
+    border-radius: 4px; font-size: 12px; cursor: pointer; font-family: var(--font);
+  }
+  .proto-tabs button:hover { border-color: #4d6070; color: #e8eef6; }
+  .proto-tabs button.on { background: #f0f4f9; border-color: #f0f4f9; color: #16202b; font-weight: 600; }
+  .proto-note { margin-left: auto; color: #93a3b5; max-width: 620px; line-height: 1.5; }
+
+  /* ---------- 通用外壳 ---------- */
+  .mock { display: flex; min-height: calc(100vh - 44px); }
+  .nav {
+    width: 208px; flex-shrink: 0; display: flex; flex-direction: column;
+    padding: 18px 0 14px;
+  }
+  .brand { padding: 0 18px 18px; font-size: 14px; font-weight: 700; letter-spacing: .02em; }
+  .nav a {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 18px; font-size: 13px; text-decoration: none;
+    cursor: pointer; border-left: 3px solid transparent;
+  }
+  .nav a.on { font-weight: 600; }
+  .nav-badge {
+    margin-left: auto; font-size: 11px; font-family: var(--mono);
+    padding: 1px 6px; border-radius: 999px; line-height: 1.5;
+  }
+  .nav-foot { margin-top: auto; padding: 14px 18px 0; font-size: 11px; }
+
+  .main { flex: 1; min-width: 0; padding: 26px 30px 34px; }
+  .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .sub { margin: 5px 0 0; font-size: 12px; }
+  .top-actions { display: flex; gap: 8px; align-items: center; }
+
+  .stats { display: flex; gap: 0; margin: 22px 0 0; }
+  .stat { padding: 0 22px; }
+  .stat:first-child { padding-left: 0; }
+  .stat-num { font-family: var(--mono); font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .stat-label { font-size: 11px; margin-top: 3px; }
+
+  .filters { display: flex; gap: 8px; align-items: center; margin: 18px 0 12px; flex-wrap: wrap; }
+
+  .risk {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; white-space: nowrap;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+  .r-ok    { --c: #2f7d5d; }
+  .r-soon  { --c: #a16207; }
+  .r-over  { --c: #b42318; }
+  .r-aged  { --c: #7f1d1d; }
+  .r-noloc { --c: #4b5563; }
+
+  .pager { display: flex; justify-content: flex-end; margin-top: 16px; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* =========================================================
+     风格 A · 指挥台（Command Console）
+     深色导航 + 高密度表格 + 行级风险色条 + 等宽数字
+     ========================================================= */
+  .theme-a { background: #f4f6f9; }
+  .theme-a .nav { background: #16213a; }
+  .theme-a .brand { color: #eef3fb; border-bottom: 1px solid #24314d; margin-bottom: 10px; }
+  .theme-a .nav a { color: #93a3bd; border-left-color: transparent; }
+  .theme-a .nav a:hover { color: #dbe5f4; background: #1b2a47; }
+  .theme-a .nav a.on { color: #ffffff; background: #223255; border-left-color: #4c6ef5; }
+  .theme-a .nav-badge { background: #2b3b5c; color: #aebdd6; }
+  .theme-a .nav-badge.warn { background: #4a2b1c; color: #f0a97a; }
+  .theme-a .nav-foot { color: #6b7c99; border-top: 1px solid #24314d; }
+  .theme-a .main { background: #f4f6f9; }
+  .theme-a h1 { color: #101a2b; font-size: 19px; }
+  .theme-a .sub { color: #6b7a90; font-family: var(--mono); font-size: 11px; }
+  .theme-a .stat { border-left: 2px solid #d5dde8; }
+  .theme-a .stat-num { color: #16213a; }
+  .theme-a .stat-alert .stat-num { color: #b42318; }
+  .theme-a .stat-label { color: #71809a; letter-spacing: .04em; }
+  .theme-a .table-wrap {
+    background: #fff; border: 1px solid #dbe2ec; border-radius: 3px; overflow: hidden;
+  }
+  .theme-a .el-table { --el-table-border-color: #e6ebf2; --el-table-header-bg-color: #eef2f8;
+    --el-table-row-hover-bg-color: #f2f6fd; --el-font-size-base: 13px; }
+  .theme-a .el-table th.el-table__cell {
+    background: #eef2f8 !important; color: #53627a !important;
+    font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
+    padding: 8px 0;
+  }
+  .theme-a .el-table td.el-table__cell { padding: 7px 0; color: #24324a; }
+  .theme-a .risk { font-family: var(--mono); font-size: 11px; color: var(--c); }
+  .theme-a .dot { background: var(--c); }
+  .theme-a .row-risk td:first-child { box-shadow: inset 3px 0 0 var(--row-c); }
+  .theme-a .site-missing { color: #9aa7ba; font-style: italic; }
+
+  /* =========================================================
+     风格 B · 合规台账（Compliance Ledger）
+     全浅色 + 发丝分隔 + 大留白 + 药丸徽标 + 墨绿主色
+     ========================================================= */
+  .theme-b { background: #fcfcfd; }
+  .theme-b .nav { background: #ffffff; border-right: 1px solid #e9ecf1; }
+  .theme-b .brand { color: #0f172a; font-weight: 700; letter-spacing: .01em; }
+  .theme-b .brand small { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; color: #94a3b8; letter-spacing: .08em; }
+  .theme-b .nav a { color: #5b6779; padding: 10px 18px; }
+  .theme-b .nav a:hover { color: #0f172a; background: #f6f8fa; }
+  .theme-b .nav a.on { color: #14532d; background: #f2f7f4; border-left-color: #1f6f5c; }
+  .theme-b .nav-badge { background: #f1f3f6; color: #64748b; }
+  .theme-b .nav-badge.warn { background: #fdf3e7; color: #a16207; }
+  .theme-b .nav-foot { color: #94a3b8; border-top: 1px solid #f0f2f5; }
+  .theme-b .main { background: #fcfcfd; padding: 34px 40px 40px; }
+  .theme-b h1 { color: #0b1220; font-size: 23px; font-weight: 620; letter-spacing: -.015em; }
+  .theme-b .sub { color: #8b97a8; font-size: 12.5px; margin-top: 7px; }
+  .theme-b .stat { padding: 0 26px; }
+  .theme-b .stat-num { font-size: 26px; font-weight: 560; color: #0b1220; letter-spacing: -.02em; }
+  .theme-b .stat-alert .stat-num { color: #b42318; }
+  .theme-b .stat-label { color: #94a3b8; font-size: 11.5px; margin-top: 4px; letter-spacing: .01em; }
+  .theme-b .table-wrap {
+    background: #fff; border: 1px solid #edeff3; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(15,23,42,.03);
+  }
+  .theme-b .el-table { --el-table-border-color: #f1f3f6; --el-table-header-bg-color: #fff;
+    --el-table-row-hover-bg-color: #f8fafb; --el-font-size-base: 13.5px; }
+  .theme-b .el-table th.el-table__cell {
+    background: #fff !important; color: #98a2b3 !important;
+    font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
+    padding: 14px 0; border-bottom: 1px solid #edeff3 !important;
+  }
+  .theme-b .el-table td.el-table__cell { padding: 15px 0; color: #1e293b; border-bottom: 1px solid #f3f5f8; }
+  .theme-b .risk {
+    font-size: 11.5px; color: var(--c); background: color-mix(in srgb, var(--c) 9%, #fff);
+    border: 1px solid color-mix(in srgb, var(--c) 22%, #fff);
+    padding: 2px 9px; border-radius: 999px; font-weight: 500;
+  }
+  .theme-b .dot { display: none; }
+  .theme-b .site-missing { color: #b42318; background: #fef3f2; padding: 1px 6px; border-radius: 4px; font-size: 11.5px; }
+
+  /* =========================================================
+     风格 C · 巡检作业（Field Ops）
+     暖纸底 + 卡片流 + 粗风险条 + 大号数字 + 大触达面积
+     ========================================================= */
+  .theme-c { background: #f6f3ee; }
+  .theme-c .nav { background: #2b2320; }
+  .theme-c .brand { color: #f2e7d8; }
+  .theme-c .nav a { color: #b3a496; padding: 11px 18px; font-size: 13.5px; }
+  .theme-c .nav a:hover { color: #f6ecdf; background: #362c27; }
+  .theme-c .nav a.on { color: #fff; background: #42332c; border-left-color: #c2603c; }
+  .theme-c .nav-badge { background: #42332c; color: #d9c7b2; }
+  .theme-c .nav-badge.warn { background: #c2603c; color: #fff; }
+  .theme-c .nav-foot { color: #8b7a6c; border-top: 1px solid #3a302a; }
+  .theme-c .main { padding: 30px 34px 40px; }
+  .theme-c h1 { color: #2b2320; font-size: 21px; }
+  .theme-c .sub { color: #8b7a6c; }
+  .theme-c .stat { border-left: 1px solid #ded4c6; padding: 0 24px; }
+  .theme-c .stat-num { font-size: 25px; color: #2b2320; }
+  .theme-c .stat-alert .stat-num { color: #9f1239; }
+  .theme-c .stat-label { color: #8b7a6c; }
+  .theme-c .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+  .theme-c .card {
+    position: relative; background: #fffdfa; border: 1px solid #e8dfd3; border-radius: 10px;
+    padding: 14px 16px 14px 20px; overflow: hidden;
+  }
+  .theme-c .card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c);
+  }
+  .theme-c .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .theme-c .card-id { font-family: var(--mono); font-size: 14px; font-weight: 600; color: #2b2320; letter-spacing: .01em; }
+  .theme-c .card-model { margin-top: 4px; font-size: 12.5px; color: #6f6258; }
+  .theme-c .card-site { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #4a4038; }
+  .theme-c .card-foot {
+    margin-top: 12px; padding-top: 10px; border-top: 1px dashed #ece3d7;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .theme-c .due { font-size: 11.5px; color: #8b7a6c; }
+  .theme-c .days { font-family: var(--mono); font-size: 12.5px; color: #4a4038; }
+  .theme-c .risk { font-size: 12px; color: #fff; background: var(--c); padding: 2px 9px; border-radius: 6px; font-weight: 600; }
+  .theme-c .dot { display: none; }
+  .theme-c .stage-tag { font-size: 11.5px; color: #6f6258; background: #f3ece2; padding: 1px 7px; border-radius: 4px; }
+
+  .legend { margin-top: 26px; padding-top: 14px; border-top: 1px dashed #d8dee8; font-size: 11.5px; color: #79869a; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+  <div class="proto-bar">
+    <div class="proto-title">器材台账 · 视觉风格原型</div>
+    <div class="proto-tabs">
+      <button v-for="t in themes" :key="t.id" :class="{ on: theme === t.id }" @click="theme = t.id">
+        {{ t.name }}
+      </button>
+    </div>
+    <div class="proto-note">{{ currentNote }}</div>
+  </div>
+
+  <div class="mock" :class="'theme-' + theme">
+    <aside class="nav">
+      <div class="brand">
+        消防器材管理
+        <small v-if="theme === 'b'" style="display:block;margin-top:2px;font-size:10px;font-weight:400;color:#94a3b8;letter-spacing:.08em">FIRE EQUIPMENT LIFECYCLE</small>
+      </div>
+      <a class="on">器材台账 <span class="nav-badge">128</span></a>
+      <a>采购申请 <span class="nav-badge">3</span></a>
+      <a>审批 <span class="nav-badge">2</span></a>
+      <a>待办 <span class="nav-badge warn">7</span></a>
+      <a>合规看板</a>
+      <div class="nav-foot">安全员 · 冼润强</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>器材台账</h1>
+          <p class="sub">共 128 台在用器材 · 覆盖 24 个点位 · 数据同步于 11:38</p>
+        </div>
+        <div class="top-actions">
+          <el-input v-model="kw" placeholder="编号 / 型号 / 点位" style="width: 230px" clearable></el-input>
+          <el-button>导出</el-button>
+          <el-button type="primary">新增器材</el-button>
+        </div>
+      </header>
+
+      <section class="stats">
+        <div class="stat"><div class="stat-num">128</div><div class="stat-label">在用</div></div>
+        <div class="stat stat-alert"><div class="stat-num">9</div><div class="stat-label">超期</div></div>
+        <div class="stat"><div class="stat-num">23</div><div class="stat-label">30 天内到期</div></div>
+        <div class="stat"><div class="stat-num">2</div><div class="stat-label">点位缺失</div></div>
+        <div class="stat"><div class="stat-num">6</div><div class="stat-label">待报废</div></div>
+      </section>
+
+      <section class="filters">
+        <el-select v-model="fModel" placeholder="器材型号" style="width: 176px" clearable>
+          <el-option v-for="m in modelOptions" :key="m.value" :label="m.label" :value="m.value"></el-option>
+        </el-select>
+        <el-select v-model="fSite" placeholder="点位" style="width: 176px" clearable>
+          <el-option v-for="s in siteOptions" :key="s.value" :label="s.label" :value="s.value"></el-option>
+        </el-select>
+        <el-select v-model="fStage" placeholder="生命周期阶段" style="width: 148px" clearable>
+          <el-option v-for="s in stageOptions" :key="s.value" :label="s.label" :value="s.value"></el-option>
+        </el-select>
+        <el-select v-model="fRisk" placeholder="合规风险" style="width: 148px" clearable>
+          <el-option v-for="r in riskOptions" :key="r.value" :label="r.label" :value="r.value"></el-option>
+        </el-select>
+        <el-button type="primary" plain>查询</el-button>
+        <el-button text>重置</el-button>
+      </section>
+
+      <!-- 风格 A / B：表格 -->
+      <div class="table-wrap" v-if="theme !== 'c'">
+        <el-table :data="rows" :row-class-name="rowClass" style="width: 100%" :show-overflow-tooltip="true">
+          <el-table-column prop="id" label="器材编号" width="146">
+            <template #default="{ row }"><span class="num">{{ row.id }}</span></template>
+          </el-table-column>
+          <el-table-column prop="model" label="器材型号" min-width="200"></el-table-column>
+          <el-table-column label="点位" min-width="176">
+            <template #default="{ row }">
+              <span v-if="row.site">{{ row.site }}</span>
+              <span v-else class="site-missing">未绑定点位</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="stage" label="阶段" width="98"></el-table-column>
+          <el-table-column label="下次处置" width="124">
+            <template #default="{ row }"><span class="num">{{ row.due || '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="剩余" width="112" align="right">
+            <template #default="{ row }">
+              <span class="num" v-if="row.days !== null">{{ row.days > 0 ? row.days + ' 天' : '已超 ' + (-row.days) + ' 天' }}</span>
+              <span v-else class="num">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="合规风险" width="140">
+            <template #default="{ row }">
+              <span class="risk" :class="'r-' + row.risk"><i class="dot"></i>{{ riskText[row.risk] }}</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <!-- 风格 C：卡片流 -->
+      <div class="cards" v-else>
+        <div class="card" v-for="row in rows" :key="row.id" :class="'r-' + row.risk" :style="{ '--c': riskColor[row.risk] }">
+          <div class="card-head">
+            <span class="card-id">{{ row.id }}</span>
+            <span class="stage-tag">{{ row.stage }}</span>
+          </div>
+          <div class="card-model">{{ row.model }}</div>
+          <div class="card-site">
+            <span v-if="row.site">{{ row.site }}</span>
+            <span v-else style="color:#b42318">未绑定点位</span>
+          </div>
+          <div class="card-foot">
+            <div>
+              <div class="due">下次处置 {{ row.due || '—' }}</div>
+              <div class="days" v-if="row.days !== null">{{ row.days > 0 ? '剩 ' + row.days + ' 天' : '已超 ' + (-row.days) + ' 天' }}</div>
+            </div>
+            <span class="risk" :class="'r-' + row.risk"><i class="dot"></i>{{ riskText[row.risk] }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pager">
+        <el-pagination background layout="total, prev, pager, next" :total="128" :page-size="10" :current-page="4"></el-pagination>
+      </div>
+
+      <div class="legend">
+        原型说明：同一份数据结构（8 条代表性记录，覆盖 正常 / 临期 / 超期 / 超龄未报废 / 点位缺失 五种合规状态），
+        三种风格只改 token 与版式，不改信息。选型只看一件事——<strong>扫一眼能不能立刻找出最该处理的那台器材</strong>。
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://unpkg.com/vue@3.4.21/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/element-plus@2.7.6/dist/index.full.min.js"></script>
+<script>
+  const { createApp } = Vue;
+
+  const ROWS = [
+    { id: "FS-2022-0106", model: "二氧化碳 MT/5", site: "2号楼-B1-配电房", stage: "在用", due: "2025-11-10", days: -10, risk: "over" },
+    { id: "FS-2023-0418", model: "手提式干粉 MFZ/ABC4", site: "1号楼-3F-东区", stage: "在用", due: "2025-11-28", days: 8, risk: "soon" },
+    { id: "FS-2023-0455", model: "水基型 MSW/9", site: "4号楼-2F-实验室", stage: "在用", due: "2025-12-15", days: 25, risk: "soon" },
+    { id: "FS-2024-0781", model: "手提式干粉 MFZ/ABC4", site: "", stage: "在库", due: "2026-01-20", days: 61, risk: "noloc" },
+    { id: "FS-2023-0417", model: "手提式干粉 MFZ/ABC4", site: "1号楼-3F-东区", stage: "在用", due: "2026-03-12", days: 112, risk: "ok" },
+    { id: "FS-2021-0033", model: "推车式干粉 MFTZ/ABC35", site: "3号楼-1F-大厅", stage: "维保中", due: "2026-06-01", days: 193, risk: "ok" },
+    { id: "FS-2020-0009", model: "二氧化碳 MT/5", site: "2号楼-B1-配电房", stage: "待报废", due: "", days: null, risk: "aged" },
+    { id: "FS-2019-0002", model: "手提式干粉 MFZ/ABC4", site: "1号楼-1F-门厅", stage: "已报废", due: "", days: null, risk: "ok" }
+  ];
+
+  createApp({
+    data() {
+      return {
+        theme: ["a", "b", "c"].includes((location.hash || "").replace("#", ""))
+          ? location.hash.replace("#", "")
+          : "a",
+        kw: "",
+        fModel: "",
+        fSite: "",
+        fStage: "",
+        fRisk: "",
+        rows: ROWS,
+        riskText: { ok: "正常", soon: "临期", over: "超期", aged: "超龄未报废", noloc: "点位缺失" },
+        riskColor: { ok: "#2f7d5d", soon: "#a16207", over: "#b42318", aged: "#7f1d1d", noloc: "#4b5563" },
+        modelOptions: [
+          { label: "手提式干粉 MFZ/ABC4", value: "MFZ4" },
+          { label: "推车式干粉 MFTZ/ABC35", value: "MFTZ35" },
+          { label: "二氧化碳 MT/5", value: "MT5" },
+          { label: "水基型 MSW/9", value: "MSW9" }
+        ],
+        siteOptions: [
+          { label: "1号楼-3F-东区", value: "1-3-e" },
+          { label: "2号楼-B1-配电房", value: "2-b1" },
+          { label: "3号楼-1F-大厅", value: "3-1" },
+          { label: "4号楼-2F-实验室", value: "4-2" }
+        ],
+        stageOptions: [
+          { label: "在用", value: "inuse" },
+          { label: "在库", value: "instock" },
+          { label: "维保中", value: "maint" },
+          { label: "待报废", value: "scrap" },
+          { label: "已报废", value: "scrapped" }
+        ],
+        riskOptions: [
+          { label: "正常", value: "ok" },
+          { label: "临期", value: "soon" },
+          { label: "超期", value: "over" },
+          { label: "超龄未报废", value: "aged" },
+          { label: "点位缺失", value: "noloc" }
+        ],
+        themes: [
+          { id: "a", name: "A · 指挥台", note: "深色导航 + 高密度表格：一屏看到 14 行，风险用行首色条+等宽数字表达。适合值守、批量排查。" },
+          { id: "b", name: "B · 合规台账", note: "全浅色 + 大留白 + 药丸风险徽标：像一份正式的合规台账，适合汇报、导出、答辩演示。" },
+          { id: "c", name: "C · 巡检作业", note: "暖纸底 + 卡片流 + 大触达面积：为手持设备现场巡检设计，一台器材一张卡。" }
+        ]
+      };
+    },
+    watch: {
+      theme(v) { history.replaceState(null, "", "#" + v); }
+    },
+    computed: {
+      currentNote() {
+        return (this.themes.find((t) => t.id === this.theme) || {}).note || "";
+      },
+      counts() {
+        const c = { overdue: 0, soon: 0, noloc: 0 };
+        ROWS.forEach((r) => {
+          if (r.risk === "over") c.overdue++;
+          if (r.risk === "soon") c.soon++;
+          if (r.risk === "noloc") c.noloc++;
+        });
+        return c;
+      }
+    },
+    methods: {
+      rowClass({ row }) {
+        if (row.risk === "over" || row.risk === "aged" || row.risk === "noloc") {
+          return "row-risk";
+        }
+        return "";
+      }
+    }
+  }).use(ElementPlus).mount("#app");
+</script>
+<style>
+  .theme-a .row-risk { --row-c: #b42318; }
+  .theme-a .row-risk td.el-table__cell { background: #fffbfa; }
+  .el-table__row.row-risk td:first-child { box-shadow: inset 3px 0 0 var(--row-c, transparent) !important; }
+</style>
+</body>
+</html>

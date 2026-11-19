@@ -1,0 +1,127 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--color-ink-2);
+  background: var(--color-bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+.shell {
+  display: flex;
+  height: 100%;
+}
+
+/* ---- 导航（design-tokens 里的 nav 组，取自原型风格 A） ---- */
+.nav {
+  display: flex;
+  flex-direction: column;
+  width: 208px;
+  flex-shrink: 0;
+  padding: 18px 0 14px;
+  background: var(--color-nav-bg);
+}
+
+.brand {
+  margin-bottom: 10px;
+  padding: 0 18px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-nav-ink-active);
+  border-bottom: 1px solid var(--color-nav-line);
+}
+
+.brand small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: #6b7c99;
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 9px 18px;
+  font-size: 13px;
+  color: var(--color-nav-ink);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+
+.nav-item:hover {
+  color: var(--color-nav-ink-hover);
+  background: var(--color-nav-active-bg);
+}
+
+.nav-item.on {
+  font-weight: 600;
+  color: var(--color-nav-ink-active);
+  background: var(--color-nav-active-bg);
+  border-left-color: var(--color-nav-active-bar);
+}
+
+.nav-foot {
+  margin-top: auto;
+  padding: 14px 18px 0;
+  font-size: var(--text-xs);
+  color: #6b7c99;
+  border-top: 1px solid var(--color-nav-line);
+}
+
+/* ---- 内容区（design-tokens 的内容组，取自原型风格 B） ---- */
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-7) var(--space-4);
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-ink-1);
+}
+
+.page-sub {
+  margin: 5px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-4);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-7) var(--space-7);
+  overflow: auto;
+}

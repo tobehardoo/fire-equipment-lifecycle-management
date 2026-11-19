@@ -34,8 +34,14 @@ mvn -f java-backend/pom.xml -DskipTests compile
 # Python 单元测试
 PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
 
-# 前端测试与构建
+# 前端测试与构建（旧应用，仍在 frontend/ 根目录，B6 后迁入 apps/agent）
 cd frontend && npm test && npm run build
+
+# 新前端工作区（frontend/ 为 monorepo 根，见 doc/FRONTEND_REBUILD_PLAN.md）
+cd frontend && npm run dev:admin      # 后台管理，http://127.0.0.1:4001/admin/
+cd frontend && npm run build:admin    # 构建到 apps/admin/dist
+cd frontend && npm run typecheck:admin
+cd frontend && npm run dev:agent      # Agent 应用空壳，端口 4100（B6 接管后改为 / 与 4000）
 
 # 启动全部本地服务（需项目虚拟环境）
 .\myagent\Scripts\python.exe .\start_web.py
