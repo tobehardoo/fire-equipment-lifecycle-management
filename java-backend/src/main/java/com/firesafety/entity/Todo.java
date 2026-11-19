@@ -117,6 +117,14 @@ public class Todo extends BaseEntity {
     }
 
     /**
+     * 预警视野天数。
+     *
+     * <p>到期引擎生成待办、台账判定"临期"，必须用同一个口径；
+     * 两处各写一个 30 会让"页面上标临期但待办里没有"这种不一致无法解释。
+     */
+    public static final int ALERT_WINDOW_DAYS = 30;
+
+    /**
      * 计算预警档位：30/15/7 天三档，超期返回 null。
      *
      * <p>档位只降不升，避免同一件事反复"重新预警"造成告警疲劳。
@@ -131,8 +139,8 @@ public class Todo extends BaseEntity {
         if (daysRemaining <= 15) {
             return 15;
         }
-        if (daysRemaining <= 30) {
-            return 30;
+        if (daysRemaining <= ALERT_WINDOW_DAYS) {
+            return ALERT_WINDOW_DAYS;
         }
         return null;
     }

@@ -1,20 +1,23 @@
 package com.firesafety.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.firesafety.common.PageResult;
+import com.firesafety.common.enums.ComplianceRisk;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.enums.TodoTypeEnum;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.EquipmentDetail;
+import com.firesafety.dto.EquipmentItemView;
 import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.EquipmentModel;
 import com.firesafety.entity.LifecycleEvent;
 import com.firesafety.entity.MaintenanceRecord;
 import com.firesafety.entity.PlacementLocation;
+import com.firesafety.entity.Todo;
 import com.firesafety.mapper.EquipmentItemMapper;
 import com.firesafety.mapper.LifecycleEventMapper;
 import com.firesafety.mapper.MaintenanceRecordMapper;
@@ -23,14 +26,19 @@ import com.firesafety.service.EquipmentModelService;
 import com.firesafety.service.LifecycleEventService;
 import com.firesafety.service.PlacementLocationService;
 import com.firesafety.service.TodoService;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -64,30 +72,78 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         this.todoService = todoService;
     }
 
+    /**
+     * 台账默认顺序：风险越紧急越靠前；同风险按剩余天数升序（无应做处置的排最后）；
+     * 最后按编号兜底，保证翻页稳定。
+     */
+    private static final Comparator<EquipmentItemView> LEDGER_ORDER = Comparator
+            .comparingInt((EquipmentItemView row) -> ComplianceRisk.ofCode(row.getRiskLevel()).getSeverity())
+            .thenComparingLong(row -> row.getDaysToDue() == null ? Long.MAX_VALUE : row.getDaysToDue())
+            .thenComparing(row -> row.getEquipmentNo() == null ? "" : row.getEquipmentNo());
+
+    /**
+     * 由状态机的 allowedTargets() 推导可执行动作，前端不再按状态自己写一份。
+     *
+     * <p>刻意不给待报废器材"回到在用"的入口：那条跃迁在业务上的含义是"复检合格"，
+     * 而启用的定义是履历起点（CONTEXT.md），两者不是一回事，混用会让履历读不通。
+     */
+    private static List<String> allowedActionsOf(Integer status) {
+        EquipmentStatusEnum current = EquipmentStatusEnum.getByCode(status);
+        if (current == null) {
+            return List.of();
+        }
+        Set<EquipmentStatusEnum> targets = current.allowedTargets();
+        List<String> actions = new ArrayList<>();
+        if (current == EquipmentStatusEnum.IN_STOCK && targets.contains(EquipmentStatusEnum.IN_USE)) {
+            actions.add("enable");
+        }
+        if (current == EquipmentStatusEnum.IN_USE) {
+            // 调拨不改变阶段，不在 allowedTargets 里，单独判定
+            actions.add("transfer");
+        }
+        if (targets.contains(EquipmentStatusEnum.UNDER_MAINTENANCE)) {
+            actions.add("startMaintenance");
+        }
+        if (current == EquipmentStatusEnum.UNDER_MAINTENANCE
+                && targets.contains(EquipmentStatusEnum.IN_USE)) {
+            actions.add("finishMaintenance");
+        }
+        if (targets.contains(EquipmentStatusEnum.PENDING_SCRAP)) {
+            actions.add("pendingScrap");
+        }
+        if (targets.contains(EquipmentStatusEnum.SCRAPPED)) {
+            actions.add("scrap");
+        }
+        return actions;
+    }
+
     @Override
-    public Page<EquipmentItem> pageItems(Page<EquipmentItem> page, String keyword,
-                                        Long modelId, Long locationId, Integer status) {
-        LambdaQueryWrapper<EquipmentItem> wrapper = new LambdaQueryWrapper<>();
-
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(w -> w.like(EquipmentItem::getEquipmentNo, keyword)
-                    .or()
-                    .like(EquipmentItem::getSerialNo, keyword));
-        }
-        if (modelId != null) {
-            wrapper.eq(EquipmentItem::getModelId, modelId);
-        }
-        if (locationId != null) {
-            wrapper.eq(EquipmentItem::getLocationId, locationId);
-        }
-        if (status != null) {
-            wrapper.eq(EquipmentItem::getStatus, status);
+    public PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
+                                                   Long modelId, Long locationId, Integer status,
+                                                   String riskLevel) {
+        String wantedRisk = StringUtils.hasText(riskLevel) ? riskLevel.trim() : null;
+        if (wantedRisk != null && !ComplianceRisk.isCode(wantedRisk)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "未知的风险等级：" + riskLevel);
         }
 
-        wrapper.orderByAsc(EquipmentItem::getStatus)
-                .orderByAsc(EquipmentItem::getEquipmentNo);
+        LocalDate today = LocalDate.now();
+        List<EquipmentItemView> rows = baseMapper.selectViewList(keyword, modelId, locationId, status);
+        for (EquipmentItemView row : rows) {
+            row.setRiskLevel(ComplianceRisk.classify(row, today, Todo.ALERT_WINDOW_DAYS).getCode());
+            row.setDaysToDue(ComplianceRisk.daysToDue(row, today));
+            row.setAllowedActions(allowedActionsOf(row.getStatus()));
+        }
+        if (wantedRisk != null) {
+            final String risk = wantedRisk;
+            rows.removeIf(row -> !risk.equals(row.getRiskLevel()));
+        }
+        rows.sort(LEDGER_ORDER);
 
-        return baseMapper.selectPage(page, wrapper);
+        long pageSize = size > 0 ? size : 10;
+        long pageNo = current > 0 ? current : 1;
+        int from = (int) Math.min((pageNo - 1) * pageSize, rows.size());
+        int to = (int) Math.min(from + pageSize, rows.size());
+        return PageResult.of(pageNo, pageSize, (long) rows.size(), new ArrayList<>(rows.subList(from, to)));
     }
 
     @Override
@@ -97,10 +153,25 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "器材不存在");
         }
 
+        EquipmentModel model = modelService.getById(item.getModelId());
+        PlacementLocation location = item.getLocationId() == null
+                ? null
+                : locationService.getById(item.getLocationId());
+
+        // 详情与台账必须给同一套派生字段，否则同一台器材在两个界面会显示不同的风险等级。
+        EquipmentItemView view = new EquipmentItemView();
+        BeanUtils.copyProperties(item, view);
+        view.setModelName(model == null ? null : model.getName());
+        view.setLocationName(location == null ? null : location.getName());
+        LocalDate today = LocalDate.now();
+        view.setRiskLevel(ComplianceRisk.classify(view, today, Todo.ALERT_WINDOW_DAYS).getCode());
+        view.setDaysToDue(ComplianceRisk.daysToDue(view, today));
+        view.setAllowedActions(allowedActionsOf(view.getStatus()));
+
         EquipmentDetail detail = new EquipmentDetail();
-        detail.setItem(item);
-        detail.setModel(modelService.getById(item.getModelId()));
-        detail.setLocation(item.getLocationId() == null ? null : locationService.getById(item.getLocationId()));
+        detail.setItem(view);
+        detail.setModel(model);
+        detail.setLocation(location);
 
         LambdaQueryWrapper<LifecycleEvent> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(LifecycleEvent::getItemId, id).orderByAsc(LifecycleEvent::getOccurredAt);

@@ -1,8 +1,9 @@
 package com.firesafety.service;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.firesafety.common.PageResult;
 import com.firesafety.dto.EquipmentDetail;
+import com.firesafety.dto.EquipmentItemView;
 import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 
@@ -16,16 +17,22 @@ import com.firesafety.entity.EquipmentItem;
 public interface EquipmentItemService extends IService<EquipmentItem> {
 
     /**
-     * 分页查询器材。
+     * 查询器材台账：器材 + 型号名 + 点位名 + 风险等级 + 剩余天数。
      *
-     * @param page       分页参数
+     * <p>风险由 {@code ComplianceRisk} 判定并用于筛选与排序，是唯一实现；
+     * 因此返回 {@code PageResult} 而不是 MyBatis 的 {@code Page}。
+     *
+     * @param current    当前页码，从 1 开始
+     * @param size       每页大小
      * @param keyword    器材编号或序列号关键字（可选）
      * @param modelId    型号ID（可选）
      * @param locationId 点位ID（可选）
      * @param status     生命周期阶段（可选）
+     * @param riskLevel  合规风险编码 ok/soon/over/aged/noloc（可选）
      */
-    Page<EquipmentItem> pageItems(Page<EquipmentItem> page, String keyword,
-                                  Long modelId, Long locationId, Integer status);
+    PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
+                                            Long modelId, Long locationId, Integer status,
+                                            String riskLevel);
 
     /**
      * 查询器材详情，含型号、点位与完整履历。

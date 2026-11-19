@@ -1,6 +1,5 @@
 package com.firesafety.dto;
 
-import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.EquipmentModel;
 import com.firesafety.entity.LifecycleEvent;
 import com.firesafety.entity.PlacementLocation;
@@ -15,7 +14,7 @@ import java.util.List;
  */
 public class EquipmentDetail {
 
-    private EquipmentItem item;
+    private EquipmentItemView item;
 
     private EquipmentModel model;
 
@@ -23,11 +22,11 @@ public class EquipmentDetail {
 
     private List<LifecycleEvent> events;
 
-    public EquipmentItem getItem() {
+    public EquipmentItemView getItem() {
         return item;
     }
 
-    public void setItem(EquipmentItem item) {
+    public void setItem(EquipmentItemView item) {
         this.item = item;
     }
 

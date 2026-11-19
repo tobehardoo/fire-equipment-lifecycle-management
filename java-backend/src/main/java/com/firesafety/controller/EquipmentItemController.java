@@ -1,9 +1,9 @@
 package com.firesafety.controller;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.EquipmentDetail;
+import com.firesafety.dto.EquipmentItemView;
 import com.firesafety.dto.ItemActionRequest;
 import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
@@ -33,18 +33,18 @@ public class EquipmentItemController {
 
     private final EquipmentItemService itemService;
 
-    @Operation(summary = "分页查询器材")
+    @Operation(summary = "分页查询器材台账（含型号名、点位名、风险等级）")
     @GetMapping("/page")
-    public Result<PageResult<EquipmentItem>> page(
+    public Result<PageResult<EquipmentItemView>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "器材编号或序列号") @RequestParam(required = false) String keyword,
             @Parameter(description = "型号ID") @RequestParam(required = false) Long modelId,
             @Parameter(description = "点位ID") @RequestParam(required = false) Long locationId,
-            @Parameter(description = "生命周期阶段") @RequestParam(required = false) Integer status) {
-        Page<EquipmentItem> page = new Page<>(current, size);
-        return Result.success(PageResult.from(
-                itemService.pageItems(page, keyword, modelId, locationId, status)));
+            @Parameter(description = "生命周期阶段") @RequestParam(required = false) Integer status,
+            @Parameter(description = "合规风险：ok/soon/over/aged/noloc")
+            @RequestParam(required = false) String riskLevel) {
+        return Result.success(itemService.pageItems(current, size, keyword, modelId, locationId, status, riskLevel));
     }
 
     @Operation(summary = "获取器材详情与完整履历")
