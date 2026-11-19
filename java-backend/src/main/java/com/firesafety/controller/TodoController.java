@@ -3,6 +3,7 @@ package com.firesafety.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
+import com.firesafety.dto.TodoView;
 import com.firesafety.entity.Todo;
 import com.firesafety.service.TodoService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,14 +32,13 @@ public class TodoController {
 
     @Operation(summary = "分页查询待办")
     @GetMapping("/page")
-    public Result<PageResult<Todo>> page(
+    public Result<PageResult<TodoView>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：0 待处理，1 已处理") @RequestParam(required = false) Integer status,
             @Parameter(description = "类型：INSPECTION/MAINTENANCE/SCRAP") @RequestParam(required = false) String todoType,
             @Parameter(description = "优先级：1 最高") @RequestParam(required = false) Integer priority) {
-        Page<Todo> page = new Page<>(current, size);
-        return Result.success(PageResult.from(todoService.pageTodos(page, status, todoType, priority)));
+        return Result.success(todoService.pageTodos(current, size, status, todoType, priority));
     }
 
     @Operation(summary = "待处理待办数量（前端角标）")

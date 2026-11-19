@@ -8,6 +8,8 @@ import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.enums.TodoTypeEnum;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.entity.EquipmentItem;
+import com.firesafety.common.PageResult;
+import com.firesafety.dto.TodoView;
 import com.firesafety.entity.Todo;
 import com.firesafety.mapper.EquipmentItemMapper;
 import com.firesafety.mapper.TodoMapper;
@@ -44,23 +46,11 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
     }
 
     @Override
-    public Page<Todo> pageTodos(Page<Todo> page, Integer status, String todoType, Integer priority) {
-        LambdaQueryWrapper<Todo> wrapper = new LambdaQueryWrapper<>();
-
-        if (status != null) {
-            wrapper.eq(Todo::getStatus, status);
-        }
-        if (StringUtils.hasText(todoType)) {
-            wrapper.eq(Todo::getTodoType, todoType);
-        }
-        if (priority != null) {
-            wrapper.eq(Todo::getPriority, priority);
-        }
-
-        // 先急后缓：优先级升序，同日到期按日期升序
-        wrapper.orderByAsc(Todo::getPriority).orderByAsc(Todo::getDueDate);
-
-        return baseMapper.selectPage(page, wrapper);
+    public PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority) {
+        long pageSize = size > 0 ? size : 10;
+        long pageNo = current > 0 ? current : 1;
+        Page<TodoView> page = new Page<>(pageNo, pageSize);
+        return PageResult.from(baseMapper.selectViewPage(page, status, todoType, priority));
     }
 
     @Override

@@ -1,7 +1,8 @@
 package com.firesafety.service;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.common.PageResult;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.firesafety.dto.TodoView;
 import com.firesafety.entity.Todo;
 
 /**
@@ -20,7 +21,7 @@ public interface TodoService extends IService<Todo> {
      * @param todoType 类型，为 null 时不过滤
      * @param priority 优先级，为 null 时不过滤
      */
-    Page<Todo> pageTodos(Page<Todo> page, Integer status, String todoType, Integer priority);
+    PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority);
 
     /**
      * 统计待处理数量，用于前端角标。

@@ -1,12 +1,27 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { Permission } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
+import { useTodoBadgeStore } from "../stores/todoBadge";
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const badge = useTodoBadgeStore();
+
+// 待办角标 60s 轮询：系统不做推送（ADR 0004），角度靠轮询与页面刷新保持
+const BADGE_POLL_MS = 60_000;
+let badgeTimer: ReturnType<typeof setInterval> | null = null;
+
+onMounted(() => {
+  badge.refresh();
+  badgeTimer = setInterval(() => badge.refresh(), BADGE_POLL_MS);
+});
+
+onUnmounted(() => {
+  if (badgeTimer) clearInterval(badgeTimer);
+});
 
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
@@ -45,7 +60,10 @@ async function signOut() {
           class="nav-item"
           active-class="on"
         >
-          {{ item.label }}
+          <span>{{ item.label }}</span>
+          <span v-if="item.to === '/todos' && badge.pending > 0" class="nav-badge alert">
+            {{ badge.pending }}
+          </span>
         </RouterLink>
       </nav>
 

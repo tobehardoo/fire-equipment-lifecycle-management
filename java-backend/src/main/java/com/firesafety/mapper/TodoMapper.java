@@ -1,6 +1,9 @@
 package com.firesafety.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.dto.TodoView;
 import com.firesafety.entity.Todo;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -14,6 +17,29 @@ import java.util.List;
  */
 @Mapper
 public interface TodoMapper extends BaseMapper<Todo> {
+
+    /**
+     * 待办列表：一次 JOIN 带出器材编号、型号名与点位名。
+     *
+     * <p>先急后缓：优先级升序（1 最高），同日到期按到期日升序；
+     * 已处理的排在后面，避免处理完一条就跳位。
+     */
+    @Select("<script>"
+            + "SELECT t.*, i.equipment_no AS equipment_no, m.name AS model_name, l.name AS location_name "
+            + "FROM todo t "
+            + "LEFT JOIN equipment_item i ON i.id = t.item_id "
+            + "LEFT JOIN equipment_model m ON m.id = i.model_id AND m.deleted = 0 "
+            + "LEFT JOIN placement_location l ON l.id = i.location_id AND l.deleted = 0 "
+            + "WHERE t.deleted = 0 "
+            + "<if test='status != null'> AND t.status = #{status} </if>"
+            + "<if test='todoType != null'> AND t.todo_type = #{todoType} </if>"
+            + "<if test='priority != null'> AND t.priority = #{priority} </if>"
+            + "ORDER BY t.status ASC, t.priority ASC, t.due_date ASC"
+            + "</script>")
+    IPage<TodoView> selectViewPage(Page<TodoView> page,
+                                   @Param("status") Integer status,
+                                   @Param("todoType") String todoType,
+                                   @Param("priority") Integer priority);
 
     /**
      * 查询某器材当前未处理的待办，用于避免重复生成与判断是否需要升级优先级。
