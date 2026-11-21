@@ -1356,6 +1356,9 @@ flowchart TD
 
 `load_mcp_tools()` 分别返回 `common_tools` 和 `order_tools`；`load_chart_mcp_tools()` 专门为异步采购分析子 Agent 加载图表 MCP。工具发现是异步网络操作，连接失败时记录服务名并抛出 `RuntimeError`，由启动或 Agent 构建流程报告错误。
 
+采用魔搭托管时，将服务页面生成的完整 Streamable HTTP 地址填入 `MODELSCOPE_BING_SEARCH_MCP_URL` 和
+`MODELSCOPE_CHARTS_MCP_URL`。对应地址留空时，读取原有 `*_MCP_TOKEN` 服务标识并使用原端点格式。
+
 **Java ERP MCP**
 
 Java ERP MCP 是项目内的适配服务，入口为 `src/mcp_server/server_main.py`，默认监听：

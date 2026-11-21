@@ -14,12 +14,18 @@ from agent.tools.erp_access import apply_erp_access
 logger = logging.getLogger(__name__)
 
 
+def _modelscope_mcp_url(env_prefix: str) -> str:
+    """Use the hosted endpoint as supplied, falling back to the legacy token URL."""
+    url = os.getenv(f"{env_prefix}_URL", "").strip()
+    if url:
+        return url
+    token = os.getenv(f"{env_prefix}_TOKEN", "")
+    return f"https://mcp.api-inference.modelscope.net/{token}/mcp"
+
+
 MCP_SERVER_CONFIG_COMMON = {
     "bing-search": {
-        "url": (
-            "https://mcp.api-inference.modelscope.net/"
-            f"{os.getenv('MODELSCOPE_BING_SEARCH_MCP_TOKEN', '')}/mcp"
-        ),
+        "url": _modelscope_mcp_url("MODELSCOPE_BING_SEARCH_MCP"),
         "transport": "streamable_http",
     }
 }
@@ -37,10 +43,7 @@ MCP_SERVER_CONFIG_ORDER = {
 
 MCP_SERVER_CONFIG_CHART = {
     "charts-mcp": {
-        "url": (
-            "https://mcp.api-inference.modelscope.net/"
-            f"{os.getenv('MODELSCOPE_CHARTS_MCP_TOKEN', '')}/mcp"
-        ),
+        "url": _modelscope_mcp_url("MODELSCOPE_CHARTS_MCP"),
         "transport": "streamable_http",
     }
 }
