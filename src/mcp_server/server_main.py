@@ -8,6 +8,8 @@ mcp = FastMCP(
     name="Fire-Safety-ERP-MCP-Server",
     instructions=(
         "消防器材台账系统的业务工具集。"
+        "risk_report 提供与合规看板一致的风险统计和器材明细。"
+        "regulation_search 提供可核验出处的法规条款摘要。"
         "查询类：equipment_search / equipment_detail / equipment_availability / "
         "model_query / location_query / supplier_query / todo_due_list / todo_overdue_list / "
         "todo_count / inspection_history / purchase_order_query / purchase_order_lines。"
@@ -21,18 +23,22 @@ mcp = FastMCP(
 
 # 导入各个分组的注册函数
 from mcp_server.tools.equipment_tools import register_equipment_tools
+from mcp_server.tools.compliance_tools import register_compliance_tools
 from mcp_server.tools.reference_tools import register_reference_tools
 from mcp_server.tools.inspection_tools import register_inspection_tools
 from mcp_server.tools.purchase_tools import register_purchase_tools
 from mcp_server.tools.todo_tools import register_todo_tools
+from mcp_server.tools.regulation_tools import register_regulation_tools
 
 
 # 注册所有分组
 register_equipment_tools(mcp)
+register_compliance_tools(mcp)
 register_reference_tools(mcp)
 register_inspection_tools(mcp)
 register_purchase_tools(mcp)
 register_todo_tools(mcp)
+register_regulation_tools(mcp)
 
 
 def main():

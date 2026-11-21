@@ -28,6 +28,7 @@ ERP_TOOL_NAMES = [
     "purchase_order_convert",
     "purchase_order_receive",
     "purchase_order_lines",
+    "regulation_search",
 ]
 
 
@@ -69,6 +70,7 @@ class EquipmentLedgerSubagentTests(unittest.TestCase):
         # 只读与低风险动作不应制造额外确认
         self.assertNotIn("equipment_search", subagent["interrupt_on"])
         self.assertNotIn("inspection_submit", subagent["interrupt_on"])
+        self.assertNotIn("regulation_search", subagent["interrupt_on"])
 
         self.assertIn("不得先用文字询问", subagent["system_prompt"])
         self.assertEqual(subagent["skills"], ["/skills/subagents/equipment_ledger/"])
@@ -138,6 +140,7 @@ class MainAgentSubagentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(arguments["subagents"]), 2)
         self.assertIn("start_async_task", arguments["system_prompt"])
+        self.assertIn("报废年限", arguments["system_prompt"])
         self.assertEqual(
             [middleware.name for middleware in arguments["middleware"]],
             [

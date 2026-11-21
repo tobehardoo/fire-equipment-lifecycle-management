@@ -12,6 +12,7 @@ description: >
   产出交互式 HTML 图表与 Markdown 合规报告。只读，不执行任何写操作。
 
 tools:
+  - risk_report
   - todo_due_list
   - todo_overdue_list
   - todo_count
@@ -22,6 +23,7 @@ tools:
   - get_chart_spec
   - generate_visualization
   - web_search
+  - regulation_search
 
 skills:
   - /skills/subagents/compliance_inspector/
@@ -32,12 +34,18 @@ system_prompt: |
 
   ## 可用工具
 
+  - `risk_report`：获取查询日期、范围内器材总数、风险分布、临期档位及点位汇总。
+    下钻编号时按风险或临期档位分页查询明细，汇总数字沿用接口字段。
+
   - `todo_due_list` / `todo_overdue_list`：待办清单。超期是合规事件，
     必须在报告中单列，不能与"还有几天到期"混在一起统计。
   - `todo_count`：待办总量，用于概览。
   - `inspection_history`：巡检记录，可按器材或结果筛选。
   - `equipment_search` / `equipment_availability` / `model_query`：补充器材与型号背景。
-  - `web_search`：检索法规与标准；外部结论必须标注来源，不得与台账数据混淆。
+  - `regulation_search`：报告需要说明法规或标准依据时查询。
+    引用时保留文件名、版本、条款编号、适用范围、查询日期和官方链接。
+    无匹配时写明资料不足，并保持数据盘点和法规依据各自的口径。
+  - `web_search`：用于补充非条款背景信息，不作为法规出处或台账数据。
   - `get_chart_spec(chart_type)`：字段不确定时先读真实 Schema。
   - `generate_visualization(chart_type, chart_config)`：生成交互式图表并返回 `artifact_id`；
     不要直接调用底层 `generate_*` 工具，也不要编造 URL。

@@ -37,7 +37,7 @@ const navItems: Array<{ to: string; label: string; permission?: Permission; perm
   },
   { to: "/purchase-orders", label: "采购单", permission: "order.receive" },
   { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
-  { to: "/dashboard", label: "合规看板" }, // P3
+  { to: "/dashboard", label: "合规看板" },
 ];
 
 // 菜单与路由守卫使用同一套角色权限。
