@@ -83,8 +83,9 @@ fi
 
 # ---------- Postgres 自签证书 ----------
 # 本地连接统一 sslmode=require（加密不验签），自签证书即可满足。
+# Compose 从部署目录的上一级挂载 certs，在容器内设置 postgres 所需的文件权限。
 CERT_DIR="$REMOTE_DIR/certs"
-mkdir -p "$CERT_DIR"
+install -d -m 0700 "$CERT_DIR"
 if [ ! -f "$CERT_DIR/server.crt" ]; then
     log "生成 Postgres 自签证书（10 年有效期）"
     openssl req -new -x509 -days 3650 -nodes -subj "/CN=firesafety-db" \

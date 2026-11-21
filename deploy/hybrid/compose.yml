@@ -13,6 +13,18 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    # 入口以 root 读取宿主机私钥，再交给官方入口切换到镜像内的 postgres 用户。
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        install -d -o postgres -g postgres -m 0700 /run/postgresql-tls
+        install -o postgres -g postgres -m 0644 /certs-input/server.crt /run/postgresql-tls/server.crt
+        install -o postgres -g postgres -m 0600 /certs-input/server.key /run/postgresql-tls/server.key
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - postgres-tls
+    tmpfs:
+      - /run/postgresql-tls
     # 2C2G 内存预算：OS ~160M + dockerd ~110M + OpenSandbox 服务端 ~150M
     # + 本容器 ~250M，峰值再加单个沙箱容器 500-700M。shared_buffers 压到
     # 128MB、连接数压到 40，差额交给 swap（install.sh 已建 2G swap）。
@@ -30,24 +42,29 @@ services:
       - -c
       - ssl=on
       - -c
-      - ssl_cert_file=/certs/server.crt
+      - ssl_cert_file=/run/postgresql-tls/server.crt
       - -c
-      - ssl_key_file=/certs/server.key
+      - ssl_key_file=/run/postgresql-tls/server.key
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-firesafety}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
       POSTGRES_DB: fire_safety_db
       TZ: ${TZ:-Asia/Shanghai}
     ports:
-      # 本地服务需要经公网直连，端口必须发布。访问控制依赖两层：
-      # 阿里云防火墙把 5432 的来源限制为家庭出口 IP；账号密码为强口令。
-      - "5432:5432"
+      # 公网直连由云防火墙限制来源 IP。SSH 隧道使用 127.0.0.1:5432。
+      - "${POSTGRES_PORT_BINDING:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro
-      - ./certs:/certs:ro
+      - type: bind
+        source: ${POSTGRES_CERT_DIR:-../certs}
+        target: /certs-input
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-firesafety} -d fire_safety_db"]
+      # 官方入口初始化数据库时使用仅监听 Unix socket 的临时实例。
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-firesafety} -d fire_safety_db"]
       interval: 10s
       timeout: 5s
       retries: 12

@@ -58,9 +58,16 @@ docker compose up -d
 docker compose ps                        # healthy 即成
 ```
 
-自签证书已由 install.sh 生成在 `/opt/firesafety/certs/`，本地连接统一用
+自签证书由 `install.sh` 生成在 `/opt/firesafety/certs/`。Compose 默认从部署目录的上一级
+`certs/` 只读挂载证书，并在容器内为 PostgreSQL 用户准备权限为 `0600` 的私钥。已有证书放在
+其他目录时，在云端 `.env` 用 `POSTGRES_CERT_DIR` 指定该目录的绝对路径。本地连接统一用
 `sslmode=require`（加密传输、不验证证书身份）。要升级到 `verify-full` 需把
 `server.crt` 复制回本地并在连接串里指定 `sslrootcert`，演示阶段无必要。
+
+走 SSH 隧道时，在云端 `.env` 增加 `POSTGRES_PORT_BINDING=127.0.0.1:5432`，并在本机将
+`15432` 转发至云端 `127.0.0.1:5432`。本地配置使用 `DB_HOST=127.0.0.1`、`DB_PORT=15432`、
+`MYAGENT_AUTH_PG_HOST=127.0.0.1`、`MYAGENT_AUTH_PG_PORT=15432` 和 `PGSSLMODE=require`。
+JDBC 地址改为 `jdbc:postgresql://127.0.0.1:15432/fire_safety_db?sslmode=require`。
 
 ## 4. OpenSandbox 服务端（云主机）
 
