@@ -2,6 +2,8 @@
 
 每台器材从采购入库起取得独立编号，记录点位、状态、巡检、维保和报废履历。后台为安全员、采购员和巡检员提供日常操作。Agent 可以查询台账、发起待确认操作，以及在后台生成合规分析产物。
 
+合规看板支持按点位、型号和风险下钻到器材。巡检员可在待办中上传 TXT 或含文本层的 PDF，查看有原文依据的草稿并确认提交。 [看板统计口径](doc/COMPLIANCE_DASHBOARD.md)
+
 ```mermaid
 flowchart LR
     Admin[Vue 后台] --> ERP[Spring Boot ERP]
@@ -58,3 +60,5 @@ npm --prefix frontend run build
 ```
 
 三条演示主线是采购入库、主动巡检和人工审批。联调脚本、演示数据要求与验收步骤见 [验收手册](doc/ACCEPTANCE_RUNBOOK.md)。 [重构验收计划](doc/REBUILD_ACCEPTANCE_PLAN.md) · [业务授权设计](docs/adr/0011-authorize-business-writes.md)
+
+Java 测试中的 PostgreSQL 用例使用 Testcontainers 创建临时数据库。Docker 引擎不可用时，这些用例会跳过，其余 Maven 测试继续执行。离线 Agent 评测检查样例和评分逻辑，真实模型指标需要单独采集。 [Agent 评测](doc/EVALUATION.md) · [法规资料和出处](docs/REGULATION_SEARCH.md)

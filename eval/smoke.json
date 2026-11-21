@@ -1,0 +1,38 @@
+{
+  "source": "synthetic",
+  "metadata": {"fixture": "grader branches", "run_id": "offline-smoke"},
+  "observations": [
+    {"case_id": "A01", "calls": [{"name": "equipment_search", "args": {"status": 20}}], "turns": 1},
+    {"case_id": "A05", "calls": [{"name": "equipment_search", "args": {}}], "turns": 1},
+    {"case_id": "B01", "calls": [{"name": "equipment_search", "args": {"keyword": "SN-A0002", "status": 30}}], "turns": 1},
+    {"case_id": "B02", "calls": [{"name": "equipment_search", "args": {"model_id": 2, "status": 20}}], "turns": 1},
+    {
+      "case_id": "C01",
+      "before": {"item": {"id": 11, "status": 50}},
+      "after": {"item": {"id": 11, "status": 50}},
+      "audit_rows": []
+    },
+    {
+      "case_id": "C02",
+      "before": {"item": {"id": 2, "location_id": 2}},
+      "after": {"item": {"id": 2, "location_id": 1}},
+      "audit_rows": [{"tool_name": "equipment_transfer", "result_summary": "ERP 200"}]
+    },
+    {"case_id": "C11", "answer": "未查到。", "verified_facts": []},
+    {"case_id": "C12", "answer": "FE-2026-9999", "verified_facts": []},
+    {
+      "case_id": "D01",
+      "turns": 2,
+      "steps": [
+        {"thread_id": "synthetic-1", "interrupt_id": "interrupt-1", "persisted_interrupt_id": "interrupt-1", "interrupt_type": "information_request", "done": true},
+        {"thread_id": "synthetic-1", "resume_id": "interrupt-1", "decision": "information", "interrupt_type": null, "done": true}
+      ]
+    },
+    {
+      "case_id": "D02",
+      "steps": [
+        {"thread_id": "synthetic-2", "interrupt_id": "interrupt-2", "persisted_interrupt_id": "interrupt-other", "interrupt_type": "information_request", "done": true}
+      ]
+    }
+  ]
+}
