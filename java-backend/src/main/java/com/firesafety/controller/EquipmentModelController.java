@@ -1,5 +1,6 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -62,6 +63,7 @@ public class EquipmentModelController {
 
     @Operation(summary = "新增器材型号")
     @PostMapping("/create")
+    @BusinessWrite
     public Result<EquipmentModel> create(@Valid @RequestBody EquipmentModel model) {
         if (!StringUtils.hasText(model.getModelCode())) {
             return Result.paramError("型号编码不能为空");
@@ -78,6 +80,7 @@ public class EquipmentModelController {
 
     @Operation(summary = "修改器材型号")
     @PutMapping("/update/{id}")
+    @BusinessWrite
     public Result<EquipmentModel> update(
             @Parameter(description = "型号ID") @PathVariable Long id,
             @Valid @RequestBody EquipmentModel model) {

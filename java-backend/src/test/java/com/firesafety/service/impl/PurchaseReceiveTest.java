@@ -1,0 +1,148 @@
+package com.firesafety.service.impl;
+
+import com.firesafety.common.exception.GlobalExceptionHandler;
+import com.firesafety.controller.PurchaseController;
+import com.firesafety.dto.OrderLine;
+import com.firesafety.entity.EquipmentItem;
+import com.firesafety.entity.EquipmentModel;
+import com.firesafety.entity.PurchaseOrder;
+import com.firesafety.mapper.PurchaseFlowMapper;
+import com.firesafety.mapper.PurchaseOrderMapper;
+import com.firesafety.mapper.PurchaseRequestMapper;
+import com.firesafety.mapper.SupplierMapper;
+import com.firesafety.service.EquipmentItemService;
+import com.firesafety.service.EquipmentModelService;
+import com.firesafety.service.LifecycleEventService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+@ExtendWith(MockitoExtension.class)
+class PurchaseReceiveTest {
+
+    @Mock private PurchaseRequestMapper requestMapper;
+    @Mock private PurchaseOrderMapper orderMapper;
+    @Mock private PurchaseFlowMapper flowMapper;
+    @Mock private SupplierMapper supplierMapper;
+    @Mock private EquipmentModelService modelService;
+    @Mock private EquipmentItemService itemService;
+    @Mock private LifecycleEventService eventService;
+    @InjectMocks private PurchaseFlowServiceImpl service;
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.standaloneSetup(new PurchaseController(service))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        PurchaseOrder order = new PurchaseOrder();
+        order.setStatus(30);
+        order.setOrderNumber("PO-TEST");
+        when(orderMapper.selectById(1L)).thenReturn(order);
+
+        OrderLine line = new OrderLine();
+        line.setId(2L);
+        line.setModelId(3L);
+        line.setQuantity(2);
+        when(flowMapper.selectLines(1L)).thenReturn(List.of(line));
+    }
+
+    @Test
+    void recordsTheActualProductionDateForBothUnits() throws Exception {
+        LocalDate today = LocalDate.now();
+        LocalDate produced = today.minusYears(2);
+        EquipmentModel model = new EquipmentModel();
+        model.setServiceLifeYears(10);
+        when(modelService.getById(3L)).thenReturn(model);
+        when(flowMapper.claimForReceive(1L, 30, 40, today)).thenReturn(1);
+        when(flowMapper.nextEquipmentSeq()).thenReturn(101L, 102L);
+        when(flowMapper.addInboundQuantity(2L, 2)).thenReturn(1);
+        when(itemService.save(any(EquipmentItem.class))).thenReturn(true);
+
+        mvc.perform(post("/api/purchase-orders/1/receive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(receipt(produced)))
+                .andExpect(jsonPath("$.data.generated").value(2))
+                .andExpect(jsonPath("$.data.equipmentNumbers.length()").value(2));
+
+        ArgumentCaptor<EquipmentItem> items = ArgumentCaptor.forClass(EquipmentItem.class);
+        verify(itemService, times(2)).save(items.capture());
+        for (EquipmentItem item : items.getAllValues()) {
+            assertEquals(produced, item.getProducedAt());
+            assertEquals(produced.plusYears(10), item.getExpireAt());
+        }
+    }
+
+    @Test
+    void missingProductionDatesDoNotClaimTheOrder() throws Exception {
+        mvc.perform(post("/api/purchase-orders/1/receive"))
+                .andExpect(jsonPath("$.code").value(400));
+        verifyNoInteractions(itemService);
+        verify(flowMapper, never()).claimForReceive(eq(1L), eq(30), eq(40), any());
+    }
+
+    @Test
+    void futureProductionDatesDoNotClaimTheOrder() throws Exception {
+        mvc.perform(post("/api/purchase-orders/1/receive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(receipt(LocalDate.now().plusDays(1))))
+                .andExpect(jsonPath("$.code").value(400));
+        verifyNoInteractions(itemService);
+        verify(flowMapper, never()).claimForReceive(eq(1L), eq(30), eq(40), any());
+    }
+
+    @Test
+    void expiredUnitsAreRejectedBeforeClaimingTheOrder() throws Exception {
+        EquipmentModel model = new EquipmentModel();
+        model.setServiceLifeYears(10);
+        when(modelService.getById(3L)).thenReturn(model);
+
+        mvc.perform(post("/api/purchase-orders/1/receive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(receipt(LocalDate.now().minusYears(11))))
+                .andExpect(jsonPath("$.code").value(400));
+        verifyNoInteractions(itemService);
+        verify(flowMapper, never()).claimForReceive(eq(1L), eq(30), eq(40), any());
+    }
+
+    @Test
+    void aLosingClaimNeverCreatesEquipment() throws Exception {
+        EquipmentModel model = new EquipmentModel();
+        model.setServiceLifeYears(10);
+        when(modelService.getById(3L)).thenReturn(model);
+        when(flowMapper.claimForReceive(1L, 30, 40, LocalDate.now())).thenReturn(0);
+
+        mvc.perform(post("/api/purchase-orders/1/receive")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(receipt(LocalDate.now())))
+                .andExpect(jsonPath("$.code").value(600));
+        verifyNoInteractions(itemService, eventService);
+    }
+
+    private String receipt(LocalDate producedAt) {
+        return "{\"lines\":[{\"lineId\":2,\"producedAt\":\"" + producedAt + "\"}]}";
+    }
+}

@@ -94,6 +94,9 @@ public interface EquipmentItemService extends IService<EquipmentItem> {
      */
     EquipmentItem markPendingScrap(Long id, String reason);
 
+    /** 巡检记录触发报批报废时，记录对应待办的处理人。 */
+    EquipmentItem markPendingScrap(Long id, String reason, Long operatorId);
+
     /**
      * 报废：待报废 → 已报废，不可逆。
      */

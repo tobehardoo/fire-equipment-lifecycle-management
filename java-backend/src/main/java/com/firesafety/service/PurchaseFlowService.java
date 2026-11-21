@@ -3,6 +3,7 @@ package com.firesafety.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.PurchaseOrder;
@@ -63,7 +64,7 @@ public interface PurchaseFlowService {
      * <p>这是把"金额"变成"资产"的一步：一条采购行会展开成 N 台可追溯的器材，
      * 每台都有自己的编号、报废期限与履历。
      *
-     * @return 统计信息：生成台数、订单号、订单状态
+     * @return 收货结果：生成台数、器材编号、订单号、订单状态
      */
-    Map<String, Object> receive(Long orderId);
+    Map<String, Object> receive(Long orderId, PurchaseReceiveRequest request);
 }

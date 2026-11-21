@@ -63,33 +63,12 @@ public interface EquipmentItemMapper extends BaseMapper<EquipmentItem> {
                               @Param("locationId") Long locationId);
 
     /**
-     * 查询在某日期之前需要检验的在用器材，供到期引擎与主动巡检使用。
-     *
-     * <p>只取"在用"阶段：在库器材尚未启用，不产生检验义务。
+     * 一次锁定所有到期待办的候选器材，再从锁定后的期限生成待办。
+     * 同一顺序适用于定时与手动扫描。器材更新取得同一行锁，避免扫描复活旧待办。
      */
-    @Select("SELECT * FROM equipment_item "
-            + "WHERE deleted = 0 AND status = 30 "
-            + "AND next_inspection_at IS NOT NULL AND next_inspection_at <= #{deadline} "
-            + "ORDER BY next_inspection_at ASC")
-    List<EquipmentItem> selectInspectionDueBefore(@Param("deadline") LocalDate deadline);
-
-    /**
-     * 查询在某日期之前需要维保的在用器材。
-     */
-    @Select("SELECT * FROM equipment_item "
-            + "WHERE deleted = 0 AND status = 30 "
-            + "AND next_maintenance_at IS NOT NULL AND next_maintenance_at <= #{deadline} "
-            + "ORDER BY next_maintenance_at ASC")
-    List<EquipmentItem> selectMaintenanceDueBefore(@Param("deadline") LocalDate deadline);
-
-    /**
-     * 查询已超过报废期限但尚未进入待报废的器材。
-     *
-     * <p>阶段过滤掉 50/60，避免对已在报废流程中的器材重复生成待办。
-     */
-    @Select("SELECT * FROM equipment_item "
-            + "WHERE deleted = 0 AND status NOT IN (50, 60) "
-            + "AND expire_at IS NOT NULL AND expire_at < #{today} "
-            + "ORDER BY expire_at ASC")
-    List<EquipmentItem> selectBeyondServiceLife(@Param("today") LocalDate today);
+    @Select("SELECT * FROM equipment_item WHERE deleted = 0 AND ("
+            + "(status = 30 AND (next_inspection_at <= #{horizon} OR next_maintenance_at <= #{horizon})) "
+            + "OR (status NOT IN (50, 60) AND expire_at < #{today})) "
+            + "ORDER BY id FOR UPDATE")
+    List<EquipmentItem> lockDueItems(@Param("today") LocalDate today, @Param("horizon") LocalDate horizon);
 }

@@ -4,18 +4,26 @@ import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.InspectionRequest;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.InspectionRecord;
+import com.firesafety.entity.Todo;
+import com.firesafety.mapper.InspectionRecordMapper;
 import com.firesafety.service.EquipmentItemService;
 import com.firesafety.service.LifecycleEventService;
 import com.firesafety.service.TodoService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -36,8 +44,16 @@ class InspectionServiceImplTest {
     @Mock
     private TodoService todoService;
 
+    @Mock
+    private InspectionRecordMapper recordMapper;
+
     @InjectMocks
     private InspectionServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(service, "baseMapper", recordMapper);
+    }
 
     @Test
     @DisplayName("缺少器材ID直接拒绝")
@@ -67,7 +83,7 @@ class InspectionServiceImplTest {
         request.setItemId(1L);
         request.setResult(InspectionRecord.RESULT_ABNORMAL);
 
-        when(itemService.getById(1L)).thenReturn(inUseItem());
+        when(itemService.getOne(any())).thenReturn(inUseItem());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.submit(request));
         assertTrue(e.getMessage().contains("异常描述"));
@@ -83,10 +99,55 @@ class InspectionServiceImplTest {
         EquipmentItem item = new EquipmentItem();
         item.setId(1L);
         item.setStatus(10); // 待入库
-        when(itemService.getById(1L)).thenReturn(item);
+        when(itemService.getOne(any())).thenReturn(item);
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.submit(request));
         assertTrue(e.getMessage().contains("只有在用器材"));
+    }
+
+    @Test
+    void completionLinksTheRecordAndClosesTheTaskWithTheInspector() {
+        InspectionRequest request = requestForTodo();
+        when(itemService.getOne(any())).thenReturn(inUseItem());
+        when(todoService.getById(2L)).thenReturn(inspectionTodo(Todo.STATUS_PENDING));
+
+        InspectionRecord record = service.submit(request);
+
+        assertEquals(2L, record.getTodoId());
+        assertEquals(9L, record.getInspectorId());
+        verify(recordMapper).insert(record);
+        verify(itemService).completeInspection(1L);
+        verify(todoService).closePending(1L, "INSPECTION", 9L);
+    }
+
+    @Test
+    void aRepeatedSubmissionForAHandledTaskDoesNotWriteARecord() {
+        InspectionRequest request = requestForTodo();
+        when(itemService.getOne(any())).thenReturn(inUseItem());
+        when(todoService.getById(2L)).thenReturn(inspectionTodo(Todo.STATUS_HANDLED));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.submit(request));
+
+        assertTrue(error.getMessage().contains("已处理"));
+        verifyNoInteractions(recordMapper, eventService);
+    }
+
+    private InspectionRequest requestForTodo() {
+        InspectionRequest request = new InspectionRequest();
+        request.setItemId(1L);
+        request.setTodoId(2L);
+        request.setInspectorId(9L);
+        request.setResult(InspectionRecord.RESULT_NORMAL);
+        return request;
+    }
+
+    private Todo inspectionTodo(int status) {
+        Todo todo = new Todo();
+        todo.setId(2L);
+        todo.setItemId(1L);
+        todo.setTodoType("INSPECTION");
+        todo.setStatus(status);
+        return todo;
     }
 
     private EquipmentItem inUseItem() {

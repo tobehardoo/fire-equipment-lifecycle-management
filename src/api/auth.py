@@ -99,8 +99,8 @@ class AuthRepository:
             row_factory=dict_row,
         )
 
-    def find_business_identity(self, account: str) -> dict | None:
-        """按账号读取业务人员身份：``{"id": 业务ID, "role": 角色}``（ADR 0010）。
+    def find_business_identity(self, business_user_id: int | None) -> dict | None:
+        """通过已绑定的业务 ID 读取有效人员当前角色。
 
         业务库不可用或该账号在业务库未建档时返回 ``None``，而不是猜一个缺省角色：
         前端据此降级为只读，避免"业务库挂了就把所有人当成某个角色"的静默提权。
@@ -108,12 +108,14 @@ class AuthRepository:
         同时返回业务主键，是因为采购申请、审批、待办处理都要写"谁做的"（ADR 0005），
         而认证库的 user_id 与业务库 app_user.id 是两套编号，前端无法自行换算。
         """
+        if business_user_id is None:
+            return None
         try:
             with self._connect_erp() as connection:
                 record = connection.execute(
                     "SELECT id, role FROM app_user "
-                    "WHERE username = %s AND deleted = 0 AND status = 1",
-                    (account,),
+                    "WHERE id = %s AND deleted = 0 AND status = 1",
+                    (business_user_id,),
                 ).fetchone()
         except psycopg.Error as error:
             logger.warning("业务库身份查询失败，本次登录降级为只读：%s", error)
@@ -121,6 +123,37 @@ class AuthRepository:
         if record is None:
             return None
         return {"id": record["id"], "role": record["role"]}
+
+    def bind_business_account(
+        self, account: str, business_username: str, *, password_hash: str | None = None,
+    ) -> bool:
+        """由本地运维将已验证的认证账号与启用的业务人员绑定。"""
+        with self._connect_erp() as connection:
+            business_user = connection.execute(
+                "SELECT id FROM app_user WHERE username = %s AND deleted = 0 AND status = 1",
+                (business_username,),
+            ).fetchone()
+        if business_user is None:
+            return False
+        business_user_id = business_user["id"]
+        with self._connect() as connection:
+            if password_hash is not None:
+                return connection.execute(
+                    "INSERT INTO auth_users (user_id, account, password_hash, business_user_id) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT (account) DO NOTHING",
+                    (f"u-{uuid.uuid4().hex}", account, password_hash, business_user_id),
+                ).rowcount == 1
+            with connection.transaction():
+                result = connection.execute(
+                    "UPDATE auth_users SET business_user_id = %s WHERE account = %s "
+                    "AND (business_user_id IS NULL OR business_user_id = %s) RETURNING user_id",
+                    (business_user_id, account, business_user_id),
+                ).fetchone()
+                if result is None:
+                    return False
+                # 绑定后重新登录，避免把已有会话的权限静默升级。
+                connection.execute("DELETE FROM auth_sessions WHERE user_id = %s", (result["user_id"],))
+        return True
 
     def ensure_initialized(self) -> None:
         """创建认证库和表；此方法可重复调用且不覆盖已有用户。"""
@@ -147,6 +180,13 @@ class AuthRepository:
                         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )
                     """
+                )
+                connection.execute(
+                    "ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS business_user_id bigint"
+                )
+                connection.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_users_business_user_id "
+                    "ON auth_users (business_user_id) WHERE business_user_id IS NOT NULL"
                 )
                 connection.execute(
                     """
@@ -178,11 +218,11 @@ class AuthRepository:
             return None
         return {"user_id": user_id, "username": account}
 
-    def find_user_by_account(self, account: str) -> dict[str, str] | None:
+    def find_user_by_account(self, account: str) -> dict[str, str | int | None] | None:
         """返回验证密码所需的用户记录，不存在时返回 ``None``。"""
         with self._connect() as connection:
             return connection.execute(
-                "SELECT user_id, account, password_hash FROM auth_users WHERE account = %s",
+                "SELECT user_id, account, password_hash, business_user_id FROM auth_users WHERE account = %s",
                 (account,),
             ).fetchone()
 
@@ -201,12 +241,12 @@ class AuthRepository:
             )
         return token
 
-    def find_session_user(self, token: str) -> dict[str, str] | None:
+    def find_session_user(self, token: str) -> dict[str, str | int | None] | None:
         """验证会话令牌并返回当前登录用户。"""
         with self._connect() as connection:
             record = connection.execute(
                 """
-                SELECT u.user_id, u.account
+                SELECT u.user_id, u.account, u.business_user_id
                 FROM auth_sessions AS s
                 INNER JOIN auth_users AS u ON u.user_id = s.user_id
                 WHERE s.session_hash = %s AND s.expires_at > (now() AT TIME ZONE 'utc')
@@ -215,7 +255,11 @@ class AuthRepository:
             ).fetchone()
         if record is None:
             return None
-        return {"user_id": record["user_id"], "username": record["account"]}
+        return {
+            "user_id": record["user_id"],
+            "username": record["account"],
+            "business_user_id": record["business_user_id"],
+        }
 
     def delete_session(self, token: str) -> None:
         """删除退出登录时提供的会话，未知令牌无需报错。"""
@@ -361,9 +405,8 @@ async def register(request: RegisterRequest, response: Response) -> AuthResponse
     if created is None:
         raise HTTPException(status_code=409, detail="账号已注册，请直接登录")
     token = await _repository_call(_repository.create_session, created["user_id"])
-    identity = await _repository_call(_repository.find_business_identity, request.account)
     _set_session_cookie(response, token)
-    return _auth_response(created, identity)
+    return _auth_response(created, None)
 
 
 @router.post("/login", response_model=AuthResponse)
@@ -385,7 +428,7 @@ async def login(request: AuthRequest, response: Response) -> AuthResponse:
         raise HTTPException(status_code=401, detail="账号或密码错误")
     _login_failures.pop(request.account, None)
     token = await _repository_call(_repository.create_session, user["user_id"])
-    identity = await _repository_call(_repository.find_business_identity, user["account"])
+    identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
     _set_session_cookie(response, token)
     return _auth_response(user, identity)
 
@@ -393,6 +436,13 @@ async def login(request: AuthRequest, response: Response) -> AuthResponse:
 @router.get("/me", response_model=AuthResponse)
 async def get_current_user(request: Request) -> AuthResponse:
     """返回当前 Cookie 对应用户，前端据此在加载时校验登录状态。"""
+    user = await require_http_user(request)
+    identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
+    return _auth_response(user, identity)
+
+
+async def require_http_user(request: Request) -> dict:
+    """从真实 HTTP 会话返回身份，不接受调用方声明的用户。"""
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
@@ -400,9 +450,7 @@ async def get_current_user(request: Request) -> AuthResponse:
     user = await _repository_call(_repository.find_session_user, token)
     if user is None:
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
-    # 每次 /me 都重新读身份：管理员改了某人的角色后，刷新页面即生效，不必重登。
-    identity = await _repository_call(_repository.find_business_identity, user["username"])
-    return _auth_response(user, identity)
+    return user
 
 
 @router.post("/logout", status_code=204)
@@ -436,14 +484,7 @@ async def resolve_request_user_id(request: Request | None, declared: str | None)
         if not declared:
             raise HTTPException(status_code=401, detail="缺少用户身份")
         return declared
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if not token:
-        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
-    await _ensure_repository()
-    user = await _repository_call(_repository.find_session_user, token)
-    if user is None:
-        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
-    return user["user_id"]
+    return (await require_http_user(request))["user_id"]
 
 
 @router.get("/health", include_in_schema=False)

@@ -291,6 +291,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at        timestamp DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_audit_log_user_time ON audit_log (user_id, created_at);
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS message_id varchar(100);
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS tool_call_id varchar(100);
 CREATE INDEX IF NOT EXISTS idx_audit_log_tool ON audit_log (tool_name);
 CREATE INDEX IF NOT EXISTS idx_audit_log_thread ON audit_log (thread_id);
 COMMENT ON TABLE audit_log IS 'Agent 写操作审计';

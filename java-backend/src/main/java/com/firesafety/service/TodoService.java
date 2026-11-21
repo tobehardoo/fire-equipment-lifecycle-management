@@ -16,12 +16,15 @@ public interface TodoService extends IService<Todo> {
     /**
      * 分页查询待办，默认按优先级升序、到期日升序。
      *
-     * @param page     分页参数
+     * @param current  当前页码
+     * @param size     每页条数
      * @param status   状态（0-待处理，1-已处理），为 null 时不过滤
      * @param todoType 类型，为 null 时不过滤
      * @param priority 优先级，为 null 时不过滤
+     * @param overdue  只查询截止日在今天之前的待处理项
      */
-    PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority);
+    PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority,
+                                   boolean overdue);
 
     /**
      * 统计待处理数量，用于前端角标。
@@ -51,7 +54,8 @@ public interface TodoService extends IService<Todo> {
      *
      * @param itemId   器材ID
      * @param todoType 待办类型
+     * @param handledBy 触发业务动作的实际人员，可空
      * @return 被关闭的待办数量
      */
-    int closePending(Long itemId, String todoType);
+    int closePending(Long itemId, String todoType, Long handledBy);
 }

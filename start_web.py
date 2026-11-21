@@ -1,8 +1,9 @@
-"""启动 MotoParts Agent ERP 的 Java、MCP、FastAPI 和 Vue 服务。"""
+"""启动消防器材应用的 Java、MCP、FastAPI 和 Vue 服务。"""
 
 from __future__ import annotations
 
 import os
+import secrets
 import signal
 import shutil
 import socket
@@ -85,6 +86,11 @@ if hasattr(sys.stderr, "reconfigure"):
 def build_python_env() -> dict[str, str]:
     """构建后端和前端进程共用的环境变量。"""
     environment = os.environ.copy()
+    internal_token = environment.get("FIRESAFETY_MCP_TOKEN") or secrets.token_urlsafe(32)
+    environment["FIRESAFETY_MCP_TOKEN"] = internal_token
+    # Python 和 LangGraph 会再次读取 .env，选择统一启动器已经分发的值。
+    environment["FIRESAFETY_LAUNCH_MCP_TOKEN"] = internal_token
+    environment["FIRESAFETY_AUTH_ORIGIN"] = f"http://{BACKEND_HOST}:{BACKEND_PORT}"
     node_dir = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs"
     if node_dir.exists():
         environment["PATH"] = os.pathsep.join(

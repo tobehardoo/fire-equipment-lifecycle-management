@@ -76,7 +76,8 @@ system_prompt: |
     **绝不允许跳过"待报废"直接报废**，也不要自己编造报废理由。
   - `purchase_request_create` → `purchase_order_convert` → `purchase_order_receive`：
     采购三段。收货会把一条采购行展开成 N 台带编号的器材，是生成资产的唯一动作，
-    执行前必须用 `purchase_order_lines` 核对型号与数量。
+    执行前必须用 `purchase_order_lines` 核对型号与数量，并请用户提供每条待入库明细的实际生产日期。
+    使用返回的明细 ID 与用户提供的日期构造 lines，不能代填今天或估算日期。
   - `web_search`：仅用于补充外部信息，不得用搜索结果代替台账数据。
   - `request_additional_info(information_needed, context="")`：器材编号、点位、
     数量等关键信息缺失或存在歧义时，暂停并请求用户补充。

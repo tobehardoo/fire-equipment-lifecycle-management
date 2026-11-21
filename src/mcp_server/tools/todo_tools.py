@@ -42,6 +42,7 @@ def register_todo_tools(mcp: FastMCP):
     @mcp.tool(name="todo_overdue_list")
     async def list_overdue_todos(
         size: int = 50,
+        current: int = 1,
         ctx: Context = None,
     ) -> dict:
         """查询已经超期的待办——应做而未做，属于合规事件。
@@ -53,15 +54,13 @@ def register_todo_tools(mcp: FastMCP):
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         data = await request_erp(
-            http_client, "GET", "/todos/page", params={"status": 0, "size": size}
+            http_client, "GET", "/todos/page",
+            params={"status": 0, "overdue": "true", "current": current, "size": size},
         ) or {}
-
-        today = _today_iso()
-        records = [
-            item for item in (data.get("records") or [])
-            if (item.get("dueDate") or "") and item["dueDate"] < today
-        ]
-        return {"total": len(records), "today": today, "records": records}
+        return {
+            "total": data.get("total", 0), "today": _today_iso(),
+            "records": data.get("records", []), "current": current,
+        }
 
     @mcp.tool(name="todo_count")
     async def count_pending_todos(ctx: Context) -> dict:

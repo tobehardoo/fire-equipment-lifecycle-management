@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest
+from unittest.mock import patch
 
 from fastapi import HTTPException, Response
 from pydantic import ValidationError
@@ -11,13 +12,14 @@ from starlette.requests import Request
 
 from agent.schema import AuthRequest, RegisterRequest
 from api import auth
+from api import bind_business_account
 
 
 class FakeAuthRepository:
     """隔离认证单元测试的内存仓储，接口与生产 PostgreSQL 仓储保持一致。"""
 
     def __init__(self) -> None:
-        self.users: dict[str, dict[str, str]] = {}
+        self.users: dict[str, dict[str, str | int]] = {}
         self.sessions: dict[str, str] = {}
         self.roles: dict[str, str] = {}
         self.business_ids: dict[str, int] = {}
@@ -33,7 +35,7 @@ class FakeAuthRepository:
         self.users[account] = {"user_id": user_id, "account": account, "password_hash": password_hash}
         return {"user_id": user_id, "username": account}
 
-    def find_user_by_account(self, account: str) -> dict[str, str] | None:
+    def find_user_by_account(self, account: str) -> dict[str, str | int] | None:
         return self.users.get(account)
 
     def create_session(self, user_id: str) -> str:
@@ -41,28 +43,56 @@ class FakeAuthRepository:
         self.sessions[hashlib.sha256(token.encode("utf-8")).hexdigest()] = user_id
         return token
 
-    def find_session_user(self, token: str) -> dict[str, str] | None:
+    def find_session_user(self, token: str) -> dict[str, str | int | None] | None:
         user_id = self.sessions.get(hashlib.sha256(token.encode("utf-8")).hexdigest())
         if user_id is None:
             return None
         account = next(account for account, user in self.users.items() if user["user_id"] == user_id)
-        return {"user_id": user_id, "username": account}
+        return {
+            "user_id": user_id,
+            "username": account,
+            "business_user_id": self.users[account].get("business_user_id"),
+        }
 
     def delete_session(self, token: str) -> None:
         self.sessions.pop(hashlib.sha256(token.encode("utf-8")).hexdigest(), None)
 
-    def find_business_identity(self, account: str) -> dict | None:
+    def find_business_identity(self, business_user_id: int | None) -> dict | None:
         """模拟业务库 app_user 的身份查询；未建档返回 None。"""
-        role = self.roles.get(account)
-        if role is None:
+        account = next((key for key, value in self.business_ids.items() if value == business_user_id), None)
+        if account is None:
             return None
-        return {"id": self.business_ids.get(account, 1), "role": role}
+        return {"id": business_user_id, "role": self.roles[account]}
 
 
 def make_request_with_cookie(token: str | None = None) -> Request:
     """创建只包含认证 Cookie 的最小 ASGI 请求。"""
     headers = [] if token is None else [(b"cookie", f"{auth.SESSION_COOKIE_NAME}={token}".encode("ascii"))]
     return Request({"type": "http", "method": "GET", "path": "/auth/me", "headers": headers})
+
+
+class ProvisioningTests(unittest.TestCase):
+    def test_creation_hashes_password_before_saving(self) -> None:
+        with (
+            patch("sys.argv", ["bind_business_account", "12345678", "safety01", "--create"]),
+            patch.object(bind_business_account, "getpass", side_effect=["test-password"] * 2),
+            patch.object(bind_business_account, "AuthRepository") as repository,
+            patch("builtins.print"),
+        ):
+            bind_business_account.main()
+        args = repository.return_value.bind_business_account.call_args
+        self.assertEqual(args.args, ("12345678", "safety01"))
+        self.assertTrue(auth._verify_password("test-password", args.kwargs["password_hash"]))
+
+    def test_confirmation_mismatch_does_not_create_an_account(self) -> None:
+        with (
+            patch("sys.argv", ["bind_business_account", "12345678", "safety01", "--create"]),
+            patch.object(bind_business_account, "getpass", side_effect=["test-password", "different-password"]),
+            patch.object(bind_business_account, "AuthRepository") as repository,
+            self.assertRaisesRegex(SystemExit, "两次输入的密码不一致"),
+        ):
+            bind_business_account.main()
+        repository.assert_not_called()
 
 
 class AuthTests(unittest.IsolatedAsyncioTestCase):
@@ -150,10 +180,12 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
             ),
             Response(),
         )
-        # 注册时已建档的账号应当立刻拿到角色；此前只有 login/me 有，
-        # 新注册用户会短暂落入"未知角色"态，需要刷新才恢复。
-        self.assertEqual(created.role, "safety_officer")
-        self.assertEqual(created.business_user_id, 7)
+        self.assertIsNone(created.role)
+        self.assertIsNone(created.business_user_id)
+
+        unbound = await auth.login(AuthRequest(account="123456", password="secure-pass"), Response())
+        self.assertIsNone(unbound.role)
+        self.repository.users["123456"]["business_user_id"] = 7
 
         logged_in = await auth.login(AuthRequest(account="123456", password="secure-pass"), Response())
         self.assertEqual(logged_in.role, "safety_officer")
@@ -188,7 +220,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
         repository._connect_erp = broken_connection  # type: ignore[method-assign]
         with self.assertLogs("api.auth", level="WARNING"):
-            self.assertIsNone(repository.find_business_identity("123456"))
+            self.assertIsNone(repository.find_business_identity(7))
 
 class IdentityGuardTests(unittest.IsolatedAsyncioTestCase):
     """业务端点身份必须以会话为准，不能被请求参数伪造。"""

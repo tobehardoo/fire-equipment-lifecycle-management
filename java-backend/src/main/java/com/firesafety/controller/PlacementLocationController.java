@@ -1,5 +1,6 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -60,6 +61,7 @@ public class PlacementLocationController {
 
     @Operation(summary = "新增点位")
     @PostMapping("/create")
+    @BusinessWrite
     public Result<PlacementLocation> create(@Valid @RequestBody PlacementLocation location) {
         if (!StringUtils.hasText(location.getLocationCode())) {
             return Result.paramError("点位编码不能为空");
@@ -76,6 +78,7 @@ public class PlacementLocationController {
 
     @Operation(summary = "修改点位")
     @PutMapping("/update/{id}")
+    @BusinessWrite
     public Result<PlacementLocation> update(
             @Parameter(description = "点位ID") @PathVariable Long id,
             @Valid @RequestBody PlacementLocation location) {

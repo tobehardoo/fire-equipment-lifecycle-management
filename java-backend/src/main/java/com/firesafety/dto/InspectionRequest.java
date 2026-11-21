@@ -10,6 +10,9 @@ public class InspectionRequest {
      */
     private Long itemId;
 
+    /** 从待办提交时携带待办ID，防止重复处理同一项。 */
+    private Long todoId;
+
     /**
      * 巡检人ID
      */
@@ -41,6 +44,14 @@ public class InspectionRequest {
 
     public void setItemId(Long itemId) {
         this.itemId = itemId;
+    }
+
+    public Long getTodoId() {
+        return todoId;
+    }
+
+    public void setTodoId(Long todoId) {
+        this.todoId = todoId;
     }
 
     public Long getInspectorId() {

@@ -2,6 +2,7 @@ package com.firesafety.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.firesafety.auth.BusinessActor;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
 import com.firesafety.entity.LifecycleEvent;
@@ -36,6 +37,7 @@ public class LifecycleEventServiceImpl implements LifecycleEventService {
         event.setFromStatus(from == null ? null : from.getCode());
         event.setToStatus(to == null ? null : to.getCode());
         event.setOccurredAt(LocalDateTime.now());
+        event.setOperatorId(BusinessActor.currentId());
         event.setDetail(toJson(detail));
         eventMapper.insert(event);
     }

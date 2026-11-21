@@ -1,5 +1,6 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -34,6 +35,7 @@ public class SupplierController {
      */
     @Operation(summary = "创建供应商")
     @PostMapping("/create")
+    @BusinessWrite
     public Result<Supplier> create(@Valid @RequestBody Supplier supplier) {
         // 手动设置deleted、createTime、updateTime字段
         supplier.setDeleted(0);
@@ -51,6 +53,7 @@ public class SupplierController {
      */
     @Operation(summary = "更新供应商")
     @PutMapping("/update/{id}")
+    @BusinessWrite
     public Result<Supplier> update(
             @Parameter(description = "供应商ID") @PathVariable Long id,
             @Valid @RequestBody Supplier supplier) {
@@ -69,6 +72,7 @@ public class SupplierController {
      */
     @Operation(summary = "删除供应商")
     @DeleteMapping("/delete/{id}")
+    @BusinessWrite
     public Result<Void> delete(@Parameter(description = "供应商ID") @PathVariable Long id) {
         boolean success = supplierService.removeById(id);
         if (!success) {
@@ -122,6 +126,7 @@ public class SupplierController {
      */
     @Operation(summary = "更新供应商状态")
     @PatchMapping("/update-status/{id}")
+    @BusinessWrite
     public Result<Void> updateStatus(
             @Parameter(description = "供应商ID") @PathVariable Long id,
             @Parameter(description = "新状态") @RequestParam Integer status) {
@@ -137,6 +142,7 @@ public class SupplierController {
      */
     @Operation(summary = "更新信用评级")
     @PatchMapping("/update-credit-rating/{id}")
+    @BusinessWrite
     public Result<Void> updateCreditRating(
             @Parameter(description = "供应商ID") @PathVariable Long id,
             @Parameter(description = "新信用评级") @RequestParam String creditRating) {

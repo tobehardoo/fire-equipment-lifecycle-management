@@ -15,6 +15,7 @@ from uuid import uuid4
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 VISUALIZATION_DIR = PROJECT_DIR / "runtime" / "visualizations"
 ARTIFACT_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+_TASK_ID_PATTERN = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 DEFAULT_TTL_DAYS = 7
 DEFAULT_CLEANUP_INTERVAL_SECONDS = 3600
 # 新图表写入 HTML；图片后缀只用于恢复切换前已保存的历史图表和过期占位资源。
@@ -58,7 +59,7 @@ def _extension_for_mime_type(mime_type: str) -> str:
     return ".png" if normalized == "image/png" else mimetypes.guess_extension(normalized) or ".bin"
 
 
-def save_visualization(data: bytes, mime_type: str) -> dict[str, str]:
+def save_visualization(data: bytes, mime_type: str, *, task_id: str) -> dict[str, str]:
     """
     将图表 HTML 或历史兼容图片保存到运行时资源目录，并返回稳定的资源标识。
 
@@ -67,11 +68,13 @@ def save_visualization(data: bytes, mime_type: str) -> dict[str, str]:
     """
     if not data:
         raise ValueError("图表资源为空")
+    if not _TASK_ID_PATTERN.fullmatch(task_id):
+        raise ValueError("图表缺少有效的后台任务标识")
     normalized_mime = mime_type.lower().split(";", 1)[0] or "image/png"
     artifact_id = uuid4().hex
     extension = _extension_for_mime_type(normalized_mime)
     VISUALIZATION_DIR.mkdir(parents=True, exist_ok=True)
-    path = VISUALIZATION_DIR / f"{artifact_id}{extension}"
+    path = VISUALIZATION_DIR / f"{artifact_id}.{task_id}{extension}"
     path.write_bytes(data)
     return {
         "artifact_id": artifact_id,
@@ -93,6 +96,14 @@ def get_visualization_path(artifact_id: str) -> Path | None:
     except OSError:
         return None
     return matches[0]
+
+
+def get_visualization_task_id(path: Path) -> str | None:
+    """从服务端写入的文件名取任务标识。旧资源缺失归属时按过期处理。"""
+    artifact_id, _, task_id = path.stem.partition(".")
+    if ARTIFACT_ID_PATTERN.fullmatch(artifact_id) and _TASK_ID_PATTERN.fullmatch(task_id):
+        return task_id
+    return None
 
 
 def cleanup_expired_visualizations(now: float | None = None) -> int:

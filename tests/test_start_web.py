@@ -71,6 +71,12 @@ class EnsurePortAvailableTests(unittest.TestCase):
         )
         self.assertEqual(build_python_env()["LOG_COLOR"], "false")
 
+    def test_shared_internal_key_is_generated_for_blank_config(self) -> None:
+        with patch.dict(os.environ, {"FIRESAFETY_MCP_TOKEN": ""}):
+            environment = build_python_env()
+        self.assertGreaterEqual(len(environment["FIRESAFETY_MCP_TOKEN"]), 32)
+        self.assertEqual(environment["FIRESAFETY_LAUNCH_MCP_TOKEN"], environment["FIRESAFETY_MCP_TOKEN"])
+
     def test_java_backend_command_uses_maven_project_and_configured_port(self) -> None:
         """Java 后端命令必须从迁移后的 Maven 项目启动并传入服务端口。"""
         command = java_backend_command()

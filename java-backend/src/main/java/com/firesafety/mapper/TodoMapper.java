@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -34,12 +35,14 @@ public interface TodoMapper extends BaseMapper<Todo> {
             + "<if test='status != null'> AND t.status = #{status} </if>"
             + "<if test='todoType != null'> AND t.todo_type = #{todoType} </if>"
             + "<if test='priority != null'> AND t.priority = #{priority} </if>"
-            + "ORDER BY t.status ASC, t.priority ASC, t.due_date ASC"
+            + "<if test='dueBefore != null'> AND t.due_date &lt; #{dueBefore} </if>"
+            + "ORDER BY t.status ASC, t.priority ASC, t.due_date ASC, t.id ASC"
             + "</script>")
     IPage<TodoView> selectViewPage(Page<TodoView> page,
                                    @Param("status") Integer status,
                                    @Param("todoType") String todoType,
-                                   @Param("priority") Integer priority);
+                                   @Param("priority") Integer priority,
+                                   @Param("dueBefore") LocalDate dueBefore);
 
     /**
      * 查询某器材当前未处理的待办，用于避免重复生成与判断是否需要升级优先级。

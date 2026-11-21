@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessActor;
+import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.EquipmentDetail;
@@ -64,6 +66,7 @@ public class EquipmentItemController {
 
     @Operation(summary = "启用器材（在库 → 在用）")
     @PostMapping("/{id}/enable")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> enable(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody ItemActionRequest request) {
@@ -72,6 +75,7 @@ public class EquipmentItemController {
 
     @Operation(summary = "调拨器材（变更点位）")
     @PostMapping("/{id}/transfer")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> transfer(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody ItemActionRequest request) {
@@ -80,6 +84,7 @@ public class EquipmentItemController {
 
     @Operation(summary = "送维保（在用 → 维保中）")
     @PostMapping("/{id}/maintenance/start")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> startMaintenance(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody(required = false) ItemActionRequest request) {
@@ -89,14 +94,19 @@ public class EquipmentItemController {
 
     @Operation(summary = "维保完成（维保中 → 在用），可同时登记维保明细")
     @PostMapping("/{id}/maintenance/finish")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> finishMaintenance(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody(required = false) MaintenanceFinishRequest request) {
+        if (request != null) {
+            request.setOperatorId(BusinessActor.currentId());
+        }
         return Result.success(itemService.finishMaintenance(id, request));
     }
 
     @Operation(summary = "标记待报废")
     @PostMapping("/{id}/pending-scrap")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> markPendingScrap(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody(required = false) ItemActionRequest request) {
@@ -106,6 +116,7 @@ public class EquipmentItemController {
 
     @Operation(summary = "报废器材（不可逆）")
     @PostMapping("/{id}/scrap")
+    @BusinessWrite("safety_officer")
     public Result<EquipmentItem> scrap(
             @Parameter(description = "器材ID") @PathVariable Long id,
             @RequestBody(required = false) ItemActionRequest request) {

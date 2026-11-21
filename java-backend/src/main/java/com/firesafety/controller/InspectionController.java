@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessActor;
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -28,7 +30,9 @@ public class InspectionController {
 
     @Operation(summary = "提交巡检记录")
     @PostMapping("/create")
+    @BusinessWrite("inspector")
     public Result<InspectionRecord> create(@RequestBody InspectionRequest request) {
+        request.setInspectorId(BusinessActor.currentId());
         return Result.success(inspectionService.submit(request));
     }
 

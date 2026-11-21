@@ -4,11 +4,16 @@
 它把金额变成资产，一次点击会生成 N 台器材，因此必须人工确认。
 """
 
-from typing import Optional
+from typing import Optional, TypedDict
 
 from fastmcp import FastMCP, Context
 
 from mcp_server.http_base import request_erp
+
+
+class ReceiptLine(TypedDict):
+    lineId: int
+    producedAt: str
 
 
 def register_purchase_tools(mcp: FastMCP):
@@ -74,7 +79,7 @@ def register_purchase_tools(mcp: FastMCP):
         ) or {}
 
     @mcp.tool(name="purchase_order_receive")
-    async def receive_order(order_id: int, ctx: Context) -> dict:
+    async def receive_order(order_id: int, lines: list[ReceiptLine], ctx: Context) -> dict:
         """确认收货：把采购单逐台实体化为器材并入库。
 
         这是唯一的"生成资产"动作——一张采购单 3 台，会生成 3 个独立编号的器材，
@@ -82,10 +87,11 @@ def register_purchase_tools(mcp: FastMCP):
 
         Args:
             order_id: 采购单ID
+            lines: 每条待入库明细的 lineId 和铭牌生产日期 producedAt（YYYY-MM-DD）
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         return await request_erp(
-            http_client, "POST", f"/purchase-orders/{order_id}/receive"
+            http_client, "POST", f"/purchase-orders/{order_id}/receive", json={"lines": lines}
         ) or {}
 
     @mcp.tool(name="purchase_order_query")

@@ -10,6 +10,7 @@ import com.firesafety.common.enums.PurchaseRequestStatusEnum;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.EquipmentItem;
@@ -29,8 +30,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -226,7 +230,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> receive(Long orderId) {
+    public Map<String, Object> receive(Long orderId, PurchaseReceiveRequest request) {
         PurchaseOrder order = orderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "采购单不存在");
@@ -247,6 +251,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
         }
 
         LocalDate today = LocalDate.now();
+        List<ReceivingLine> receivingLines = prepareReceipt(lines, request, today);
         // 原子抢占：UPDATE ... WHERE status=30 只有一方能成功。抢不到就整体失败，
         // 不能继续生成器材，否则并发两次收货会让库存翻倍。
         int claimed = flowMapper.claimForReceive(
@@ -258,48 +263,37 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
             throw new BusinessException("该采购单正在被其他请求收货，请稍后查看结果");
         }
 
-        int generated = 0;
-        int year = today.getYear();
+        List<String> equipmentNumbers = new ArrayList<>();
 
-        for (OrderLine line : lines) {
-            int remaining = line.getQuantity() == null ? 0 : line.getQuantity()
-                    - (line.getInboundQuantity() == null ? 0 : line.getInboundQuantity());
-            if (remaining <= 0) {
-                continue;
-            }
-            EquipmentModel model = modelService.getById(line.getModelId());
-            if (model == null) {
-                throw new BusinessException(ResultCode.DATA_NOT_EXISTS,
-                        "采购行引用的型号不存在：" + line.getModelId());
-            }
-            int lifeYears = model.getServiceLifeYears() == null ? 10 : model.getServiceLifeYears();
-
-            for (int i = 0; i < remaining; i++) {
+        for (ReceivingLine line : receivingLines) {
+            for (int i = 0; i < line.quantity(); i++) {
                 EquipmentItem item = new EquipmentItem();
-                item.setEquipmentNo(String.format("FE-%d-%04d", year, flowMapper.nextEquipmentSeq()));
-                item.setModelId(line.getModelId());
+                item.setEquipmentNo(String.format("FE-%d-%04d", today.getYear(), flowMapper.nextEquipmentSeq()));
+                item.setModelId(line.modelId());
                 item.setStatus(EquipmentStatusEnum.PENDING_INBOUND.getCode());
                 item.setSupplierId(order.getSupplierId());
                 item.setPurchaseOrderId(orderId);
-                item.setProducedAt(today);
-                // 使用年限从入库日推算：真实出厂日期要到货验收时才能确定，
-                // 先用收货日近似，偏差只会让报废更保守
-                item.setExpireAt(today.plusYears(lifeYears));
+                item.setProducedAt(line.producedAt());
+                item.setExpireAt(line.expireAt());
                 item.setVersion(0);
-                itemService.save(item);
+                if (!itemService.save(item)) {
+                    throw new BusinessException("器材入库保存失败，请重试");
+                }
 
                 Map<String, Object> detail = new LinkedHashMap<>();
                 detail.put("orderNumber", order.getOrderNumber());
-                detail.put("modelCode", model.getModelCode());
+                detail.put("modelCode", line.modelCode());
                 eventService.record(item.getId(), LifecycleEventTypeEnum.CREATED,
                         null, EquipmentStatusEnum.PENDING_INBOUND, detail);
 
                 // 待入库 → 在库，复用状态机而不是直接赋 status
                 itemService.inbound(item.getId());
-                generated++;
+                equipmentNumbers.add(item.getEquipmentNo());
             }
 
-            flowMapper.addInboundQuantity(line.getId(), remaining);
+            if (flowMapper.addInboundQuantity(line.lineId(), line.quantity()) != 1) {
+                throw new BusinessException("采购单明细已变更，收货未完成，请刷新后重试");
+            }
         }
 
         // 状态与实到日期已在 claimForReceive 中原子写入，这里只更新内存对象供响应使用。
@@ -308,9 +302,71 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNumber", order.getOrderNumber());
-        result.put("generated", generated);
+        result.put("generated", equipmentNumbers.size());
+        result.put("equipmentNumbers", equipmentNumbers);
         result.put("status", order.getStatus());
         return result;
+    }
+
+    private List<ReceivingLine> prepareReceipt(List<OrderLine> lines, PurchaseReceiveRequest request, LocalDate today) {
+        if (request == null || request.lines() == null || request.lines().isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请填写每条待收货明细的生产日期");
+        }
+        Map<Long, LocalDate> productionDates = new HashMap<>();
+        for (PurchaseReceiveRequest.Line entry : request.lines()) {
+            if (entry == null || entry.lineId() == null || entry.producedAt() == null) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "采购单明细ID与生产日期不能为空");
+            }
+            if (entry.producedAt().isAfter(today)) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "生产日期不得晚于收货日：" + entry.lineId());
+            }
+            if (productionDates.putIfAbsent(entry.lineId(), entry.producedAt()) != null) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "采购单明细生产日期重复：" + entry.lineId());
+            }
+        }
+
+        List<ReceivingLine> prepared = new ArrayList<>();
+        for (OrderLine line : lines) {
+            int remaining = line.getQuantity() == null ? 0 : line.getQuantity()
+                    - (line.getInboundQuantity() == null ? 0 : line.getInboundQuantity());
+            if (remaining <= 0) {
+                continue;
+            }
+            LocalDate producedAt = productionDates.remove(line.getId());
+            if (producedAt == null) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "缺少采购单明细的生产日期：" + line.getId());
+            }
+            EquipmentModel model = modelService.getById(line.getModelId());
+            if (model == null) {
+                throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "采购行引用的型号不存在：" + line.getModelId());
+            }
+            LocalDate expireAt = expirationDate(model, producedAt);
+            if (expireAt.isBefore(today)) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "器材已超过使用年限，无法入库：" + line.getId());
+            }
+            prepared.add(new ReceivingLine(line.getId(), line.getModelId(), model.getModelCode(), remaining,
+                    producedAt, expireAt));
+        }
+        if (!productionDates.isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "生产日期只能对应本单的待收货明细");
+        }
+        return prepared;
+    }
+
+    private LocalDate expirationDate(EquipmentModel model, LocalDate producedAt) {
+        Integer serviceLife = model.getServiceLifeYears();
+        if (serviceLife == null || serviceLife <= 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请先配置型号的使用年限：" + model.getId());
+        }
+        try {
+            return producedAt.plusYears(serviceLife);
+        } catch (DateTimeException e) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "型号的使用年限超出可用日期范围：" + model.getId());
+        }
+    }
+
+    private record ReceivingLine(Long lineId, Long modelId, String modelCode, int quantity,
+                                 LocalDate producedAt, LocalDate expireAt) {
     }
 
     // ============================================================

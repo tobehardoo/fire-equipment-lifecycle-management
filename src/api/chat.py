@@ -20,9 +20,12 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 
 from agent.schema import ChatRequest, ChatResponse, ProcurementContext, ResumeChatRequest
+from agent.tools.erp_access import ErpRun, approved_actions, erp_run
 from api.agent_loader import agent_loader
 from api.async_tasks import extract_async_task_id, router as async_tasks_router
-from api.auth import request_dependency, resolve_request_user_id, router as auth_router
+from api.auth import (
+    SESSION_COOKIE_NAME, request_dependency, require_http_user, resolve_request_user_id, router as auth_router,
+)
 from api.history import router as history_router
 from api.message_utils import (
     content_to_text, extract_visualization, make_session_title,
@@ -31,6 +34,7 @@ from api.message_utils import (
 from services.visualization_artifacts import (
     EXPIRED_VISUALIZATION_SVG,
     get_visualization_path,
+    get_visualization_task_id,
     run_visualization_cleanup,
 )
 
@@ -93,21 +97,29 @@ async def index() -> FileResponse:
 
 
 @app.get("/visualizations/{artifact_id}", include_in_schema=False, response_model=None)
-async def visualization(artifact_id: str, download: bool = False) -> FileResponse | Response:
-    """
-    返回图表资源，或在 ``download`` 时将 HTML 图表作为附件下载。
-
-    资源过期或被清理后始终返回占位图，避免下载端点泄露已删除文件的路径信息。
-    """
+async def visualization(
+    artifact_id: str, request: Request, download: bool = False,
+) -> FileResponse | Response:
+    """登录用户可打开或下载自己会话中的图表。不可访问的图表统一返回占位。"""
+    user_id = (await require_http_user(request))["user_id"]
     path = get_visualization_path(artifact_id)
-    if path is None:
+    task_id = get_visualization_task_id(path) if path is not None else None
+    binding = await agent_loader.get_async_task_binding(task_id) if task_id is not None else None
+    if (
+        path is None
+        or binding is None
+        or binding.user_id != user_id
+        or await agent_loader.get_session(user_id, binding.thread_id) is None
+    ):
         return Response(
             content=EXPIRED_VISUALIZATION_SVG,
             media_type="image/svg+xml",
             headers={"Cache-Control": "no-store"},
         )
     media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    headers = {"X-Content-Type-Options": "nosniff"}
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+    if media_type == "image/svg+xml":
+        headers["Content-Security-Policy"] = "sandbox"
     if media_type == "text/html":
         # 图表 HTML 来自外部 MCP；新窗口仍需运行图表脚本，但不得访问主应用上下文。
         headers["Content-Security-Policy"] = "sandbox allow-scripts"
@@ -302,7 +314,7 @@ def _serialize_tool_args(args: Any) -> str:
     return str(args)
 
 
-async def _run_chat(request: ChatRequest) -> ChatResponse:
+async def _run_chat(request: ChatRequest, cookie: str = "") -> ChatResponse:
     """
     在会话 guard 中校验归属并执行非流式对话。
     """
@@ -311,10 +323,12 @@ async def _run_chat(request: ChatRequest) -> ChatResponse:
         if request.thread_id:
             await agent_loader.require_session(request.user_id, thread_id)
         await agent_loader.save_session(request.user_id, thread_id, make_session_title(request.message))
-        return await _run_chat_unlocked(request, thread_id)
+        run = ErpRun(cookie, thread_id, str(uuid.uuid4()))
+        with erp_run(run):
+            return await _run_chat_unlocked(request, thread_id, run.message_id)
 
 
-async def _run_chat_unlocked(request: ChatRequest, thread_id: str) -> ChatResponse:
+async def _run_chat_unlocked(request: ChatRequest, thread_id: str, message_id: str | None = None) -> ChatResponse:
     """
     执行一轮非流式对话，并返回标准化响应。
     """
@@ -336,7 +350,7 @@ async def _run_chat_unlocked(request: ChatRequest, thread_id: str) -> ChatRespon
     )
 
     try:
-        agent_input = {"messages": [{"role": "user", "content": request.message}]}
+        agent_input = {"messages": [{"role": "user", "content": request.message, "id": message_id}]}
         result = await agent.ainvoke(
             agent_input,
             config=config,
@@ -380,12 +394,25 @@ async def _run_chat_unlocked(request: ChatRequest, thread_id: str) -> ChatRespon
     )
 
 
+async def _authenticate_chat(request: ChatRequest | ResumeChatRequest, http_request: Request | None) -> str:
+    if http_request is None:
+        return ""
+    user = await require_http_user(http_request)
+    request.user_id = user["user_id"]
+    request.username = user["username"]
+    return f"{SESSION_COOKIE_NAME}={http_request.cookies[SESSION_COOKIE_NAME]}"
+
+
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(
+    request: ChatRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> ChatResponse:
     """
     接收一条消息并返回完整的 Agent 回答。
     """
-    return await _run_chat(request)
+    cookie = await _authenticate_chat(request, http_request)
+    return await _run_chat(request, cookie)
 
 
 async def _stream_response(
@@ -394,6 +421,7 @@ async def _stream_response(
     thread_id: str,
     agent_input: dict[str, Any] | Command,
     is_resume: bool,
+    cookie: str = "",
 ) -> AsyncIterator[str]:
     """
     在整个 SSE 生命周期持有会话 guard，取消和异常时也释放。
@@ -402,11 +430,17 @@ async def _stream_response(
         async with agent_loader.thread_operation(thread_id):
             if is_resume or getattr(request, "thread_id", None):
                 await agent_loader.require_session(request.user_id, thread_id)
-            async with aclosing(_stream_response_unlocked(
-                request, thread_id=thread_id, agent_input=agent_input, is_resume=is_resume,
-            )) as response:
-                async for event in response:
-                    yield event
+            message_id = None
+            if isinstance(agent_input, dict) and isinstance(request, ChatRequest):
+                message_id = str(uuid.uuid4())
+                agent_input = {"messages": [{"role": "user", "content": request.message, "id": message_id}]}
+            run = ErpRun(cookie, thread_id, message_id)
+            with erp_run(run):
+                async with aclosing(_stream_response_unlocked(
+                    request, thread_id=thread_id, agent_input=agent_input, is_resume=is_resume, run=run,
+                )) as response:
+                    async for event in response:
+                        yield event
     except HTTPException as exc:
         yield _create_sse_message({"type": "error", "message": exc.detail, "status_code": exc.status_code})
 
@@ -417,6 +451,7 @@ async def _stream_response_unlocked(
     thread_id: str,
     agent_input: dict[str, Any] | Command,
     is_resume: bool,
+    run: ErpRun | None = None,
 ) -> AsyncIterator[str]:
     """
     流式发送 Agent 文本、工具和中断事件。
@@ -466,6 +501,13 @@ async def _stream_response_unlocked(
             user_id=request.user_id,
             username=username,
         )
+        if run and run.cookie and is_resume and isinstance(request, ResumeChatRequest):
+            state = await agent.aget_state(config)
+            run.approved_actions = approved_actions(state.interrupts, request.resume)
+            for message in reversed(state.values.get("messages", [])):
+                if getattr(message, "type", None) == "human":
+                    run.message_id = message.id
+                    break
         context = ProcurementContext(user_id=request.user_id, username=username)
         # 必须使用异步流式调用：MCP StructuredTool 不支持同步 invoke/stream。
         # values 流用于捕获 interrupt。仍订阅子图以保证审批和补充信息能冒泡，
@@ -647,7 +689,7 @@ async def chat_stream(
     以 SSE 格式发送一条消息的流式回答和完成事件。
     """
     # 身份一律从会话派生；请求体里的 user_id 仅为兼容旧契约而保留，不再作为授权依据。
-    request.user_id = await resolve_request_user_id(http_request, request.user_id)
+    cookie = await _authenticate_chat(request, http_request)
     # 禁用代理缓冲，确保 token 和工具状态在生成时立即到达浏览器。
     thread_id = request.thread_id or str(uuid.uuid4())
     if request.thread_id:
@@ -659,6 +701,7 @@ async def chat_stream(
             thread_id=thread_id,
             agent_input=agent_input,
             is_resume=False,
+            cookie=cookie,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -674,7 +717,7 @@ async def resume_chat(
     """
     向同一会话的暂停图提交补充信息或审批决策，并恢复流式执行。
     """
-    request.user_id = await resolve_request_user_id(http_request, request.user_id)
+    cookie = await _authenticate_chat(request, http_request)
     if await agent_loader.get_session(request.user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权恢复")
     return StreamingResponse(
@@ -683,6 +726,7 @@ async def resume_chat(
             thread_id=thread_id,
             agent_input=Command(resume=request.resume),
             is_resume=True,
+            cookie=cookie,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

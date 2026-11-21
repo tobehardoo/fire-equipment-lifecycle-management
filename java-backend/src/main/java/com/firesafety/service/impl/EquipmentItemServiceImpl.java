@@ -261,10 +261,19 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem finishMaintenance(Long id, MaintenanceFinishRequest request) {
         EquipmentItem item = requireItem(id);
-        EquipmentStatusEnum current = requireTransition(item, EquipmentStatusEnum.IN_USE);
+        if (item.currentStatus() != EquipmentStatusEnum.UNDER_MAINTENANCE) {
+            throw new BusinessException("只有「维保中」器材可以完成维保，当前为「" + statusLabel(item) + "」");
+        }
+        if (item.getLocationId() == null) {
+            throw new BusinessException("器材未绑定点位，无法恢复在用");
+        }
 
         item.setLastMaintenanceAt(LocalDateTime.now());
-        applyCycles(item);
+        EquipmentModel model = modelService.getById(item.getModelId());
+        if (model != null && model.requiresMaintenance()) {
+            item.setNextMaintenanceAt(item.getLastMaintenanceAt().toLocalDate()
+                    .plusDays(model.getMaintenanceCycleDays()));
+        }
         item.setStatus(EquipmentStatusEnum.IN_USE.getCode());
         persist(item);
 
@@ -289,11 +298,12 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             detail.put("recordId", record.getId());
             detail.put("maintenanceType", record.getMaintenanceType());
         }
-        eventService.record(id, LifecycleEventTypeEnum.MAINTAINED, current,
+        eventService.record(id, LifecycleEventTypeEnum.MAINTAINED, EquipmentStatusEnum.UNDER_MAINTENANCE,
                 EquipmentStatusEnum.IN_USE, detail);
 
         // 维保做完，对应的维保待办自然消失
-        todoService.closePending(id, TodoTypeEnum.MAINTENANCE.getCode());
+        todoService.closePending(id, TodoTypeEnum.MAINTENANCE.getCode(),
+                request == null ? null : request.getOperatorId());
         return item;
     }
 
@@ -319,6 +329,12 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem markPendingScrap(Long id, String reason) {
+        return markPendingScrap(id, reason, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EquipmentItem markPendingScrap(Long id, String reason, Long operatorId) {
         EquipmentItem item = requireItem(id);
         EquipmentItem updated = transition(item, EquipmentStatusEnum.PENDING_SCRAP,
                 LifecycleEventTypeEnum.PENDING_SCRAP,
@@ -327,7 +343,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                 });
         // 进入报废流程后不再产生新的检验/维保待办；旧的也必须一并关闭，
         // 否则角标与列表里会留下永远处理不掉的"僵尸待办"。
-        closeScrapRelatedTodos(id);
+        closeScrapRelatedTodos(id, operatorId);
         return updated;
     }
 
@@ -345,15 +361,15 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                     target.setNextInspectionAt(null);
                     target.setNextMaintenanceAt(null);
                 });
-        closeScrapRelatedTodos(id);
+        closeScrapRelatedTodos(id, null);
         return updated;
     }
 
     /** 报废终点同时关闭三类待办：检验、维保与超龄未报废。 */
-    private void closeScrapRelatedTodos(Long itemId) {
-        todoService.closePending(itemId, TodoTypeEnum.INSPECTION.getCode());
-        todoService.closePending(itemId, TodoTypeEnum.MAINTENANCE.getCode());
-        todoService.closePending(itemId, TodoTypeEnum.SCRAP.getCode());
+    private void closeScrapRelatedTodos(Long itemId, Long operatorId) {
+        todoService.closePending(itemId, TodoTypeEnum.INSPECTION.getCode(), operatorId);
+        todoService.closePending(itemId, TodoTypeEnum.MAINTENANCE.getCode(), operatorId);
+        todoService.closePending(itemId, TodoTypeEnum.SCRAP.getCode(), operatorId);
     }
 
     // ============================================================

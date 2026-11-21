@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessActor;
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -37,8 +39,9 @@ public class TodoController {
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：0 待处理，1 已处理") @RequestParam(required = false) Integer status,
             @Parameter(description = "类型：INSPECTION/MAINTENANCE/SCRAP") @RequestParam(required = false) String todoType,
-            @Parameter(description = "优先级：1 最高") @RequestParam(required = false) Integer priority) {
-        return Result.success(todoService.pageTodos(current, size, status, todoType, priority));
+            @Parameter(description = "优先级：1 最高") @RequestParam(required = false) Integer priority,
+            @Parameter(description = "只查询已超期且待处理的待办") @RequestParam(defaultValue = "false") boolean overdue) {
+        return Result.success(todoService.pageTodos(current, size, status, todoType, priority, overdue));
     }
 
     @Operation(summary = "待处理待办数量（前端角标）")
@@ -49,14 +52,15 @@ public class TodoController {
 
     @Operation(summary = "处理待办")
     @PostMapping("/{id}/handle")
+    @BusinessWrite("inspector")
     public Result<Todo> handle(
-            @Parameter(description = "待办ID") @PathVariable Long id,
-            @Parameter(description = "处理人ID") @RequestParam(required = false) Long handledBy) {
-        return Result.success(todoService.handle(id, handledBy));
+            @Parameter(description = "待办ID") @PathVariable Long id) {
+        return Result.success(todoService.handle(id, BusinessActor.currentId()));
     }
 
     @Operation(summary = "立即执行一次到期扫描（演示与手动补扫）")
     @PostMapping("/scan")
+    @BusinessWrite
     public Result<Map<String, Object>> scan() {
         int created = todoService.scanAndGenerate();
         return Result.success(Map.of("created", created, "pending", todoService.countPending()));

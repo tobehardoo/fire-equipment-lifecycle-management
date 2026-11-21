@@ -7,7 +7,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from langchain_core.messages import AIMessage
+from langgraph.graph import MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
+
 from agent.tools.chart_tools import create_chart_tools
+
+
+TASK_ID = "3f2b8c1e-9a4d-4c6f-8b2a-1d5e7f9a0b3c"
 
 
 class ChartToolTests(unittest.IsolatedAsyncioTestCase):
@@ -43,12 +50,26 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         )
         self.get_spec, self.generate = create_chart_tools([self.chart_tool])
 
+    async def generate_in_graph(self, arguments: dict) -> str:
+        graph = StateGraph(MessagesState)
+        graph.add_node("tools", ToolNode([self.generate]))
+        graph.set_entry_point("tools")
+        graph.set_finish_point("tools")
+        state = await graph.compile().ainvoke(
+            {"messages": [AIMessage(content="", tool_calls=[
+                {"name": self.generate.name, "id": "tool-call", "args": arguments},
+            ])]},
+            {"configurable": {"thread_id": TASK_ID}},
+        )
+        return state["messages"][-1].content
+
     def test_exposes_only_two_compact_tools(self) -> None:
         """底层工具应被压缩成 Schema 查询和统一生成两个入口。"""
         self.assertEqual(self.get_spec.name, "get_chart_spec")
         self.assertEqual(self.generate.name, "generate_visualization")
         self.assertIn("bar", self.get_spec.description)
         self.assertIn("bar", self.generate.description)
+        self.assertEqual(set(self.generate.tool_call_schema.model_fields), {"chart_type", "chart_config"})
 
     def test_get_chart_spec_returns_schema_and_minimum_example(self) -> None:
         """Schema 查询应返回底层字段定义和可读的最小示例。"""
@@ -73,7 +94,7 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
                 "path": "runtime/visualizations/test.html",
             },
         ) as save_visualization:
-            result = await self.generate.ainvoke(
+            result = await self.generate_in_graph(
                 {"chart_type": "bar", "chart_config": config}
             )
 
@@ -85,6 +106,7 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         save_visualization.assert_called_once_with(
             b"<html><body><h1>Chart</h1></body></html>",
             "text/html",
+            task_id=TASK_ID,
         )
         self.chart_tool.ainvoke.assert_awaited_once_with(
             {**config, "format": "html"}
@@ -116,7 +138,7 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
                     raise_for_status=lambda: None,
                 )
             )
-            result = await self.generate.ainvoke(
+            result = await self.generate_in_graph(
                 {"chart_type": "bar", "chart_config": {"data": []}}
             )
 
@@ -127,12 +149,13 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         save_visualization.assert_called_once_with(
             b"<html><body>chart</body></html>",
             "text/html",
+            task_id=TASK_ID,
         )
 
     async def test_unknown_chart_type_returns_error_without_tool_call(self) -> None:
         """未知类型应返回可读错误且不触发远端调用。"""
         result = json.loads(
-            await self.generate.ainvoke(
+            await self.generate_in_graph(
                 {"chart_type": "unknown", "chart_config": {}}
             )
         )

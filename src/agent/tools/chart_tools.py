@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 import httpx
+from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 
 from services.visualization_artifacts import save_visualization
@@ -256,6 +257,7 @@ def create_chart_tools(chart_mcp_tools: list[Any]) -> list[Any]:
     async def generate_visualization(
         chart_type: str,
         chart_config: dict[str, Any],
+        runtime: ToolRuntime,
     ) -> Any:
         """调用图表 MCP，将 HTML 结果暂存为图表资源并返回文本记录。"""
         chart_tool = chart_tool_map.get(chart_type)
@@ -267,9 +269,12 @@ def create_chart_tools(chart_mcp_tools: list[Any]) -> list[Any]:
                 },
                 ensure_ascii=False,
             )
+        task_id = runtime.config.get("configurable", {}).get("thread_id")
+        if not isinstance(task_id, str):
+            raise ValueError("图表缺少后台任务上下文")
         result = await chart_tool.ainvoke(_request_html_config(chart_config))
         html = await _html_from_result(result)
-        artifact = save_visualization(html.encode("utf-8"), "text/html")
+        artifact = save_visualization(html.encode("utf-8"), "text/html", task_id=task_id)
         return json.dumps(
             {
                 "type": "chart_artifact",

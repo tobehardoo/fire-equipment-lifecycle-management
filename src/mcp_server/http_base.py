@@ -10,11 +10,16 @@ from typing import Any
 import httpx
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_headers
 
 from mcp_server.server_config import JAVA_API_BASE_URL
 
 
 _SAFE_ERP_MESSAGE = re.compile(r"^(?!.*(?:password|token|authorization|secret)).{1,240}$", re.IGNORECASE | re.DOTALL)
+_ERP_HEADERS = {
+    "cookie", "x-firesafety-mcp", "x-firesafety-agent-tool", "x-firesafety-approved",
+    "x-firesafety-thread", "x-firesafety-message", "x-firesafety-tool-call",
+}
 
 
 def _business_error(result: dict[str, Any]) -> str:
@@ -40,6 +45,9 @@ async def request_erp(
 
     不自动重试写请求，避免超时后重复创建订单；错误不暴露认证信息或响应正文。
     """
+    headers = {key: value for key, value in get_http_headers().items() if key.lower() in _ERP_HEADERS}
+    if headers:
+        kwargs["headers"] = headers
     try:
         response = await client.request(method, path, **kwargs)
         response.raise_for_status()

@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from agent.tools.erp_access import apply_erp_access
 
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ def _normalize_common_tool_names(tools: list[Any]) -> list[Any]:
 async def _load_tools(
     server_config: dict[str, dict[str, str]],
     group_name: str,
+    *,
+    erp_access: bool = False,
 ) -> list[Any]:
     """
     连接一组 MCP Server 并合并其工具。
@@ -96,7 +99,10 @@ async def _load_tools(
     Raises:
         RuntimeError: MCP Server 连接或工具加载失败。
     """
-    client = MultiServerMCPClient(server_config)
+    client = (
+        MultiServerMCPClient(server_config, tool_interceptors=[apply_erp_access])
+        if erp_access else MultiServerMCPClient(server_config)
+    )
     tools_in_group: list[Any] = []
 
     for server_name in server_config:
@@ -152,7 +158,7 @@ async def load_mcp_tools(
     common_tools = _normalize_common_tool_names(
         await _load_tools(common_config, "公共")
     )
-    order_tools = await _load_tools(order_config, "采购")
+    order_tools = await _load_tools(order_config, "采购", erp_access=True)
     logger.info(
         "MCP 工具加载完成: 公共工具 %d 个，采购工具 %d 个",
         len(common_tools),

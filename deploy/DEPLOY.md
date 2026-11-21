@@ -58,8 +58,9 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 
 - `POSTGRES_PASSWORD`（自行生成，可 `openssl rand -base64 24`）
 - `DEEPSEEK_API_KEY`
+- `FIRESAFETY_MCP_TOKEN`（生成独立随机密钥，只供应用容器内部使用）
 - `OPEN_SANDBOX_API_KEY`（先在 3.4 生成）
-- `MODELSCOPE_*` 两个 token（缺失时相关工具不可用，但服务能起）
+- `MODELSCOPE_*` 两个 token（完整应用启动时会发现搜索和图表工具）
 
 ### 3.3 构建并启动
 
@@ -70,6 +71,8 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 脚本依次：`npm run build:agent` + `npm run build:admin` → `mvn package` → 打 tar → scp 上传 → 远端 `docker compose up -d --build`。
 
 Nginx 以路径前缀分流：`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009）；`/api` 转到 Java 18080，鉴权/对话等六个前缀转到 FastAPI 18000。
+
+异步 Agent 和 FastAPI 通过同一个 `runtime` 卷交付图表。打开或下载图表需要原会话所属账号的登录 Cookie。升级前生成且没有任务归属的图表会显示过期占位，可在原会话中重新生成。
 
 首次构建在服务器上执行，Python 依赖安装约 8–15 分钟（走腾讯云 PyPI 镜像）。之后改代码只重建 `COPY src` 那一层，约 1–2 分钟。
 
@@ -150,7 +153,13 @@ ssh root@<IP> 'cd /opt/firesafety/deploy && docker compose ps'
 curl -sI http://<IP>/ | head -1          # 期望 200
 ```
 
-浏览器打开 `http://<IP>/`，完成注册 → 登录 → 发一句只读查询（例如"列出所有点位"）。
+准备好 3.6 节的演示数据或正式业务人员后，在部署目录为已核验的人员创建并绑定数字账号。浏览器打开 `http://<IP>/admin/` 登录，再从同一主机名访问 Agent，发一句只读查询，例如「列出所有点位」。
+
+```bash
+docker compose exec api python -m api.bind_business_account 12345678 safety01 --create
+```
+
+把示例账号及业务用户名换成实际值。升级现有部署时，在重新部署前将新的 `FIRESAFETY_MCP_TOKEN` 补到远端 `.env`。
 
 ### 3.6 载入演示数据
 

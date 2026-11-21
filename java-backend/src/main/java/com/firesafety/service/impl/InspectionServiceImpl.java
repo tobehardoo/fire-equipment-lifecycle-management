@@ -69,7 +69,10 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
             throw new BusinessException(ResultCode.PARAM_ERROR, "巡检结果只能为 1（正常）或 2（异常）");
         }
 
-        EquipmentItem item = itemService.getById(request.getItemId());
+        // 与同台器材的巡检提交及其他生命周期写入串行，锁定后才能判断待办是否仍待处理。
+        EquipmentItem item = itemService.getOne(new LambdaQueryWrapper<EquipmentItem>()
+                .eq(EquipmentItem::getId, request.getItemId())
+                .last("FOR UPDATE"));
         if (item == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "器材不存在");
         }
@@ -85,7 +88,7 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         }
 
         // 先找出待关闭的检验待办，让记录一落库就带着关联，省去一次回写
-        Todo pendingTodo = findPendingTodo(request.getItemId());
+        Todo pendingTodo = findPendingTodo(request.getItemId(), request.getTodoId());
 
         InspectionRecord record = new InspectionRecord();
         record.setItemId(request.getItemId());
@@ -109,20 +112,29 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
                 EquipmentStatusEnum.IN_USE, EquipmentStatusEnum.IN_USE, detail);
 
         if (abnormal) {
-            itemService.markPendingScrap(item.getId(), "巡检异常：" + request.getAnomalyDesc());
+            itemService.markPendingScrap(item.getId(), "巡检异常：" + request.getAnomalyDesc(), record.getInspectorId());
         } else {
             itemService.completeInspection(item.getId());
+            todoService.closePending(item.getId(), TodoTypeEnum.INSPECTION.getCode(), record.getInspectorId());
         }
-
-        // 巡检做完了，对应待办自然关闭；无论结果如何都不该继续挂着
-        todoService.closePending(item.getId(), TodoTypeEnum.INSPECTION.getCode());
         return record;
     }
 
     /**
      * 查出该器材最早的一条检验待办，用于把记录挂到待办上。
      */
-    private Todo findPendingTodo(Long itemId) {
+    private Todo findPendingTodo(Long itemId, Long todoId) {
+        if (todoId != null) {
+            Todo todo = todoService.getById(todoId);
+            if (todo == null || !itemId.equals(todo.getItemId())
+                    || !TodoTypeEnum.INSPECTION.getCode().equals(todo.getTodoType())) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "该待办不属于此器材的巡检任务");
+            }
+            if (todo.isHandled()) {
+                throw new BusinessException("该巡检待办已处理，请刷新后查看记录");
+            }
+            return todo;
+        }
         LambdaQueryWrapper<Todo> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Todo::getItemId, itemId)
                 .eq(Todo::getTodoType, TodoTypeEnum.INSPECTION.getCode())

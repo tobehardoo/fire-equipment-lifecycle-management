@@ -75,6 +75,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fire_safety_db
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-firesafety}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置}
+      FIRESAFETY_AUTH_ORIGIN: http://api:18000
+      FIRESAFETY_MCP_TOKEN: ${FIRESAFETY_MCP_TOKEN:?FIRESAFETY_MCP_TOKEN 未设置}
       FIRESAFETY_INIT_ENABLED: "true"
       FIRESAFETY_INIT_INSERT_SAMPLE_DATA: ${INSERT_SAMPLE_DATA:-false}
       TZ: ${TZ:-Asia/Shanghai}
@@ -126,12 +128,15 @@ services:
     environment:
       <<: [*pg-conn, *model, *sandbox]
       MYAGENT_MCP_HOST: mcp
+      FIRESAFETY_MCP_TOKEN: ${FIRESAFETY_MCP_TOKEN:?FIRESAFETY_MCP_TOKEN 未设置}
       MYAGENT_MCP_PORT: "18081"
       MYAGENT_MCP_PATH: /mcp
       JAVA_API_BASE_URL: http://java-backend:18080/api
       MODELSCOPE_CHARTS_MCP_TOKEN: ${MODELSCOPE_CHARTS_MCP_TOKEN:-}
       MODELSCOPE_BING_SEARCH_MCP_TOKEN: ${MODELSCOPE_BING_SEARCH_MCP_TOKEN:-}
       TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - runtime:/app/runtime
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [firesafety]
@@ -162,6 +167,7 @@ services:
       MYAGENT_BACKEND_HOST: 0.0.0.0
       MYAGENT_BACKEND_PORT: "18000"
       MYAGENT_MCP_HOST: mcp
+      FIRESAFETY_MCP_TOKEN: ${FIRESAFETY_MCP_TOKEN:?FIRESAFETY_MCP_TOKEN 未设置}
       MYAGENT_MCP_PORT: "18081"
       MYAGENT_MCP_PATH: /mcp
       MYAGENT_ASYNC_AGENT_PROTOCOL_URL: http://async-agent:18082

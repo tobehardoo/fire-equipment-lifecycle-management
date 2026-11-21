@@ -1,9 +1,12 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessActor;
+import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.PurchaseOrder;
@@ -37,7 +40,9 @@ public class PurchaseController {
 
     @Operation(summary = "创建采购申请")
     @PostMapping("/purchase-requests/create")
+    @BusinessWrite({"safety_officer", "inspector", "purchaser"})
     public Result<PurchaseRequest> createRequest(@RequestBody PurchaseRequestCreateRequest request) {
+        request.setApplicantId(BusinessActor.currentId());
         return Result.success(purchaseFlowService.createRequest(request));
     }
 
@@ -54,28 +59,28 @@ public class PurchaseController {
 
     @Operation(summary = "批准采购申请")
     @PostMapping("/purchase-requests/{id}/approve")
+    @BusinessWrite("safety_officer")
     public Result<PurchaseRequest> approve(
-            @Parameter(description = "申请ID") @PathVariable Long id,
-            @Parameter(description = "审批人ID") @RequestParam(required = false) Long approverId) {
-        return Result.success(purchaseFlowService.approve(id, approverId));
+            @Parameter(description = "申请ID") @PathVariable Long id) {
+        return Result.success(purchaseFlowService.approve(id, BusinessActor.currentId()));
     }
 
     @Operation(summary = "驳回采购申请")
     @PostMapping("/purchase-requests/{id}/reject")
+    @BusinessWrite("safety_officer")
     public Result<PurchaseRequest> reject(
             @Parameter(description = "申请ID") @PathVariable Long id,
-            @Parameter(description = "审批人ID") @RequestParam(required = false) Long approverId,
             @Parameter(description = "驳回原因") @RequestParam(required = false) String reason) {
-        return Result.success(purchaseFlowService.reject(id, approverId, reason));
+        return Result.success(purchaseFlowService.reject(id, BusinessActor.currentId(), reason));
     }
 
     @Operation(summary = "已批准的申请转采购单（幂等）")
     @PostMapping("/purchase-requests/{id}/convert")
+    @BusinessWrite("purchaser")
     public Result<PurchaseOrder> convert(
             @Parameter(description = "申请ID") @PathVariable Long id,
-            @Parameter(description = "供应商ID") @RequestParam Long supplierId,
-            @Parameter(description = "创建人ID") @RequestParam(required = false) Long createdBy) {
-        return Result.success(purchaseFlowService.convertToOrder(id, supplierId, createdBy));
+            @Parameter(description = "供应商ID") @RequestParam Long supplierId) {
+        return Result.success(purchaseFlowService.convertToOrder(id, supplierId, BusinessActor.currentId()));
     }
 
     // ============================================================
@@ -100,7 +105,10 @@ public class PurchaseController {
 
     @Operation(summary = "收货：逐台生成器材编号并入库")
     @PostMapping("/purchase-orders/{id}/receive")
-    public Result<Map<String, Object>> receive(@Parameter(description = "采购单ID") @PathVariable Long id) {
-        return Result.success(purchaseFlowService.receive(id));
+    @BusinessWrite("purchaser")
+    public Result<Map<String, Object>> receive(
+            @Parameter(description = "采购单ID") @PathVariable Long id,
+            @RequestBody(required = false) PurchaseReceiveRequest request) {
+        return Result.success(purchaseFlowService.receive(id, request));
     }
 }

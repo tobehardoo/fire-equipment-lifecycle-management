@@ -123,7 +123,7 @@ OPEN_SANDBOX_PREWARM_ENABLED=false
 ### 5.2 打包模式：应用容器化（local.yml）
 
 把 Java 与三个 Python 服务打包进 Docker 在本地运行，连接同一云端。凭据与地址
-统一放在 `deploy/hybrid/.env`（模板 `.env.example`，核心新增项 `CLOUD_HOST`）：
+统一放在 `deploy/hybrid/.env`（模板 `.env.example`），填写 `CLOUD_HOST` 并生成独立的内部密钥 `FIRESAFETY_MCP_TOKEN`。
 
 ```bash
 # 1. 构建 jar 并构建镜像（Python 依赖层有缓存，日常只重建 jar 与 COPY 层）
@@ -143,6 +143,7 @@ docker compose -f deploy/hybrid/local.yml logs -f --tail 50 api
   前端 vite dev server（宿主机进程）的代理目标不变，照常访问。
 - **服务间走容器网络**：MCP→Java、api→MCP/async-agent 都是 compose 内部名
   （`java-backend`、`mcp`、`async-agent`），不经公网；只有数据库与沙箱两路出公网。
+- **图表走共享卷**：async-agent 写入图表，api 从同一个 `runtime` 卷读取。用原会话账号登录后可打开或下载。
 - **Java 镜像构建需要 jar 先就位**（`deploy/artifacts/app.jar`），由
   `local-build.sh` 负责；改 Java 代码后重跑该脚本，改 Python 代码后只需
   `docker compose -f deploy/hybrid/local.yml build python-base` 再 `up -d`。
