@@ -4,6 +4,7 @@ import InterruptPanel from "./components/InterruptPanel.vue";
 import { useChatStore, type ChatMessage } from "./stores/chat";
 import { useChatRuntime } from "./composables/useChatRuntime";
 import { isInternalAgentNarration, userVisibleAssistantContent } from "./chat/chatState";
+import { reportDownloadUrl } from "./chat/artifacts";
 
 const store = useChatStore();
 const runtime = useChatRuntime();
@@ -15,6 +16,7 @@ const user = computed(() => runtime.currentUser.value);
 const thread = computed(() => runtime.threadId.value);
 const checking = computed(() => runtime.isChecking.value);
 const busy = computed(() => runtime.isBusy.value);
+const chatting = computed(() => runtime.hasActiveChat.value);
 const streaming = computed(() => store.isStreaming);
 const resuming = computed(() => store.isResuming);
 const messages = computed(() =>
@@ -36,7 +38,7 @@ function displayContent(message: ChatMessage): string {
 }
 
 const canSend = computed(
-  () => draft.value.trim().length > 0 && !busy.value && !store.interrupt,
+  () => thread.value && draft.value.trim().length > 0 && !busy.value && !store.interrupt,
 );
 
 onMounted(runtime.bootstrap);
@@ -63,13 +65,17 @@ function onKeydown(event: KeyboardEvent) {
         <strong>消防器材 Agent</strong>
         <span>合规问答 · 台账助手</span>
       </div>
-      <button class="new-chat" type="button" @click="runtime.newSession()">＋ 新会话</button>
+      <button class="new-chat" type="button" :disabled="!user || busy" @click="runtime.newSession()">
+        ＋ 新会话
+      </button>
       <nav class="sessions">
         <button
           v-for="session in sessions"
           :key="session.threadId"
           type="button"
           :class="['session', { active: session.threadId === thread }]"
+          :aria-current="session.threadId === thread ? 'true' : undefined"
+          :disabled="checking || chatting"
           @click="runtime.selectSession(session.threadId)"
         >
           <span>{{ session.title || session.threadId }}</span>
@@ -85,13 +91,19 @@ function onKeydown(event: KeyboardEvent) {
       <header class="topbar">
         <h1>对话</h1>
         <span class="status-text">
-          {{ busy ? 'Agent 正在处理…' : streaming ? '流式输出' : '就绪' }}
+          {{ streaming ? '流式输出' : chatting ? 'Agent 正在处理…' : busy ? '正在打开会话…' : user ? '就绪' : '未登录' }}
         </span>
       </header>
 
       <section class="messages" aria-live="polite">
         <p v-if="checking" class="empty">正在恢复会话…</p>
-        <p v-else-if="!user" class="empty">请先登录。</p>
+        <div v-else-if="!user" class="signin">
+          <p>登录后可查询台账、发起业务操作和查看会话。</p>
+          <div class="actions">
+            <a class="action-link" href="/admin/login" target="_blank" rel="noopener noreferrer">前往登录</a>
+            <button class="quiet-button" type="button" @click="runtime.bootstrap()">已登录，重新检查</button>
+          </div>
+        </div>
         <p v-else-if="messages.length === 0" class="empty">
           问我台账里哪台器材最急、或者帮我发起采购申请。
         </p>
@@ -113,6 +125,35 @@ function onKeydown(event: KeyboardEvent) {
             <pre>{{ message.args }}</pre>
           </details>
           <p v-if="message.result" class="result">{{ message.result }}</p>
+          <img
+            v-if="message.visualization?.kind === 'image'"
+            class="visualization"
+            :src="message.visualization.src"
+            alt="分析图表"
+            loading="lazy"
+          />
+          <div
+            v-if="message.visualization?.kind === 'link' || (message.report && user)"
+            class="actions artifacts"
+          >
+            <template v-if="message.visualization?.kind === 'link'">
+              <a class="action-link" :href="message.visualization.src" target="_blank" rel="noopener noreferrer">
+                打开图表
+              </a>
+              <a class="action-link" :href="message.visualization.downloadSrc" target="_blank" rel="noopener noreferrer">
+                下载图表
+              </a>
+            </template>
+            <a
+              v-if="message.report && user"
+              class="action-link"
+              :href="reportDownloadUrl(message.report, user.userId)"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ message.report.label }}
+            </a>
+          </div>
           <div v-if="message.deliveryStatus === 'retryable'" class="retry">
             <span>后台任务未确认，可重试</span>
             <button type="button" @click="runtime.retryTask(message)">重试</button>
@@ -134,7 +175,8 @@ function onKeydown(event: KeyboardEvent) {
           v-model="draft"
           rows="3"
           placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-          :disabled="!user || busy || !!store.interrupt"
+          :disabled="!thread || busy || !!store.interrupt"
+          aria-label="消息"
           @keydown="onKeydown"
         ></textarea>
         <button type="button" :disabled="!canSend" @click="submit">发送</button>
@@ -162,6 +204,13 @@ function onKeydown(event: KeyboardEvent) {
 .status-text { font-size: var(--text-xs); color: var(--color-ink-4); }
 .messages { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; }
 .empty { color: var(--color-ink-4); font-size: var(--text-sm); }
+.signin { align-self: flex-start; padding: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); }
+.signin p { margin: 0 0 12px; font-size: var(--text-sm); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.artifacts { margin-top: 10px; }
+.action-link, .quiet-button { display: inline-flex; padding: 5px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); color: var(--color-ink-2); background: var(--color-surface); font-size: var(--text-sm); text-decoration: none; }
+.action-link:hover, .quiet-button:hover { border-color: var(--color-brand); color: var(--color-brand); }
+.visualization { display: block; max-width: 100%; height: auto; margin-top: 10px; }
 .message { max-width: 760px; padding: 12px 16px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
 .message.user { align-self: flex-end; background: var(--color-brand-soft); border-color: var(--color-brand-line); }
 .message header { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: var(--text-xs); color: var(--color-ink-3); }

@@ -1,6 +1,7 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 import type { SseEvent } from "../chat/sse";
+import { normalizeVisualization, type ReportArtifact, type Visualization } from "../chat/artifacts";
 
 export type ToolStatus = "calling" | "pending" | "done" | "failed";
 
@@ -20,6 +21,8 @@ export interface ChatMessage {
   subagentName?: string;
   asyncTaskId?: string;
   deliveryStatus?: "pending" | "delivered" | "retryable";
+  visualization?: Visualization;
+  report?: ReportArtifact;
 }
 
 const DELEGATION_TOOLS = ["task", "start_async_task"];
@@ -111,10 +114,11 @@ export const useChatStore = defineStore("chat", () => {
 
     // 事件可能只带 tool_call_id；回退到建卡时记下的名字，避免把"已提交"误判成终态。
     const toolName = String(event.tool_name ?? message.toolName ?? "");
-    if (toolName !== "start_async_task") {
-      message.toolStatus = event.error || event.status === "error" ? "failed" : "done";
+    const failed = Boolean(event.error || event.status === "error");
+    if (failed || toolName !== "start_async_task") {
+      message.toolStatus = failed ? "failed" : "done";
     }
-    if (message.role !== "delegation") {
+    if (failed || message.role !== "delegation") {
       message.result = String(event.text ?? "") || "工具未返回文本结果";
     } else if (toolName === "task") {
       message.result = String(event.text ?? "") || "子 Agent 未返回最终报告";
@@ -122,6 +126,7 @@ export const useChatStore = defineStore("chat", () => {
     if (event.source && !message.subagentName) {
       message.source = String(event.source);
     }
+    message.visualization = normalizeVisualization(event.visualization);
     return message;
   }
 

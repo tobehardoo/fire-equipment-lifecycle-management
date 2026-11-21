@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { normalize } from "./useChatRuntime";
+import { defineComponent, h } from "vue";
+import { mount } from "@vue/test-utils";
+import { HttpError } from "@shared/src/http";
+import * as api from "../api/chat";
+import { useChatStore } from "../stores/chat";
+import { normalize, useChatRuntime } from "./useChatRuntime";
 
 // api 模块用 vi.mock 隔离；composable 中不产生真实请求
 vi.mock("../api/chat", () => ({
@@ -63,5 +68,151 @@ describe("历史消息字段对齐后端 Message", () => {
 
   it("未知 role 归为 assistant，不让历史消息变成空气泡", () => {
     expect(normalize({ id: "m-4" }).role).toBe("assistant");
+  });
+
+  it("恢复历史中的图表与报告，并由产物 ID 生成站内入口", () => {
+    const artifactId = "a".repeat(32);
+    const reportId = "b".repeat(32);
+    const message = normalize({
+      id: "report-message",
+      visualization: { kind: "link", artifact_id: artifactId, src: "https://outside.invalid/chart" },
+      report: { report_id: reportId, label: "下载合规报告", download_src: "https://outside.invalid/report" },
+    });
+    expect(message.visualization).toEqual({
+      kind: "link",
+      src: `/visualizations/${artifactId}`,
+      downloadSrc: `/visualizations/${artifactId}?download=1`,
+    });
+    expect(message.report).toEqual({ id: reportId, label: "下载合规报告" });
+  });
+
+  it("丢弃无受控 ID 的外部资源和非栅格数据 URL", () => {
+    const message = normalize({
+      visualization: { kind: "image", src: "data:image/svg+xml;base64,PHN2Zy8+" },
+      report: { report_id: "https://outside.invalid/" },
+    });
+    expect(message.visualization).toBeUndefined();
+    expect(message.report).toBeUndefined();
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((callback) => {
+    resolve = callback;
+  });
+  return { promise, resolve };
+}
+
+describe("会话运行时", () => {
+  const thread = { threadId: "current", title: "当前对话", createdAt: "" };
+  let runtime: ReturnType<typeof useChatRuntime>;
+  let store: ReturnType<typeof useChatStore>;
+  let wrapper: ReturnType<typeof mount>;
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    vi.mocked(api.getCurrentUser).mockResolvedValue({ user_id: "user-1", username: "巡检员" });
+    vi.mocked(api.getSessions).mockResolvedValue([thread]);
+    vi.mocked(api.createSession).mockResolvedValue(thread);
+    wrapper = mount(defineComponent({
+      setup() {
+        store = useChatStore();
+        runtime = useChatRuntime();
+        return () => h("div");
+      },
+    }), { global: { plugins: [createPinia()] } });
+    await runtime.bootstrap();
+  });
+
+  afterEach(() => {
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
+
+  it("请求发出即锁定发送和会话切换，直到 SSE 请求结束", async () => {
+    const stream = deferred<void>();
+    vi.mocked(api.streamChat).mockReturnValue(stream.promise);
+    const first = runtime.send("第一次发送");
+    expect(runtime.isBusy.value).toBe(true);
+    await runtime.send("重复发送");
+    await runtime.selectSession("other");
+    expect(api.streamChat).toHaveBeenCalledOnce();
+    expect(api.getSessionMessages).not.toHaveBeenCalled();
+    stream.resolve(undefined);
+    await first;
+    expect(runtime.isBusy.value).toBe(false);
+  });
+
+  it("多次选择时只提交最后选中的会话和中断", async () => {
+    const first = deferred<api.SessionMessages>();
+    const latest = deferred<api.SessionMessages>();
+    vi.mocked(api.getSessionMessages)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(latest.promise);
+    const openingFirst = runtime.selectSession("old");
+    const openingLatest = runtime.selectSession("latest");
+    latest.resolve({
+      messages: [{ id: "m-latest", content: "最新会话" }],
+      interrupt: { interrupt_id: "latest-approval" },
+    });
+    await openingLatest;
+    first.resolve({ messages: [{ id: "m-old", content: "旧会话" }], interrupt: null });
+    await openingFirst;
+    expect(runtime.threadId.value).toBe("latest");
+    expect(store.messages.map((message) => message.id)).toEqual(["m-latest"]);
+    expect(store.interrupt).toEqual({ interrupt_id: "latest-approval" });
+  });
+
+  it("异步投递直接更新所属任务卡片，保留进行中的对话", async () => {
+    vi.useFakeTimers();
+    const taskId = "3f2b8c1e-9a4d-4c6f-8b2a-1d5e7f9a0b3c";
+    vi.mocked(api.streamChat).mockImplementationOnce(async (_request, handlers) => {
+      handlers.onToolStart?.({ type: "tool_start", tool_call_id: "task", tool_name: "start_async_task" });
+      handlers.onToolResult?.({ type: "tool_result", tool_call_id: "task", text: JSON.stringify({ task_id: taskId }) });
+    });
+    vi.mocked(api.requestAsyncTaskStatus).mockResolvedValueOnce({
+      done: true,
+      delivered: true,
+      result: "报告已生成",
+      visualization: { kind: "link", artifact_id: "a".repeat(32) },
+      report: { report_id: "b".repeat(32) },
+    });
+    await runtime.send("生成合规报告");
+    const stream = deferred<void>();
+    vi.mocked(api.streamChat).mockReturnValueOnce(stream.promise);
+    const followUp = runtime.send("顺便说明巡检口径");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(store.findMessage("task")).toMatchObject({
+      result: "报告已生成",
+      toolStatus: "done",
+      visualization: { kind: "link" },
+      report: { id: "b".repeat(32) },
+    });
+    expect(store.messages.at(-1)?.content).toBe("顺便说明巡检口径");
+    expect(api.getSessionMessages).not.toHaveBeenCalled();
+    stream.resolve(undefined);
+    await followUp;
+  });
+
+  it("普通工具返回的 UUID 不会被当成后台任务", async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.streamChat).mockImplementationOnce(async (_request, handlers) => {
+      handlers.onToolStart?.({ type: "tool_start", tool_call_id: "tool", tool_name: "equipment_search" });
+      handlers.onToolResult?.({ type: "tool_result", tool_call_id: "tool", text: "3f2b8c1e-9a4d-4c6f-8b2a-1d5e7f9a0b3c" });
+    });
+    await runtime.send("查询器材");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(api.requestAsyncTaskStatus).not.toHaveBeenCalled();
+  });
+
+  it("请求返回 401 时退出对话并清理当前身份和消息", async () => {
+    vi.mocked(api.streamChat).mockRejectedValueOnce(new HttpError("登录已失效", 401));
+    await runtime.send("发送时过期");
+    expect(runtime.currentUser.value).toBeNull();
+    expect(runtime.threadId.value).toBeNull();
+    expect(store.messages).toEqual([]);
+    expect(store.error).toContain("重新登录");
   });
 });

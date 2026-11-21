@@ -1,6 +1,8 @@
 import { computed, onUnmounted, ref } from "vue";
-import type { SseEvent, SseHandlers } from "../chat/sse";
+import { HttpError } from "@shared/src/http";
+import type { SseHandlers } from "../chat/sse";
 import { extractAsyncTaskId, pollAsyncTask, type PollHandle } from "../chat/asyncTask";
+import { normalizeReport, normalizeVisualization } from "../chat/artifacts";
 import { useChatStore, type ChatMessage } from "../stores/chat";
 import * as api from "../api/chat";
 
@@ -13,7 +15,9 @@ const THREAD_KEY = "fire-safety.current-thread-id";
  */
 export function normalize(raw: Record<string, unknown>): ChatMessage {
   const role = String(raw.role ?? "assistant");
-  const toolStatus = raw.tool_status == null ? undefined : String(raw.tool_status) as ChatMessage["toolStatus"];
+  const toolStatus = raw.tool_status === "error"
+    ? "failed"
+    : raw.tool_status == null ? undefined : String(raw.tool_status) as ChatMessage["toolStatus"];
   const asyncTaskId = raw.async_task_id == null ? "" : String(raw.async_task_id);
   return {
     id: String(raw.id ?? `msg-${Math.random().toString(36).slice(2)}`),
@@ -32,6 +36,8 @@ export function normalize(raw: Record<string, unknown>): ChatMessage {
     asyncTaskId,
     // 历史里未完成的任务仍要重启轮询，让卡片继续走到终态
     deliveryStatus: asyncTaskId && toolStatus !== "done" && toolStatus !== "failed" ? "pending" : undefined,
+    visualization: normalizeVisualization(raw.visualization),
+    report: normalizeReport(raw.report),
   };
 }
 
@@ -43,11 +49,16 @@ export function useChatRuntime() {
   const store = useChatStore();
   const currentUser = ref<{ userId: string; username: string } | null>(null);
   const threadId = ref<string | null>(null);
-  const sessions = ref<Array<{ threadId: string; title: string; createdAt: string }>>([]);
+  const sessions = ref<api.Session[]>([]);
   const isChecking = ref(true);
-  const isBusy = computed(() => store.isStreaming || store.isResuming);
+  const isSending = ref(false);
+  const isOpening = ref(false);
+  const hasActiveChat = computed(() => isSending.value || store.isResuming);
+  const isBusy = computed(() => isChecking.value || isOpening.value || hasActiveChat.value);
   const controller = new AbortController();
   const pollers = new Map<string, PollHandle>();
+  let navigationRequest = 0;
+  let listRequest = 0;
 
   function stopPolling() {
     for (const handle of pollers.values()) handle.stop();
@@ -56,24 +67,48 @@ export function useChatRuntime() {
 
   onUnmounted(() => {
     stopPolling();
-    // 主链路的 SSE fetch 也要取消；否则卸载后回调仍在写 store
     controller.abort();
   });
 
+  function clearSession() {
+    navigationRequest += 1;
+    listRequest += 1;
+    stopPolling();
+    currentUser.value = null;
+    threadId.value = null;
+    sessions.value = [];
+    isOpening.value = false;
+    store.reset();
+  }
+
+  function expireSession(error: unknown): boolean {
+    if (!(error instanceof HttpError) || error.status !== 401) return false;
+    const wasLoggedIn = Boolean(currentUser.value);
+    clearSession();
+    if (wasLoggedIn) store.error = "登录已失效，请重新登录。";
+    return true;
+  }
+
   function startPolling(taskId: string, message: ChatMessage) {
-    if (pollers.has(taskId)) return;
+    const user = currentUser.value;
+    if (!user || pollers.has(taskId)) return;
     const handle = pollAsyncTask({
-      intervalMs: 3_000,
-      fetchStatus: (signal) =>
-        api.requestAsyncTaskStatus(taskId, currentUser.value?.userId ?? "", signal),
-      onStatus: (status) => {
-        message.deliveryStatus = status.delivered ? "delivered" : "pending";
+      fetchStatus: async (signal) => {
+        try {
+          return await api.requestAsyncTaskStatus(taskId, user.userId, signal);
+        } catch (error) {
+          if (!signal.aborted && currentUser.value === user) expireSession(error);
+          throw error;
+        }
       },
-      onDelivered: async (status) => {
+      onDelivered: (status) => {
         pollers.delete(taskId);
+        message.deliveryStatus = "delivered";
         message.result = status.result || status.error || "后台任务未返回报告";
         message.toolStatus = status.error ? "failed" : "done";
-        if (threadId.value) await reload(threadId.value).catch(() => undefined);
+        // 投递已持久化。只更新对应卡片，避免旧历史覆盖此时正在流式输出的新消息。
+        message.visualization = normalizeVisualization(status.visualization);
+        message.report = normalizeReport(status.report);
       },
       onGiveUp: (reason) => {
         pollers.delete(taskId);
@@ -87,37 +122,47 @@ export function useChatRuntime() {
   }
 
   function handlers(): SseHandlers & { onStarted?: () => void } {
+    const user = currentUser.value;
+    const active = () => !controller.signal.aborted && currentUser.value === user;
     return {
       onStarted: () => {
-        store.isStreaming = true;
+        if (active()) store.isStreaming = true;
       },
-      onToken: (event) => store.appendToken(String(event.content ?? "")),
-      onToolStart: (event) => store.startTool(event),
-      onToolArgs: (event) => store.appendToolArgs(event),
+      onToken: (event) => {
+        if (active()) store.appendToken(String(event.content ?? ""));
+      },
+      onToolStart: (event) => {
+        if (active()) store.startTool(event);
+      },
+      onToolArgs: (event) => {
+        if (active()) store.appendToolArgs(event);
+      },
       onToolResult: (event) => {
+        if (!active()) return;
         const message = store.completeTool(event);
+        if (message?.toolName !== "start_async_task" || message.toolStatus === "failed") return;
         const taskId = extractAsyncTaskId(event.text);
-        if (message && taskId) {
+        if (taskId) {
           message.asyncTaskId = taskId;
+          message.deliveryStatus = "pending";
           startPolling(taskId, message);
+        } else {
+          message.toolStatus = "failed";
+          message.result = "后台任务未返回可查询的标识。";
         }
       },
-      onToolEnd: (event) => store.endTool(event),
+      onToolEnd: (event) => {
+        if (active()) store.endTool(event);
+      },
       onInterrupt: (event) => {
-        if (event.thread_id) {
-          threadId.value = String(event.thread_id);
-          localStorage.setItem(THREAD_KEY, threadId.value);
-        }
-        store.setInterrupt(event);
+        if (active()) store.setInterrupt(event);
       },
       onDone: (event) => {
-        if (event.thread_id) {
-          threadId.value = String(event.thread_id);
-          localStorage.setItem(THREAD_KEY, threadId.value);
-        }
-        store.finish({ interrupted: Boolean(event.interrupted) });
+        if (active()) store.finish({ interrupted: Boolean(event.interrupted) });
       },
-      onError: (error) => store.fail(error.message),
+      onError: (error) => {
+        if (active()) store.fail(error.message);
+      },
       onProtocolError: (message, raw) => {
         console.warn("[sse] 忽略坏帧:", message, raw);
       },
@@ -125,21 +170,25 @@ export function useChatRuntime() {
   }
 
   async function refreshSessions() {
-    if (!currentUser.value) return;
-    sessions.value = await api.getSessions(currentUser.value.userId, controller.signal);
+    const user = currentUser.value;
+    if (!user) return;
+    const request = ++listRequest;
+    const active = () => request === listRequest && !controller.signal.aborted;
+    try {
+      const list = await api.getSessions(user.userId, controller.signal);
+      if (active()) sessions.value = list;
+    } catch (error) {
+      if (active()) throw error;
+    }
   }
 
-  async function reload(targetThreadId: string) {
-    if (!currentUser.value) return;
-    const response = await api.getSessionMessages(
-      currentUser.value.userId,
-      targetThreadId,
-      controller.signal,
-    );
-    const restored = response.messages.map(normalize);
-    store.restore(restored, response.interrupt);
-    // 历史里可能还有在跑的后台任务；不重启轮询，卡片会永远停在"处理中"
-    for (const message of restored) {
+  function refreshSessionList() {
+    return refreshSessions().catch(expireSession);
+  }
+
+  function restoreHistory(response: api.SessionMessages) {
+    store.restore(response.messages.map(normalize), response.interrupt);
+    for (const message of store.messages) {
       if (message.asyncTaskId && message.deliveryStatus === "pending") {
         startPolling(message.asyncTaskId, message);
       }
@@ -147,53 +196,62 @@ export function useChatRuntime() {
   }
 
   async function bootstrap() {
+    isChecking.value = true;
     try {
       const user = await api.getCurrentUser(controller.signal);
+      if (controller.signal.aborted) return;
       currentUser.value = { userId: user.user_id, username: user.username };
       await refreshSessions();
+      if (controller.signal.aborted) return;
       const saved = localStorage.getItem(THREAD_KEY);
       if (saved && sessions.value.some((s) => s.threadId === saved)) {
-        threadId.value = saved;
-        await reload(saved);
+        await openSession(saved);
       } else {
-        const created = await api.createSession(currentUser.value.userId, controller.signal);
-        threadId.value = created.threadId;
-        localStorage.setItem(THREAD_KEY, created.threadId);
-        store.reset();
-        await refreshSessionList();
+        await openSession();
       }
-    } catch {
-      currentUser.value = null;
+    } catch (error) {
+      if (controller.signal.aborted || expireSession(error)) return;
+      clearSession();
+      store.error = error instanceof Error ? error.message : "无法恢复登录状态。";
     } finally {
       isChecking.value = false;
     }
   }
 
   async function send(content: string) {
-    if (!currentUser.value || !threadId.value || isBusy.value || !content.trim()) return;
-    store.addUserMessage(content.trim(), currentUser.value.username);
+    const user = currentUser.value;
+    const thread = threadId.value;
+    const message = content.trim();
+    if (!user || !thread || isBusy.value || store.interrupt || !message) return;
+    isSending.value = true;
+    store.addUserMessage(message, user.username);
     store.error = "";
     try {
       await api.streamChat(
         {
-          message: content.trim(),
-          userId: currentUser.value.userId,
-          username: currentUser.value.username,
-          threadId: threadId.value,
+          message,
+          userId: user.userId,
+          username: user.username,
+          threadId: thread,
           signal: controller.signal,
         },
         handlers(),
       );
     } catch (error) {
-      store.fail(error instanceof Error ? error.message : "请求失败");
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.fail(error instanceof Error ? error.message : "请求失败");
+      }
     } finally {
+      isSending.value = false;
       store.isStreaming = false;
-      await refreshSessions().catch(() => undefined);
+      await refreshSessionList();
     }
   }
 
   async function resume(payload: unknown) {
-    if (!currentUser.value || !threadId.value || !store.interrupt || isBusy.value) return;
+    const user = currentUser.value;
+    const thread = threadId.value;
+    if (!user || !thread || !store.interrupt || isBusy.value) return;
     const previous = store.interrupt;
     const resumePayload = previous.interrupt_id
       ? { [String(previous.interrupt_id)]: payload }
@@ -204,68 +262,61 @@ export function useChatRuntime() {
     try {
       await api.resumeChat(
         {
-          threadId: threadId.value,
-          userId: currentUser.value.userId,
-          username: currentUser.value.username,
+          threadId: thread,
+          userId: user.userId,
+          username: user.username,
           resume: resumePayload,
           signal: controller.signal,
         },
         handlers(),
       );
     } catch (error) {
-      store.interrupt = previous;
-      store.fail(error instanceof Error ? error.message : "恢复失败");
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.interrupt ??= previous;
+        store.fail(error instanceof Error ? error.message : "恢复失败");
+      }
     } finally {
+      store.isStreaming = false;
       store.isResuming = false;
-      await refreshSessions().catch(() => undefined);
+      await refreshSessionList();
     }
   }
 
-  /** 先把历史取到手再切状态；失败时保留当前会话，不让界面变成空白。 */
-  async function selectSession(id: string) {
-    if (isBusy.value || id === threadId.value) return;
+  /** 只提交最后一次选择，失败时保留原对话和原对话的轮询。 */
+  async function openSession(targetThreadId?: string) {
+    const user = currentUser.value;
+    if (!user) return;
+    const request = ++navigationRequest;
+    const active = () => request === navigationRequest && !controller.signal.aborted;
+    isOpening.value = true;
     try {
-      const response = await api.getSessionMessages(
-        currentUser.value?.userId ?? "",
-        id,
-        controller.signal,
-      );
+      const response = targetThreadId
+        ? await api.getSessionMessages(user.userId, targetThreadId, controller.signal)
+        : null;
+      const id = targetThreadId ?? (await api.createSession(user.userId, controller.signal)).threadId;
+      if (!active()) return;
       stopPolling();
       threadId.value = id;
       localStorage.setItem(THREAD_KEY, id);
-      const restored = response.messages.map(normalize);
-      store.restore(restored, response.interrupt);
-      for (const message of restored) {
-        if (message.asyncTaskId && message.deliveryStatus === "pending") {
-          startPolling(message.asyncTaskId, message);
-        }
-      }
-    } catch (error) {
-      store.error = error instanceof Error ? error.message : "切换会话失败";
-    }
-  }
-
-  function refreshSessionList() {
-    return refreshSessions().catch(() => undefined);
-  }
-
-  /**
-   * 新建会话必须真的调用后端并回填 threadId。
-   * 旧实现只把 threadId 置 null 就返回，而 send() 见到 null 直接 return，
-   * 用户点完"新会话"后再也发不出消息（B6b 重构漏掉的旧 startNewThread 行为）。
-   */
-  async function newSession() {
-    if (!currentUser.value || isBusy.value) return;
-    stopPolling();
-    try {
-      const created = await api.createSession(currentUser.value.userId, controller.signal);
-      threadId.value = created.threadId;
-      localStorage.setItem(THREAD_KEY, created.threadId);
       store.reset();
-      await refreshSessionList();
+      if (response) restoreHistory(response);
+      else await refreshSessionList();
     } catch (error) {
-      store.error = error instanceof Error ? error.message : "创建会话失败";
+      if (active() && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法打开会话";
+      }
+    } finally {
+      if (active()) isOpening.value = false;
     }
+  }
+
+  async function selectSession(id: string) {
+    if (isChecking.value || hasActiveChat.value) return;
+    if (id !== threadId.value || isOpening.value) await openSession(id);
+  }
+
+  async function newSession() {
+    if (!isBusy.value) await openSession();
   }
 
   /** 轮询放弃后用户可点卡片重试，不再是一条没有出口的错误提示。 */
@@ -283,6 +334,7 @@ export function useChatRuntime() {
     sessions,
     isChecking,
     isBusy,
+    hasActiveChat,
     bootstrap,
     send,
     resume,

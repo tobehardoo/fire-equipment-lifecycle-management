@@ -1,7 +1,7 @@
 import type { AsyncTaskStatus } from "../chat/asyncTask";
 import type { SseHandlers } from "../chat/sse";
 import { runSseStream } from "../chat/stream";
-import { requestJson } from "@shared/src/http";
+import { HttpError, requestJson } from "@shared/src/http";
 
 export interface ChatRequest {
   message: string;
@@ -29,7 +29,10 @@ async function fetchSse(url: string, init: RequestInit, handlers: SseHandlers & 
     } catch {
       /* 网关可能返回纯文本 */
     }
-    throw new Error(typeof detail === "string" && detail ? detail : `请求失败 (${response.status})`);
+    throw new HttpError(
+      typeof detail === "string" && detail ? detail : `请求失败 (${response.status})`,
+      response.status,
+    );
   }
   if (!response.body) throw new Error("浏览器不支持流式响应");
   await runSseStream(response.body, handlers, { signal, onStarted: handlers.onStarted });

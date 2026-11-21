@@ -1,5 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
-import { normalizeSession, normalizeSessionList } from "./chat";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { normalizeSession, normalizeSessionList, streamChat } from "./chat";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("流式请求的 401 保留状态码给界面处理登录过期", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ detail: "登录已失效" }), { status: 401 }),
+  ));
+  await expect(streamChat({
+    message: "查询",
+    userId: "user-1",
+    username: "巡检员",
+    threadId: "thread-1",
+  }, {})).rejects.toMatchObject({ status: 401, message: "登录已失效" });
+});
 
 describe("会话列表边界映射", () => {
   it("把后端 snake_case 包装对象转成前端数组", () => {
