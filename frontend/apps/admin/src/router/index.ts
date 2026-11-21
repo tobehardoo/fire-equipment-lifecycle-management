@@ -45,6 +45,12 @@ const router = createRouter({
           },
         },
         {
+          path: "purchase-orders",
+          name: "purchase-orders",
+          component: () => import("../views/PurchaseOrderView.vue"),
+          meta: { title: "采购单", subtitle: "查看采购明细并登记器材入库", permission: "order.receive" },
+        },
+        {
           path: "todos",
           name: "todos",
           component: () => import("../views/TodoView.vue"),
@@ -76,7 +82,7 @@ router.beforeEach(async (to) => {
     return { name: "login", query: redirect ? { redirect } : {} };
   }
 
-  // 直接输 URL 也要拦住：菜单隐藏只是体验，守卫才是边界。
+  // 路由守卫与菜单保持一致，业务接口执行服务端授权。
   // permissions 是"任一满足即可"，用于审批页这种多角色共用的页面。
   const permissions = (to.meta.permissions ?? []) as Permission[];
   const single = to.meta.permission as Permission | undefined;

@@ -10,11 +10,9 @@ import {
   REQUEST_REASON_LABELS,
   REQUEST_STATUS_LABELS,
 } from "../api/purchase";
-import { useAuthStore } from "../stores/auth";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 
-const auth = useAuthStore();
 const { can } = useRole();
 
 const INITIAL_QUERY = { status: null as number | null };
@@ -71,8 +69,6 @@ async function submit() {
       quantity: form.quantity,
       reason: form.reason,
       targetLocationId: form.targetLocationId,
-      // 留痕用业务库主键；认证库的 u-xxx 编号业务表不认
-      applicantId: auth.user?.businessUserId ?? null,
       remark: form.remark || undefined,
     });
     dialog.open = false;

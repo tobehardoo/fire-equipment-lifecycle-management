@@ -35,11 +35,12 @@ const navItems: Array<{ to: string; label: string; permission?: Permission; perm
     // 安全员审批、采购员转单，两者都要能看到入口
     permissions: ["request.approve", "request.convert"],
   },
+  { to: "/purchase-orders", label: "采购单", permission: "order.receive" },
   { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
   { to: "/dashboard", label: "合规看板" }, // P3
 ];
 
-// 菜单按权限过滤只是体验；真正的边界在 router 守卫里。
+// 菜单与路由守卫使用同一套角色权限。
 const visibleNav = computed(() =>
   navItems.filter((item) => {
     if (item.permissions) return item.permissions.some((permission) => auth.allow(permission));

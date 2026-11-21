@@ -12,11 +12,9 @@ import {
   REQUEST_STATUS_LABELS,
 } from "../api/purchase";
 import { sourceLabel } from "@shared/src/role";
-import { useAuthStore } from "../stores/auth";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 
-const auth = useAuthStore();
 const { can } = useRole();
 
 // 默认视图按角色分流：审批人看"待审批"，采购员看"已批准（可转单）"。
@@ -77,12 +75,11 @@ async function submitDecision() {
   }
   decision.loading = true;
   try {
-    const approverId = auth.user?.businessUserId ?? null;
     if (decision.mode === "approve") {
-      await approveRequest(drawer.row.id, approverId);
+      await approveRequest(drawer.row.id);
       ElMessage.success("已批准");
     } else {
-      await rejectRequest(drawer.row.id, approverId, decision.reason.trim());
+      await rejectRequest(drawer.row.id, decision.reason.trim());
       ElMessage.success("已驳回");
     }
     decision.open = false;
@@ -105,11 +102,7 @@ async function submitConvert() {
   if (!convertDialog.row || !can("request.convert") || convertDialog.supplierId == null) return;
   convertDialog.loading = true;
   try {
-    const order = await convertRequest(
-      convertDialog.row.id,
-      convertDialog.supplierId,
-      auth.user?.businessUserId ?? null,
-    );
+    const order = await convertRequest(convertDialog.row.id, convertDialog.supplierId);
     convertDialog.open = false;
     ElMessage.success(`已转采购单 ${order.orderNumber}`);
     await load();

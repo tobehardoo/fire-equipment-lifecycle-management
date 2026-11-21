@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
+import { submitInspection, type InspectionResult } from "../api/inspection";
 import type { TodoView } from "../api/todo";
 import {
   fetchTodos,
@@ -10,12 +11,11 @@ import {
   TODO_TYPE_LABELS,
 } from "../api/todo";
 import { sourceLabel } from "@shared/src/role";
-import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
+import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 
-const auth = useAuthStore();
 const badge = useTodoBadgeStore();
 const { can } = useRole();
 
@@ -45,12 +45,57 @@ const statusOptions = Object.entries(TODO_STATUS_LABELS).map(([code, label]) => 
 }));
 
 const handling = reactive({ id: null as number | null });
+const detailItemId = ref<number | null>(null);
+const detailOpen = ref(false);
+const inspection = reactive({
+  open: false,
+  row: null as TodoView | null,
+  result: null as InspectionResult | null,
+  reason: "",
+  error: "",
+  saving: false,
+});
+const canSubmitInspection = computed(() => can("inspection.submit") && !inspection.saving
+  && (inspection.result === 1 || (inspection.result === 2 && inspection.reason.trim().length > 0)));
+
+function showEquipment(itemId: number) {
+  detailItemId.value = itemId;
+  detailOpen.value = true;
+}
+
+function openInspection(row: TodoView) {
+  if (row.status !== 0 || row.todoType !== "INSPECTION" || !can("inspection.submit")) return;
+  Object.assign(inspection, { open: true, row, result: null, reason: "", error: "" });
+}
+
+async function saveInspection() {
+  const { row, result } = inspection;
+  if (!row || result == null || !canSubmitInspection.value) return;
+  inspection.saving = true;
+  inspection.error = "";
+  try {
+    await submitInspection({
+      itemId: row.itemId,
+      todoId: row.id,
+      result,
+      ...(result === 2 ? { anomalyDesc: inspection.reason.trim() } : {}),
+    });
+    inspection.open = false;
+    ElMessage.success("巡检记录已提交");
+    showEquipment(row.itemId);
+    await Promise.all([load(), badge.refresh()]);
+  } catch (cause) {
+    inspection.error = cause instanceof Error ? cause.message : "提交巡检失败";
+  } finally {
+    inspection.saving = false;
+  }
+}
 
 async function handle(row: TodoView) {
-  if (!can("todo.handle")) return;
+  if (handling.id !== null || row.status !== 0 || row.todoType === "INSPECTION" || !can("todo.handle")) return;
   handling.id = row.id;
   try {
-    await handleTodo(row.id, auth.user?.businessUserId ?? null);
+    await handleTodo(row.id);
     ElMessage.success("已处理");
     await load();
     await badge.refresh();
@@ -94,7 +139,12 @@ function dueText(row: TodoView) {
           </template>
         </el-table-column>
         <el-table-column label="器材编号" width="150">
-          <template #default="{ row }"><span class="num">{{ row.equipmentNo ?? "—" }}</span></template>
+          <template #default="{ row }">
+            <el-button v-if="row.equipmentNo" text size="small" type="primary" class="num" @click="showEquipment(row.itemId)">
+              {{ row.equipmentNo }}
+            </el-button>
+            <span v-else>—</span>
+          </template>
         </el-table-column>
         <el-table-column prop="modelName" label="器材型号" min-width="180" show-overflow-tooltip />
         <el-table-column label="点位" min-width="150" show-overflow-tooltip>
@@ -114,10 +164,19 @@ function dueText(row: TodoView) {
             <span class="status" :data-status="row.status">{{ TODO_STATUS_LABELS[row.status] ?? row.status }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="88" align="right">
+        <el-table-column label="操作" width="110" align="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 0 && can('todo.handle')"
+              v-if="row.status === 0 && row.todoType === 'INSPECTION' && can('inspection.submit')"
+              text
+              type="primary"
+              size="small"
+              @click="openInspection(row)"
+            >
+              记录巡检
+            </el-button>
+            <el-button
+              v-else-if="row.status === 0 && row.todoType !== 'INSPECTION' && can('todo.handle')"
               text
               type="primary"
               size="small"
@@ -144,6 +203,40 @@ function dueText(row: TodoView) {
         @size-change="changeSize"
       />
     </div>
+
+    <el-dialog
+      v-model="inspection.open"
+      title="记录巡检"
+      width="min(480px, 92vw)"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!inspection.saving"
+      :show-close="!inspection.saving"
+    >
+      <p class="inspection-target">
+        <strong class="num">{{ inspection.row?.equipmentNo ?? "器材" }}</strong>
+        <span>{{ inspection.row?.modelName }}</span>
+        <span>{{ inspection.row?.locationName }}</span>
+      </p>
+      <fieldset class="inspection-result" :disabled="inspection.saving">
+        <legend>巡检结果</legend>
+        <label><input v-model="inspection.result" type="radio" name="inspection-result" :value="1" /> 正常</label>
+        <label><input v-model="inspection.result" type="radio" name="inspection-result" :value="2" /> 异常</label>
+      </fieldset>
+      <label v-if="inspection.result === 2" class="inspection-reason">
+        异常说明（必填）
+        <textarea v-model="inspection.reason" rows="3" maxlength="1000" :disabled="inspection.saving" required />
+      </label>
+      <p v-if="inspection.result === 2" class="inspection-warning">提交异常巡检后，器材会进入待报废阶段。</p>
+      <p v-if="inspection.error" class="error" role="alert">{{ inspection.error }}</p>
+      <template #footer>
+        <el-button :disabled="inspection.saving" @click="inspection.open = false">取消</el-button>
+        <el-button type="primary" :loading="inspection.saving" :disabled="!canSubmitInspection" @click="saveInspection">
+          提交巡检
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <EquipmentDetailDrawer v-model:open="detailOpen" :item-id="detailItemId" />
   </section>
 </template>
 
@@ -217,5 +310,41 @@ function dueText(row: TodoView) {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-4);
+}
+.inspection-target,
+.inspection-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+.inspection-target {
+  color: var(--color-ink-3);
+}
+.inspection-result {
+  border: 0;
+  padding: 0;
+}
+.inspection-result legend {
+  margin-bottom: var(--space-2);
+  color: var(--color-ink-1);
+  font-weight: 600;
+}
+.inspection-reason {
+  display: grid;
+  gap: var(--space-2);
+}
+.inspection-reason textarea {
+  width: 100%;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  color: var(--color-ink-1);
+  font: inherit;
+  resize: vertical;
+}
+.inspection-warning {
+  color: var(--risk-over);
+  font-size: var(--text-sm);
 }
 </style>

@@ -65,9 +65,9 @@ export async function fetchPendingCount(): Promise<number> {
   return data.pending ?? 0;
 }
 
-export async function handleTodo(id: number, handledBy: number | null): Promise<TodoView> {
+export async function handleTodo(id: number): Promise<TodoView> {
   const result = await postJson<ApiResult<TodoView>>(
-    `/api/todos/${id}/handle?${toQuery({ handledBy })}`,
+    `/api/todos/${id}/handle`,
   );
   return unwrap(result);
 }

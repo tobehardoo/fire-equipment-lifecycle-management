@@ -103,7 +103,8 @@ watch(
         <div><dt>阶段</dt><dd>{{ statusText(detail.item.status) }}</dd></div>
         <div><dt>下次检验</dt><dd class="num">{{ detail.item.nextInspectionAt ?? "—" }}</dd></div>
         <div><dt>下次维保</dt><dd class="num">{{ detail.item.nextMaintenanceAt ?? "—" }}</dd></div>
-        <div><dt>报废期限</dt><dd class="num">{{ detail.item.expireAt ?? "—" }}</dd></div>
+        <div><dt>生产日期</dt><dd class="num">{{ detail.item.producedAt ?? "未登记" }}</dd></div>
+        <div><dt>报废期限</dt><dd class="num">{{ detail.item.expireAt ?? "待确认" }}</dd></div>
         <div>
           <dt>剩余天数</dt>
           <dd class="num">

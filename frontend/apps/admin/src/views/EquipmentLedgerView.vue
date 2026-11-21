@@ -9,11 +9,9 @@ import RiskBadge from "../components/RiskBadge.vue";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
-import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
 
 const { can } = useRole();
-const auth = useAuthStore();
 const badge = useTodoBadgeStore();
 
 const INITIAL_QUERY = {
@@ -129,7 +127,6 @@ async function submitAction() {
       maintenanceType: needsMaintenance.value ? form.maintenanceType : undefined,
       vendor: needsMaintenance.value ? form.vendor || undefined : undefined,
       cost: needsMaintenance.value ? form.cost : undefined,
-      operatorId: needsMaintenance.value ? (auth.user?.businessUserId ?? null) : undefined,
     });
     dialog.open = false;
     drawer.open = false; // 履历已变，抽屉里的旧数据不能再展示

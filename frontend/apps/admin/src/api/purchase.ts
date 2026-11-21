@@ -39,7 +39,6 @@ export const REQUEST_REASON_LABELS: Record<number, string> = {
 
 export interface PurchaseOrder {
   id: number;
-  /** 后端字段是 order_number（PurchaseOrder.orderNumber），不是 orderNo。 */
   orderNumber: string;
   requestId?: number | null;
   supplierId?: number | null;
@@ -47,6 +46,43 @@ export interface PurchaseOrder {
   status?: number | null;
   orderTime?: string | null;
   expectedDeliveryDate?: string | null;
+}
+
+export const ORDER_STATUS_LABELS: Record<number, string> = {
+  30: "采购中",
+  40: "已入库",
+};
+
+export interface OrderLine {
+  id: number;
+  modelId: number;
+  quantity: number;
+  inboundQuantity?: number | null;
+  unitPrice?: number | null;
+}
+
+export interface OrderReceipt {
+  orderNumber: string;
+  status: number;
+  generated: number;
+  equipmentNumbers: string[];
+}
+
+export function fetchOrders(query: {
+  current: number;
+  size: number;
+  status: number | null;
+}): Promise<PageResult<PurchaseOrder>> {
+  return requestResult<PageResult<PurchaseOrder>>(`/api/purchase-orders/page?${toQuery(query)}`);
+}
+
+export function fetchOrderLines(id: number): Promise<OrderLine[]> {
+  return requestResult<OrderLine[]>(`/api/purchase-orders/${id}/lines`);
+}
+
+export async function receiveOrder(id: number, lines: { lineId: number; producedAt: string }[]) {
+  const result = await postJson<ApiResult<OrderReceipt>>(`/api/purchase-orders/${id}/receive`, { lines });
+  return unwrap(result);
 }
 
 export interface RequestQuery {
@@ -61,7 +97,6 @@ export interface CreateRequestPayload {
   quantity: number;
   reason: number;
   targetLocationId?: number | null;
-  applicantId?: number | null;
   remark?: string;
 }
 
@@ -80,24 +115,23 @@ export async function createRequest(payload: CreateRequestPayload): Promise<Purc
   return unwrap(result);
 }
 
-/** 审批与转单的入参是 query 参数（后端 @RequestParam），不是请求体。 */
-export async function approveRequest(id: number, approverId: number | null) {
+export async function approveRequest(id: number) {
   const result = await postJson<ApiResult<PurchaseRequestView>>(
-    `/api/purchase-requests/${id}/approve?${toQuery({ approverId })}`,
+    `/api/purchase-requests/${id}/approve`,
   );
   return unwrap(result);
 }
 
-export async function rejectRequest(id: number, approverId: number | null, reason: string) {
+export async function rejectRequest(id: number, reason: string) {
   const result = await postJson<ApiResult<PurchaseRequestView>>(
-    `/api/purchase-requests/${id}/reject?${toQuery({ approverId, reason })}`,
+    `/api/purchase-requests/${id}/reject?${toQuery({ reason })}`,
   );
   return unwrap(result);
 }
 
-export async function convertRequest(id: number, supplierId: number, createdBy: number | null) {
+export async function convertRequest(id: number, supplierId: number) {
   const result = await postJson<ApiResult<PurchaseOrder>>(
-    `/api/purchase-requests/${id}/convert?${toQuery({ supplierId, createdBy })}`,
+    `/api/purchase-requests/${id}/convert?${toQuery({ supplierId })}`,
   );
   return unwrap(result);
 }

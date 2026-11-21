@@ -103,8 +103,6 @@ export interface ActionPayload {
   maintenanceType?: number | null;
   vendor?: string;
   cost?: number | null;
-  /** 维保记录要写操作人，取业务库 app_user.id，不是认证 user_id。 */
-  operatorId?: number | null;
 }
 
 export async function runAction(
