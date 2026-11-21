@@ -26,6 +26,7 @@ from agent.config import (
     OPEN_SANDBOX_PORT,
     OPEN_SANDBOX_PREWARM_ENABLED,
     OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS,
+    OPEN_SANDBOX_USE_SERVER_PROXY,
     SKILLS_ROOT,
 )
 
@@ -52,6 +53,7 @@ class SandboxManager:
             self._connection = ConnectionConfigSync(
                 api_key=OPEN_SANDBOX_API_KEY,
                 domain=f"{OPEN_SANDBOX_HOST}:{OPEN_SANDBOX_PORT}",
+                use_server_proxy=OPEN_SANDBOX_USE_SERVER_PROXY,
             )
 
     async def initialize(self) -> None:

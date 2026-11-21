@@ -190,9 +190,11 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
 
         async def verify():
             sandbox = MagicMock(id="sandbox")
-            with patch.object(module, "OPEN_SANDBOX_API_KEY", "test"), patch.object(
-                module.SandboxSync, "connect", return_value=sandbox,
-            ) as connect:
+            with (
+                patch.object(module, "OPEN_SANDBOX_API_KEY", "test"),
+                patch.object(module, "OPEN_SANDBOX_USE_SERVER_PROXY", True),
+                patch.object(module.SandboxSync, "connect", return_value=sandbox) as connect,
+            ):
                 async with module.compliance_inspector_agent(
                     _ReadRuntime(access_context="threads.read", store=None),
                 ) as readonly:
@@ -200,6 +202,7 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
                     async with module.compliance_inspector_agent(_ExecutionRuntime(
                         access_context="threads.create_run", store=None, context={"sandbox_id": "sandbox"},
                     )) as execution:
+                        self.assertTrue(connect.call_args.kwargs["connection_config"].use_server_proxy)
                         self.assertEqual(set(readonly.nodes), set(execution.nodes))
                         self.assertEqual(readonly.get_graph().edges, execution.get_graph().edges)
                         self.assertEqual(readonly.get_input_jsonschema(), execution.get_input_jsonschema())

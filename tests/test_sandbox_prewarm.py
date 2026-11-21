@@ -21,7 +21,7 @@ MODULE = "agent.backends.sandbox_manager"
 
 
 class SandboxConfigurationTests(unittest.IsolatedAsyncioTestCase):
-    """验证缺失外部沙箱凭据时的服务可用性边界。"""
+    """验证获取用户沙箱时使用的连接配置。"""
 
     async def test_missing_api_key_defers_failure_until_a_sandbox_is_requested(self) -> None:
         """开发服务可启动，但实际 Agent 执行必须明确拒绝无凭据的沙箱请求。"""
@@ -32,6 +32,22 @@ class SandboxConfigurationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "OPEN_SANDBOX_API_KEY"):
                 await manager.get_backend("user")
             await manager.close()
+
+    async def test_uses_the_server_proxy_for_new_sandboxes_when_enabled(self) -> None:
+        store = SimpleNamespace(aget=AsyncMock(return_value=None), aput=AsyncMock())
+        with (
+            patch(f"{MODULE}.OPEN_SANDBOX_API_KEY", "test-key"),
+            patch(f"{MODULE}.OPEN_SANDBOX_USE_SERVER_PROXY", True),
+            patch(f"{MODULE}.SandboxManagerSync.create"),
+            patch(f"{MODULE}.SandboxSync.create", return_value=MagicMock(id="sandbox")) as create,
+        ):
+            manager = SandboxManager(store)
+            try:
+                await manager.get_backend("user")
+            finally:
+                await manager.close()
+
+        self.assertTrue(create.call_args.kwargs["connection_config"].use_server_proxy)
 
 
 class SandboxPrewarmTests(unittest.IsolatedAsyncioTestCase):

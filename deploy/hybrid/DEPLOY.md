@@ -127,6 +127,20 @@ OPEN_SANDBOX_API_KEY=<与云上 ~/.sandbox.toml 一致>
 OPEN_SANDBOX_PREWARM_ENABLED=false
 ```
 
+Windows 原生开发也可以通过 SSH 隧道访问云端依赖。PostgreSQL 绑定与本地配置见第 3 节。
+OpenSandbox Server 1.2.1 支持配置 `[docker] publish_host = "127.0.0.1"`。同时将
+`[server] host` 设为 `127.0.0.1`，使服务端和动态沙箱端口均监听回环地址。
+
+```bash
+ssh -NT -o ExitOnForwardFailure=yes \
+    -L 127.0.0.1:15432:127.0.0.1:5432 \
+    -L 127.0.0.1:18083:127.0.0.1:18083 <用户名>@<云IP>
+```
+
+本地 `.env` 使用 `OPEN_SANDBOX_HOST=127.0.0.1`、`OPEN_SANDBOX_PORT=18083` 和
+`OPEN_SANDBOX_USE_SERVER_PROXY=true`，使沙箱命令和文件操作都经服务端代理。通过隧道访问
+`http://127.0.0.1:18083/health` 后，再创建短期沙箱验证命令和文件操作。
+
 ### 5.2 打包模式：应用容器化（local.yml）
 
 把 Java 与三个 Python 服务打包进 Docker 在本地运行，连接同一云端。凭据与地址

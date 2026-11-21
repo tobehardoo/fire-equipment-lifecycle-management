@@ -62,6 +62,9 @@ ASYNC_SUBAGENT_TOOL_RUN_LIMIT = 32
 OPEN_SANDBOX_HOST = os.getenv("OPEN_SANDBOX_HOST", "127.0.0.1")
 OPEN_SANDBOX_PORT = int(os.getenv("OPEN_SANDBOX_PORT", "18083"))
 OPEN_SANDBOX_API_KEY = os.getenv("OPEN_SANDBOX_API_KEY")
+OPEN_SANDBOX_USE_SERVER_PROXY = os.getenv(
+    "OPEN_SANDBOX_USE_SERVER_PROXY", "false"
+).lower() in {"1", "true", "yes", "on"}
 # 先用 sandbox/Dockerfile 构建本地多语言镜像；默认值仅影响新建沙箱。
 OPEN_SANDBOX_IMAGE = os.getenv(
     "OPEN_SANDBOX_IMAGE",

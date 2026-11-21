@@ -23,6 +23,7 @@ from agent.config import (
     OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS,
     OPEN_SANDBOX_HOST,
     OPEN_SANDBOX_PORT,
+    OPEN_SANDBOX_USE_SERVER_PROXY,
     SKILLS_ROOT,
     SUMMARY_MODEL,
 )
@@ -103,6 +104,7 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
             connection = ConnectionConfigSync(
                 api_key=OPEN_SANDBOX_API_KEY,
                 domain=f"{OPEN_SANDBOX_HOST}:{OPEN_SANDBOX_PORT}",
+                use_server_proxy=OPEN_SANDBOX_USE_SERVER_PROXY,
             )
             task = asyncio.create_task(asyncio.to_thread(
                 SandboxSync.connect, str(sandbox_id), connection_config=connection,
