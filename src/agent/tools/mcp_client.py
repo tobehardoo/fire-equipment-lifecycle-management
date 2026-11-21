@@ -6,31 +6,45 @@ from copy import copy
 import logging
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.sessions import Connection, StreamableHttpConnection
 from agent.tools.erp_access import apply_erp_access
 
 
 logger = logging.getLogger(__name__)
+_MODELSCOPE_MCP_HOST = "mcp.api-inference.modelscope.net"
 
 
-def _modelscope_mcp_url(env_prefix: str) -> str:
-    """Use the hosted endpoint as supplied, falling back to the legacy token URL."""
+def _modelscope_mcp_connection(env_prefix: str) -> StreamableHttpConnection:
+    """读取完整地址或旧服务标识，并为魔搭托管端点配置鉴权。"""
     url = os.getenv(f"{env_prefix}_URL", "").strip()
-    if url:
-        return url
-    token = os.getenv(f"{env_prefix}_TOKEN", "")
-    return f"https://mcp.api-inference.modelscope.net/{token}/mcp"
+    if not url:
+        service_id = os.getenv(f"{env_prefix}_TOKEN", "")
+        url = f"https://{_MODELSCOPE_MCP_HOST}/{service_id}/mcp"
+
+    connection: StreamableHttpConnection = {"url": url, "transport": "streamable_http"}
+    access_token = os.getenv("MODELSCOPE_MCP_ACCESS_TOKEN", "").strip()
+    if not access_token:
+        return connection
+
+    try:
+        endpoint = urlsplit(url)
+    except ValueError:
+        return connection
+    if endpoint.scheme == "https" and endpoint.netloc.lower() in {
+        _MODELSCOPE_MCP_HOST, f"{_MODELSCOPE_MCP_HOST}:443",
+    }:
+        connection["headers"] = {"Authorization": f"Bearer {access_token}"}
+    return connection
 
 
-MCP_SERVER_CONFIG_COMMON = {
-    "bing-search": {
-        "url": _modelscope_mcp_url("MODELSCOPE_BING_SEARCH_MCP"),
-        "transport": "streamable_http",
-    }
+MCP_SERVER_CONFIG_COMMON: dict[str, Connection] = {
+    "bing-search": _modelscope_mcp_connection("MODELSCOPE_BING_SEARCH_MCP"),
 }
 
-MCP_SERVER_CONFIG_ORDER = {
+MCP_SERVER_CONFIG_ORDER: dict[str, Connection] = {
     "erp-api": {
         "url": (
             f"http://{os.getenv('MYAGENT_MCP_HOST', '127.0.0.1')}:"
@@ -41,11 +55,8 @@ MCP_SERVER_CONFIG_ORDER = {
     }
 }
 
-MCP_SERVER_CONFIG_CHART = {
-    "charts-mcp": {
-        "url": _modelscope_mcp_url("MODELSCOPE_CHARTS_MCP"),
-        "transport": "streamable_http",
-    }
+MCP_SERVER_CONFIG_CHART: dict[str, Connection] = {
+    "charts-mcp": _modelscope_mcp_connection("MODELSCOPE_CHARTS_MCP"),
 }
 
 # 子 Agent 依赖项目定义的工具名，不能直接依赖外部 MCP 的供应商命名。
@@ -84,7 +95,7 @@ def _normalize_common_tool_names(tools: list[Any]) -> list[Any]:
 
 
 async def _load_tools(
-    server_config: dict[str, dict[str, str]],
+    server_config: dict[str, Connection],
     group_name: str,
     *,
     erp_access: bool = False,
@@ -130,8 +141,8 @@ async def _load_tools(
 
 
 async def load_mcp_tools(
-    common_server_config: dict[str, dict[str, str]] | None = None,
-    order_server_config: dict[str, dict[str, str]] | None = None,
+    common_server_config: dict[str, Connection] | None = None,
+    order_server_config: dict[str, Connection] | None = None,
 ) -> tuple[list[Any], list[Any]]:
     """
     加载公共工具和 Java ERP 工具，并按来源分别返回。
@@ -171,7 +182,7 @@ async def load_mcp_tools(
 
 
 async def load_chart_mcp_tools(
-    chart_server_config: dict[str, dict[str, str]] | None = None,
+    chart_server_config: dict[str, Connection] | None = None,
 ) -> list[Any]:
     """
     加载图表子 Agent 使用的 ModelScope MCP 工具。

@@ -110,6 +110,7 @@ class McpClientTests(unittest.IsolatedAsyncioTestCase):
                     "MODELSCOPE_CHARTS_MCP_URL": configured_charts,
                     "MODELSCOPE_BING_SEARCH_MCP_TOKEN": "search-test-token",
                     "MODELSCOPE_CHARTS_MCP_TOKEN": "chart-test-token",
+                    "MODELSCOPE_MCP_ACCESS_TOKEN": "",
                 })
                 client = SimpleNamespace(get_tools=AsyncMock(return_value=[]))
                 with patch.object(module, "MultiServerMCPClient", return_value=client) as factory:
@@ -122,3 +123,32 @@ class McpClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(factory.call_args_list[-1], call({
                     "charts-mcp": {"url": expected_charts, "transport": "streamable_http"},
                 }))
+
+    async def test_modelscope_bearer_auth_is_scoped_to_official_https_endpoints(self) -> None:
+        search_url = "https://mcp.api-inference.modelscope.net/search/mcp"
+        expected_headers = {"Authorization": "Bearer test-access-token"}
+        for charts_url, expected_chart_headers in (
+            ("", expected_headers),
+            ("http://127.0.0.1:18084/mcp", None),
+            ("https://mcp.api-inference.modelscope.net.example/mcp", None),
+            ("http://mcp.api-inference.modelscope.net/charts/mcp", None),
+            ("https://example.com@mcp.api-inference.modelscope.net/charts/mcp", None),
+        ):
+            with self.subTest(charts_url=charts_url):
+                module = _import_client_with_environment({
+                    "MODELSCOPE_BING_SEARCH_MCP_URL": search_url,
+                    "MODELSCOPE_CHARTS_MCP_URL": charts_url,
+                    "MODELSCOPE_CHARTS_MCP_TOKEN": "chart-connection-id",
+                    "MODELSCOPE_MCP_ACCESS_TOKEN": "test-access-token",
+                })
+                client = SimpleNamespace(get_tools=AsyncMock(return_value=[]))
+                with patch.object(module, "MultiServerMCPClient", return_value=client) as factory:
+                    await module.load_mcp_tools()
+                    await module.load_chart_mcp_tools()
+
+                common_config, order_config, chart_config = (
+                    invocation.args[0] for invocation in factory.call_args_list
+                )
+                self.assertEqual(common_config["bing-search"].get("headers"), expected_headers)
+                self.assertNotIn("headers", order_config["erp-api"])
+                self.assertEqual(chart_config["charts-mcp"].get("headers"), expected_chart_headers)

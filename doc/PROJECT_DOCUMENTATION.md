@@ -1358,6 +1358,8 @@ flowchart TD
 
 采用魔搭托管时，将服务页面生成的完整 Streamable HTTP 地址填入 `MODELSCOPE_BING_SEARCH_MCP_URL` 和
 `MODELSCOPE_CHARTS_MCP_URL`。对应地址留空时，读取原有 `*_MCP_TOKEN` 服务标识并使用原端点格式。
+连接配置要求 Bearer 鉴权时，将魔搭账号的访问令牌填入 `MODELSCOPE_MCP_ACCESS_TOKEN`。客户端只向
+`https://mcp.api-inference.modelscope.net` 的托管地址发送该鉴权头。
 
 **Java ERP MCP**
 
