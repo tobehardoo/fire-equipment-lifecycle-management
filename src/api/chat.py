@@ -27,6 +27,7 @@ from api.auth import (
     SESSION_COOKIE_NAME, request_dependency, require_http_user, resolve_request_user_id, router as auth_router,
 )
 from api.history import router as history_router
+from api.inspection_drafts import router as inspection_drafts_router
 from api.message_utils import (
     content_to_text, extract_visualization, make_session_title,
     serialize_interrupt as _serialize_interrupt,
@@ -737,3 +738,4 @@ app.include_router(router)
 app.include_router(history_router)
 app.include_router(async_tasks_router)
 app.include_router(auth_router)
+app.include_router(inspection_drafts_router)

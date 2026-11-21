@@ -110,3 +110,41 @@ it("采购员在采购单明细填写实际生产日期后确认入库并看到�
   expect(wrapper.text()).toContain("FE-2026-0001");
   expect(wrapper.text()).toContain("FE-2026-0002");
 });
+
+it("检验报告只生成草稿，核对并明确提交后才创建巡检记录", async () => {
+  const todo = { id: 2, itemId: 31, todoType: "INSPECTION", status: 0, priority: 2, equipmentNo: "FE-2026-0031" };
+  const fetcher = vi.fn((url: string) => {
+    if (url.startsWith("/api/todos/page?")) return apiResponse(page([todo]));
+    if (url === "/api/todos/count") return apiResponse({ pending: 1 });
+    if (url === "/analysis/inspection-draft?equipment_no=FE-2026-0031") {
+      return Promise.resolve(Response.json({
+        equipment_no: "FE-2026-0031", result: 2, anomaly_desc: "压力表处于红区", evidence: "巡检结论：异常。压力表处于红区",
+      }));
+    }
+    if (url === "/api/inspections/create") return apiResponse({ id: 3 });
+    if (url === "/api/equipment-items/get/31") return apiResponse({ item: { ...todo, status: 50 }, events: [] });
+    throw new Error(`意外请求 ${url}`);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const wrapper = mountFor(TodoView, "inspector");
+  await flushPromises();
+  await button(wrapper, "记录巡检").trigger("click");
+  const fileInput = wrapper.get('input[type="file"]');
+  Object.defineProperty(fileInput.element, "files", {
+    value: [new File(["FE-2026-0031"], "inspection.txt", { type: "text/plain" })],
+  });
+  await fileInput.trigger("change");
+  await button(wrapper, "提取报告").trigger("click");
+  await flushPromises();
+
+  expect(button(wrapper, "提交巡检").attributes("disabled")).toBeDefined();
+  expect(fetcher.mock.calls.some(([url]) => url === "/api/inspections/create")).toBe(false);
+  await button(wrapper, "采用草稿").trigger("click");
+  expect(wrapper.get("textarea").element.value).toBe("压力表处于红区");
+  await button(wrapper, "提交巡检").trigger("click");
+  await flushPromises();
+  expect(fetcher).toHaveBeenCalledWith("/api/inspections/create", expect.objectContaining({
+    method: "POST",
+    body: JSON.stringify({ itemId: 31, todoId: 2, result: 2, anomalyDesc: "压力表处于红区", source: "AGENT_DRAFT" }),
+  }));
+});

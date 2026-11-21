@@ -15,6 +15,7 @@ import { useTodoBadgeStore } from "../stores/todoBadge";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
+import InspectionDraftInput from "../components/InspectionDraftInput.vue";
 
 const badge = useTodoBadgeStore();
 const { can } = useRole();
@@ -54,6 +55,7 @@ const inspection = reactive({
   reason: "",
   error: "",
   saving: false,
+  fromDraft: false,
 });
 const canSubmitInspection = computed(() => can("inspection.submit") && !inspection.saving
   && (inspection.result === 1 || (inspection.result === 2 && inspection.reason.trim().length > 0)));
@@ -65,7 +67,11 @@ function showEquipment(itemId: number) {
 
 function openInspection(row: TodoView) {
   if (row.status !== 0 || row.todoType !== "INSPECTION" || !can("inspection.submit")) return;
-  Object.assign(inspection, { open: true, row, result: null, reason: "", error: "" });
+  Object.assign(inspection, { open: true, row, result: null, reason: "", error: "", fromDraft: false });
+}
+
+function applyInspectionDraft(result: InspectionResult, reason: string) {
+  Object.assign(inspection, { result, reason, fromDraft: true });
 }
 
 async function saveInspection() {
@@ -79,6 +85,7 @@ async function saveInspection() {
       todoId: row.id,
       result,
       ...(result === 2 ? { anomalyDesc: inspection.reason.trim() } : {}),
+      ...(inspection.fromDraft ? { source: "AGENT_DRAFT" as const } : {}),
     });
     inspection.open = false;
     ElMessage.success("巡检记录已提交");
@@ -217,6 +224,12 @@ function dueText(row: TodoView) {
         <span>{{ inspection.row?.modelName }}</span>
         <span>{{ inspection.row?.locationName }}</span>
       </p>
+      <InspectionDraftInput
+        v-if="inspection.open && inspection.row?.equipmentNo"
+        :equipment-no="inspection.row.equipmentNo"
+        :disabled="inspection.saving"
+        @apply="applyInspectionDraft"
+      />
       <fieldset class="inspection-result" :disabled="inspection.saving">
         <legend>巡检结果</legend>
         <label><input v-model="inspection.result" type="radio" name="inspection-result" :value="1" /> 正常</label>
