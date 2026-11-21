@@ -68,6 +68,10 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
                 || (result != InspectionRecord.RESULT_NORMAL && result != InspectionRecord.RESULT_ABNORMAL)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "巡检结果只能为 1（正常）或 2（异常）");
         }
+        String anomalyDescription = request.getAnomalyDesc();
+        if (anomalyDescription != null && anomalyDescription.codePointCount(0, anomalyDescription.length()) > 500) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "异常描述不能超过 500 个字符");
+        }
 
         // 与同台器材的巡检提交及其他生命周期写入串行，锁定后才能判断待办是否仍待处理。
         EquipmentItem item = itemService.getOne(new LambdaQueryWrapper<EquipmentItem>()
@@ -83,7 +87,7 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         }
 
         boolean abnormal = result == InspectionRecord.RESULT_ABNORMAL;
-        if (abnormal && !StringUtils.hasText(request.getAnomalyDesc())) {
+        if (abnormal && !StringUtils.hasText(anomalyDescription)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "判定异常时必须填写异常描述");
         }
 
@@ -95,7 +99,7 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         record.setInspectorId(request.getInspectorId());
         record.setInspectedAt(LocalDateTime.now());
         record.setResult(result);
-        record.setAnomalyDesc(request.getAnomalyDesc());
+        record.setAnomalyDesc(anomalyDescription);
         record.setPhotoPath(request.getPhotoPath());
         record.setSource(StringUtils.hasText(request.getSource()) ? request.getSource() : "MANUAL");
         record.setTodoId(pendingTodo == null ? null : pendingTodo.getId());
@@ -106,13 +110,13 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         detail.put("recordId", record.getId());
         detail.put("result", result);
         if (abnormal) {
-            detail.put("anomalyDesc", request.getAnomalyDesc());
+            detail.put("anomalyDesc", anomalyDescription);
         }
         eventService.record(item.getId(), LifecycleEventTypeEnum.INSPECTED,
                 EquipmentStatusEnum.IN_USE, EquipmentStatusEnum.IN_USE, detail);
 
         if (abnormal) {
-            itemService.markPendingScrap(item.getId(), "巡检异常：" + request.getAnomalyDesc(), record.getInspectorId());
+            itemService.markPendingScrap(item.getId(), "巡检异常：" + anomalyDescription, record.getInspectorId());
         } else {
             itemService.completeInspection(item.getId());
             todoService.closePending(item.getId(), TodoTypeEnum.INSPECTION.getCode(), record.getInspectorId());

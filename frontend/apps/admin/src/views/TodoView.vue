@@ -236,8 +236,8 @@ function dueText(row: TodoView) {
         <label><input v-model="inspection.result" type="radio" name="inspection-result" :value="2" /> 异常</label>
       </fieldset>
       <label v-if="inspection.result === 2" class="inspection-reason">
-        异常说明（必填）
-        <textarea v-model="inspection.reason" rows="3" maxlength="1000" :disabled="inspection.saving" required />
+        异常说明（必填，最多 500 字）
+        <textarea v-model="inspection.reason" rows="3" maxlength="500" :disabled="inspection.saving" required />
       </label>
       <p v-if="inspection.result === 2" class="inspection-warning">提交异常巡检后，器材会进入待报废阶段。</p>
       <p v-if="inspection.error" class="error" role="alert">{{ inspection.error }}</p>

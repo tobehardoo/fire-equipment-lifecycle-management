@@ -34,8 +34,8 @@ NORMAL_LABELS = {"正常", "合格", "通过"}
 class ModelDraft(BaseModel):
     equipment_no: str | None = Field(default=None, max_length=64)
     result: Literal[1, 2] | None = None
-    anomaly_desc: str | None = Field(default=None, max_length=1000)
-    evidence: str | None = Field(default=None, max_length=500)
+    anomaly_desc: str | None = Field(default=None, max_length=500)
+    evidence: str | None = Field(default=None, max_length=750)
 
 
 class InspectionDraft(ModelDraft):

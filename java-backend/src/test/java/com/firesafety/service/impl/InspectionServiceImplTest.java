@@ -90,6 +90,18 @@ class InspectionServiceImplTest {
     }
 
     @Test
+    void rejectsAnomalyDescriptionTooLongForStorageBeforeWriting() {
+        InspectionRequest request = new InspectionRequest();
+        request.setItemId(1L);
+        request.setResult(InspectionRecord.RESULT_ABNORMAL);
+        request.setAnomalyDesc("长".repeat(501));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.submit(request));
+        assertTrue(error.getMessage().contains("500"));
+        verifyNoInteractions(itemService, todoService, recordMapper);
+    }
+
+    @Test
     @DisplayName("非在用器材不接受巡检")
     void rejectsNonInUseItem() {
         InspectionRequest request = new InspectionRequest();
