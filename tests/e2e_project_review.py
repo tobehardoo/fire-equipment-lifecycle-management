@@ -7,13 +7,73 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 
 
-BASE_URL = "http://127.0.0.1:18000"
-USER_ID = "project-review-20260924"
+@dataclass(frozen=True)
+class Credentials:
+    account: str = field(repr=False)
+    password: str = field(repr=False)
+
+
+def credentials_for(name: str, *, optional: bool = False) -> Credentials | None:
+    account_var = f"FIRESAFETY_QA_{name}_ACCOUNT"
+    password_var = f"FIRESAFETY_QA_{name}_PASSWORD"
+    account, password = os.getenv(account_var), os.getenv(password_var)
+    if optional and account is None and password is None:
+        return None
+    if not account or not password:
+        raise SystemExit(f"请同时设置 {account_var} 和 {password_var}。")
+    return Credentials(account, password)
+
+
+def qa_base_url() -> httpx.URL:
+    raw = os.getenv("FIRESAFETY_QA_BASE_URL", "http://127.0.0.1")
+    try:
+        url = httpx.URL(raw)
+    except httpx.InvalidURL:
+        raise SystemExit("FIRESAFETY_QA_BASE_URL 必须是同源部署入口。") from None
+    is_loopback = url.host in {"127.0.0.1", "localhost", "::1"}
+    if (not url.host or not (url.scheme == "https" or (is_loopback and url.scheme == "http"))
+            or url.username or url.password or url.path not in {"", "/"} or url.query or url.fragment):
+        raise SystemExit("FIRESAFETY_QA_BASE_URL 必须是本地 HTTP 或 HTTPS 的同源入口，不带路径或凭据。")
+    return url
+
+
+async def login(client: httpx.AsyncClient, name: str, credentials: Credentials) -> dict[str, Any]:
+    response = await client.post("/auth/login", json={
+        "account": credentials.account,
+        "password": credentials.password,
+    })
+    if response.status_code != 200:
+        raise SystemExit(f"验收角色 {name} 登录失败，HTTP {response.status_code}。")
+    session = await client.get("/auth/me")
+    if session.status_code != 200:
+        raise SystemExit(f"验收角色 {name} 未建立 Cookie 会话，HTTP {session.status_code}。")
+    return session.json()
+
+
+def within_origin(base: httpx.URL, link: str) -> httpx.URL:
+    target = base.join(link)
+    if (target.scheme, target.host, target.port) != (base.scheme, base.host, base.port):
+        raise AssertionError("验收资源链接必须留在同一服务。")
+    return target
+
+
+async def check_frontend(client: httpx.AsyncClient, path: str) -> None:
+    index = await client.get(path)
+    index.raise_for_status()
+    asset = re.search(r'<script\b[^>]*\bsrc="([^"]+\.js)"', index.text)
+    assert asset, f"{path} 未包含构建脚本"
+    response = await client.get(within_origin(index.url, asset.group(1)))
+    response.raise_for_status()
+    assert "javascript" in response.headers.get("content-type", ""), "JS 路径返回了非脚本资源"
 
 
 async def stream_events(client: httpx.AsyncClient, path: str, payload: dict) -> list[dict]:
@@ -37,29 +97,48 @@ async def main() -> None:
     """
     检查静态资源、归属校验、上下文、审批恢复和异步图表实际交付。
     """
-    async with httpx.AsyncClient(base_url=BASE_URL, timeout=300) as client:
-        index = await client.get("/")
-        index.raise_for_status()
-        asset = re.search(r'src="([^\"]+\.js)"', index.text)
-        assert asset, "首页未包含构建脚本"
-        (await client.get(asset.group(1))).raise_for_status()
-        print("PASS built frontend asset", flush=True)
+    if not __debug__:
+        raise SystemExit("请使用默认 Python 模式运行验收断言。")
+    agent_credentials = credentials_for("AGENT")
+    other_credentials = credentials_for("OTHER", optional=True)
+    assert agent_credentials is not None
+    origin = qa_base_url()
+    async with AsyncExitStack() as stack:
+        client = await stack.enter_async_context(httpx.AsyncClient(base_url=origin, timeout=300, trust_env=False))
+        await check_frontend(client, "/")
+        await check_frontend(client, "/admin/")
+        print("PASS built Agent and admin frontend assets", flush=True)
 
-        session = await client.post("/history", params={"user_id": USER_ID})
+        actor = await login(client, "AGENT", agent_credentials)
+        assert actor.get("business_user_id") is None, "Agent 只读回归应使用未绑定业务人员的账号"
+        user_id = actor["user_id"]
+        foreign = None
+        if other_credentials is not None:
+            foreign = await stack.enter_async_context(httpx.AsyncClient(base_url=origin, timeout=30, trust_env=False))
+            other_actor = await login(foreign, "OTHER", other_credentials)
+            assert other_actor.get("business_user_id") is None, "第二个验收账号也应是未绑定账号"
+            assert other_actor["user_id"] != user_id, "两个验收用户应使用不同认证账号"
+
+        session = await client.post("/history")
         session.raise_for_status()
         thread_id = session.json()["thread_id"]
-        print(json.dumps({"user_id": USER_ID, "thread_id": thread_id}), flush=True)
-        request = {"user_id": USER_ID, "name": "回归测试", "thread_id": thread_id}
-        wrong_user = {**request, "user_id": "project-review-other", "message": "请回复测试"}
-        denied = await client.post("/chat/stream", json=wrong_user)
-        assert denied.status_code == 404, denied.text
-        print("PASS foreign thread rejected", flush=True)
+        print(json.dumps({"thread_id": thread_id}), flush=True)
+        request = {"user_id": user_id, "username": actor["username"], "thread_id": thread_id}
+        history_path = f"/history/{thread_id}/messages"
+        if foreign is not None:
+            denied = await foreign.get(history_path)
+            assert denied.status_code == 404, f"异账号读取会话预期 404，实际 {denied.status_code}"
+            print("PASS foreign thread rejected", flush=True)
+        else:
+            print("SKIP foreign ownership (no second test account)", flush=True)
 
         events = await stream_events(client, "/chat/stream", {
-            **request, "message": "请从运行时上下文读取当前 user_id，只回复该值，不调用工具。",
+            **request,
+            "user_id": "project-review-declared-id",
+            "message": "请从运行时上下文读取当前 user_id，只回复该值，不调用工具。",
         })
         answer = "".join(event.get("content", "") for event in events if event["type"] == "token")
-        assert USER_ID in answer, events
+        assert user_id in answer, events
         print("PASS runtime identity and SSE", flush=True)
 
         events = await stream_events(client, "/chat/stream", {
@@ -68,11 +147,11 @@ async def main() -> None:
         })
         interrupt = next((event for event in events if event["type"] == "interrupt"), None)
         assert interrupt, events
-        history = await client.get(f"/history/{thread_id}/messages", params={"user_id": USER_ID})
+        history = await client.get(history_path)
         history.raise_for_status()
         assert history.json().get("interrupt"), history.json()
         events = await stream_events(client, f"/chat/{thread_id}/resume", {
-            "user_id": USER_ID, "username": "回归测试",
+            "user_id": user_id, "username": actor["username"],
             "resume": {interrupt["interrupt_id"]: {"information": "REVIEW-42"}},
         })
         answer = "".join(event.get("content", "") for event in events if event["type"] == "token")
@@ -87,11 +166,11 @@ async def main() -> None:
                            if event["type"] == "tool_start" and event.get("tool_name") == "task"), None)
         interrupt = next((event for event in events if event["type"] == "interrupt"), None)
         assert delegation and interrupt, events
-        history = await client.get(f"/history/{thread_id}/messages", params={"user_id": USER_ID})
+        history = await client.get(history_path)
         history.raise_for_status()
         assert history.json().get("interrupt", {}).get("interrupt_id") == interrupt["interrupt_id"], history.json()
         events = await stream_events(client, f"/chat/{thread_id}/resume", {
-            "user_id": USER_ID, "username": "回归测试",
+            "user_id": user_id, "username": actor["username"],
             "resume": {interrupt["interrupt_id"]: {
                 "information": "取消本次调拨。这只是中断恢复测试，验收编号 NESTED-42。请结束子任务，不再追问，不查询或修改台账。",
             }},
@@ -99,7 +178,9 @@ async def main() -> None:
         assert not any(event["type"] == "interrupt" for event in events), events
         assert any(event["type"] == "tool_result" and event.get("tool_call_id") == delegation["tool_call_id"]
                    for event in events), events
-        history = (await client.get(f"/history/{thread_id}/messages", params={"user_id": USER_ID})).json()
+        history_response = await client.get(history_path)
+        history_response.raise_for_status()
+        history = history_response.json()
         assert history.get("interrupt") is None, history
         print("PASS nested subagent interrupt durable, resumed by ID and card completed", flush=True)
 
@@ -127,10 +208,13 @@ async def main() -> None:
         ]
         assert any(task_id in result and "status:" in result for result in tracked_results), events
         print("PASS running async task is visible to main agent", flush=True)
-        denied = await client.get(f"/async-tasks/{task_id}", params={"user_id": "project-review-other"})
-        assert denied.status_code == 404, denied.text
+        task_path = f"/async-tasks/{task_id}"
+        if foreign is not None:
+            denied = await foreign.get(task_path, params={"user_id": user_id})
+            assert denied.status_code == 404, f"异账号读取异步任务预期 404，实际 {denied.status_code}"
+            print("PASS foreign async task rejected", flush=True)
         for _ in range(90):
-            response = await client.get(f"/async-tasks/{task_id}", params={"user_id": USER_ID})
+            response = await client.get(task_path, params={"user_id": user_id})
             response.raise_for_status()
             status = response.json()
             if status["done"]:
@@ -142,16 +226,18 @@ async def main() -> None:
             raise AssertionError("图表任务未在验收时间内交付")
         visualization = status.get("visualization")
         assert visualization and visualization.get("artifact_id"), status
-        artifact = await client.get(visualization["src"])
+        artifact = await client.get(within_origin(origin, visualization["src"]))
         artifact.raise_for_status()
         assert "text/html" in artifact.headers.get("content-type", ""), artifact.headers
         assert len(artifact.content) > 200, "图表 HTML 缺失"
         assert "sandbox" in artifact.headers.get("content-security-policy", "")
-        history = (await client.get(f"/history/{thread_id}/messages", params={"user_id": USER_ID})).json()
+        history_response = await client.get(history_path)
+        history_response.raise_for_status()
+        history = history_response.json()
         delivered = [message for message in history["messages"] if message.get("async_task_id") == task_id]
         assert any(message.get("visualization") for message in delivered), history
         print(json.dumps({"artifact_id": visualization["artifact_id"], "html_bytes": len(artifact.content)}), flush=True)
-        print("PASS async task ownership, delivery, history and real HTML artifact", flush=True)
+        print("PASS async task delivery, history and real HTML artifact", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,60 @@
+# 消防器材全生命周期管理
+
+每台器材从采购入库起取得独立编号，记录点位、状态、巡检、维保和报废履历。后台为安全员、采购员和巡检员提供日常操作。Agent 可以查询台账、发起待确认操作，以及在后台生成合规分析产物。
+
+```mermaid
+flowchart LR
+    Admin[Vue 后台] --> ERP[Spring Boot ERP]
+    Admin --> Auth[FastAPI 会话认证]
+    ERP --> Auth
+    User[Vue 对话] --> API[FastAPI + LangGraph]
+    API --> Auth
+    API --> MCP[ERP MCP]
+    API --> Async[异步合规分析]
+    Async --> MCP
+    Async --> Sandbox[OpenSandbox]
+    MCP --> ERP
+    ERP --> PG[(PostgreSQL)]
+    API --> PG
+```
+
+## 启动
+
+需要 Java 17、Maven、Python 3.12、Node.js 24、PostgreSQL。完整启动还需模型和 ModelScope MCP 凭据，以及用于 Agent 执行的 OpenSandbox。按部署手册创建 `fire_safety_db`、`myagent_auth`、`langgraph_db`，将根目录 `.env.example` 复制为 `.env` 并填写连接配置。演示库可用 `FIRESAFETY_INIT_INSERT_SAMPLE_DATA=true` 初始化。
+
+Windows 本地运行：
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
+npm --prefix frontend ci
+.\.venv\Scripts\python.exe .\start_web.py
+```
+
+后台默认为 `http://127.0.0.1:4001/admin/`，Agent 默认为 `http://127.0.0.1:4100/`。使用同一主机名打开两个入口以共享会话。以 Docker Compose 运行见 [全栈部署](deploy/DEPLOY.md) 和 [混合部署](deploy/hybrid/DEPLOY.md)。
+
+## 绑定业务角色
+
+运维核验人员身份后，通过下列命令创建数字认证账号并绑定业务人员。命令会交互读取密码。已有账号执行相同命令时省略 `--create`，绑定后重新登录即可。演示数据中的业务用户名为 `admin`、`safety01`、`inspect01`、`buyer01`。将示例账号和业务用户名换成核验过的值。
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m api.bind_business_account 12345678 safety01 --create
+```
+
+Compose 环境在 `api` 服务内执行同一模块。已有入库记录如果缺可靠的生产日期，应对照设备铭牌人工核验，再用于报废日期判断。 [业务接口及日期规则](doc/ERP_WORKFLOWS.md)
+
+## 验证与演示
+
+```powershell
+mvn -f java-backend/pom.xml test
+$env:PYTHONPATH = "src"
+$env:DEEPSEEK_API_KEY = "offline-test"
+$env:DEEPSEEK_BASE_URL = "http://127.0.0.1:1"
+$env:PYTHON_DOTENV_DISABLED = "1"
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+三条演示主线是采购入库、主动巡检和人工审批。联调脚本、演示数据要求与验收步骤见 [验收手册](doc/ACCEPTANCE_RUNBOOK.md)。 [重构验收计划](doc/REBUILD_ACCEPTANCE_PLAN.md) · [业务授权设计](docs/adr/0011-authorize-business-writes.md)
