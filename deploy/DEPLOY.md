@@ -68,7 +68,7 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 ./deploy/deploy.sh root@<IP>
 ```
 
-脚本依次：`npm run build:agent` + `npm run build:admin` → `mvn package` → 打 tar → scp 上传 → 远端 `docker compose up -d --build`。
+脚本构建两个前端和 Java JAR，将应用和 `sandbox/` 打包上传，在远端校验 Compose 配置后构建并等待服务就绪。PostgreSQL 使用 TCP 探针，异步 Agent 等待 MCP 监听，Nginx 等待 FastAPI 探针成功。探针通过后仍需按第 3.5 节验证业务入口。
 
 Nginx 以路径前缀分流：`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009）；`/api` 转到 Java 18080，鉴权/对话等六个前缀转到 FastAPI 18000。
 

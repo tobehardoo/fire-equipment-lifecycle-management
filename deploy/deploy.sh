@@ -41,7 +41,7 @@ cp -r deploy/docker deploy/nginx deploy/init deploy/artifacts "$STAGE/deploy/"
 mkdir -p "$STAGE/frontend/apps/agent" "$STAGE/frontend/apps/admin"
 cp -r frontend/apps/agent/dist "$STAGE/frontend/apps/agent/dist"
 cp -r frontend/apps/admin/dist "$STAGE/frontend/apps/admin/dist"
-cp -r src "$STAGE/src"
+cp -r src sandbox "$STAGE/"
 cp langgraph.json requirements.txt .dockerignore "$STAGE/"
 
 TARBALL=/tmp/firesafety-deploy.tar.gz
@@ -64,12 +64,12 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
-docker compose up -d --build
-sleep 3
+docker compose config -q
+docker compose up -d --build --wait --wait-timeout 180
 docker compose ps
 REMOTE
 
 log "完成。验证："
 log "  curl -sI http://${TARGET#*@}/ | head -1"
 log "  curl -sI http://${TARGET#*@}/admin/ | head -1"
-log "  ssh $TARGET 'cd $REMOTE_DIR && docker compose logs --tail=50 api'"
+log "  ssh $TARGET 'cd $REMOTE_DIR/deploy && docker compose logs --tail=50 api'"

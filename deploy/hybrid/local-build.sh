@@ -11,6 +11,7 @@ log() { printf '[local-build] %s\n' "$*"; }
 die() { printf '[local-build] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [ -f deploy/hybrid/local.yml ] || die "请在仓库根目录执行"
+[ -f deploy/hybrid/.env ] || die "请先配置 deploy/hybrid/.env"
 
 if [ "$SKIP_JAR" != "--skip-jar" ]; then
     log "打包 Java 后端（-DskipTests）"
@@ -26,5 +27,5 @@ else
 fi
 
 log "构建镜像（firesafety-java / firesafety-api，Python 依赖层有缓存）"
-docker compose -f deploy/hybrid/local.yml build python-base java-backend
-log "完成。启动：docker compose -f deploy/hybrid/local.yml up -d"
+docker compose --env-file deploy/hybrid/.env -f deploy/hybrid/local.yml build python-base java-backend
+log "完成。启动：docker compose --env-file deploy/hybrid/.env -f deploy/hybrid/local.yml up -d"

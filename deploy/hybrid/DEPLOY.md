@@ -137,6 +137,8 @@ docker compose -f deploy/hybrid/local.yml ps
 docker compose -f deploy/hybrid/local.yml logs -f --tail 50 api
 ```
 
+本地构建固定读取 `deploy/hybrid/.env`。Compose 会等待 MCP 监听后再启动异步 Agent，并用 HTTP 探针检查异步服务和 FastAPI 的就绪状态。
+
 要点：
 
 - **端口只发布到 127.0.0.1**：api 在 `127.0.0.1:18000`、java 在 `127.0.0.1:18080`。

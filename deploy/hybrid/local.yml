@@ -14,6 +14,12 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-app-health: &app-health
+  interval: 5s
+  timeout: 4s
+  retries: 24
+  start_period: 20s
+
 # 云端 Postgres 连接。sslmode=require 对应 install.sh 生成的自签证书。
 x-cloud-db: &cloud-db
   DB_HOST: ${CLOUD_HOST:?CLOUD_HOST 未设置}
@@ -81,6 +87,9 @@ services:
       python-base:
         condition: service_completed_successfully
     command: ["python", "-m", "mcp_server.server_main"]
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 18081), 3).close()"]
     environment:
       MYAGENT_MCP_HOST: 0.0.0.0
       MYAGENT_MCP_PORT: "18081"
@@ -95,6 +104,11 @@ services:
     depends_on:
       python-base:
         condition: service_completed_successfully
+      mcp:
+        condition: service_healthy
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18082/ok', timeout=3).close()"]
     working_dir: /app
     command:
       - python
@@ -131,9 +145,12 @@ services:
     restart: unless-stopped
     depends_on:
       mcp:
-        condition: service_started
+        condition: service_healthy
       async-agent:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      <<: *app-health
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18000/auth/health', timeout=3).close()"]
     command:
       - uvicorn
       - api.chat:app
