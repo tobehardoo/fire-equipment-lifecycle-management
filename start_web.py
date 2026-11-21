@@ -355,7 +355,7 @@ def main() -> int:
             environment,
         )
         processes.append(backend)
-        backend_url = f"http://{BACKEND_HOST}:{BACKEND_PORT}/"
+        backend_url = f"http://{BACKEND_HOST}:{BACKEND_PORT}/auth/health"
         print(f"Waiting for FastAPI: {backend_url}", flush=True)
         if not wait_for_http(backend_url, backend):
             print("FastAPI failed to become ready.", file=sys.stderr)

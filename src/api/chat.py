@@ -39,11 +39,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 PROJECT_DIR = Path(__file__).resolve().parents[2]
-VUE_DIST_DIR = PROJECT_DIR / "frontend" / "dist"
-LEGACY_WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-# 本地开发使用 Vite，部署或沿用 uvicorn 启动方式时优先服务 Vue 构建产物。
-# 尚未构建前保留原静态页作为回退，避免后端无法启动。
-WEB_DIR = VUE_DIST_DIR if VUE_DIST_DIR.is_dir() else LEGACY_WEB_DIR
+WEB_DIR = PROJECT_DIR / "frontend" / "apps" / "agent" / "dist"
 
 
 @asynccontextmanager
@@ -67,12 +63,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             await agent_loader.shutdown()
 
 
-app = FastAPI(title="ERP 采购智能助手", lifespan=lifespan)
+app = FastAPI(title="消防器材管理助手", lifespan=lifespan)
 
 def _mount_web_assets(application: FastAPI, web_dir: Path) -> None:
     """
     挂载前端资源目录，兼容 Vite 默认的 /assets 和已有 /static 路径。
     """
+    if not web_dir.is_dir():
+        return
     application.mount("/static", StaticFiles(directory=web_dir), name="static")
     assets_dir = web_dir / "assets"
     if assets_dir.is_dir():
@@ -88,7 +86,10 @@ async def index() -> FileResponse:
     """
     返回当前可用的聊天首页文件。
     """
-    return FileResponse(WEB_DIR / "index.html")
+    homepage = WEB_DIR / "index.html"
+    if not homepage.is_file():
+        raise HTTPException(status_code=404, detail="聊天页面由 Vite 或 Nginx 提供")
+    return FileResponse(homepage)
 
 
 @app.get("/visualizations/{artifact_id}", include_in_schema=False, response_model=None)

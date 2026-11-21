@@ -16,6 +16,16 @@ from api.chat import _mount_web_assets, index
 class WebAssetRouteTests(unittest.TestCase):
     """用隔离的构建目录检查真实首页和静态路由，不运行应用 lifespan。"""
 
+    def test_api_is_usable_without_frontend_build(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            web_dir = Path(temporary) / "missing"
+            application = FastAPI()
+            _mount_web_assets(application, web_dir)
+            application.add_api_route("/", index)
+            with patch("api.chat.WEB_DIR", web_dir), TestClient(application) as client:
+                self.assertEqual(client.get("/").status_code, 404)
+                self.assertEqual(client.get("/docs").status_code, 200)
+
     def test_built_homepage_script_and_stylesheet_urls_resolve(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
