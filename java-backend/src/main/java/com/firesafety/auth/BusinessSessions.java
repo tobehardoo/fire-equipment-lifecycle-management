@@ -19,9 +19,10 @@ public class BusinessSessions {
     private final String identityUrl;
 
     public BusinessSessions(RestTemplateBuilder builder,
-                            @Value("${firesafety.auth-origin:http://127.0.0.1:18000}") String origin) {
+                            @Value("${firesafety.auth-origin:http://127.0.0.1:18000}") String origin,
+                            @Value("${FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS:4}") long readTimeoutSeconds) {
         this.client = builder.setConnectTimeout(Duration.ofSeconds(2))
-                .setReadTimeout(Duration.ofSeconds(4)).build();
+                .setReadTimeout(Duration.ofSeconds(readTimeoutSeconds)).build();
         this.identityUrl = origin.replaceFirst("/+$", "") + "/auth/me";
     }
 

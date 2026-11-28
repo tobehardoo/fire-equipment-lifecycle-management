@@ -91,6 +91,7 @@ def build_python_env() -> dict[str, str]:
     # Python 和 LangGraph 会再次读取 .env，选择统一启动器已经分发的值。
     environment["FIRESAFETY_LAUNCH_MCP_TOKEN"] = internal_token
     environment["FIRESAFETY_AUTH_ORIGIN"] = f"http://{BACKEND_HOST}:{BACKEND_PORT}"
+    environment.setdefault("FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS", "30")
     node_dir = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs"
     if node_dir.exists():
         environment["PATH"] = os.pathsep.join(

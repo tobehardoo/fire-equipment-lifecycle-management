@@ -35,6 +35,8 @@ npm --prefix frontend ci
 
 后台默认为 `http://127.0.0.1:4001/admin/`，Agent 默认为 `http://127.0.0.1:4100/`。使用同一主机名打开两个入口以共享会话。以 Docker Compose 运行见 [全栈部署](deploy/DEPLOY.md) 和 [混合部署](deploy/hybrid/DEPLOY.md)。
 
+统一启动脚本默认给 Java 业务接口的会话校验留出 30 秒读取时间，以适应经 SSH 隧道访问的认证库。可通过 `FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS` 覆盖。单独启动 Java 时默认使用 4 秒。
+
 ## 绑定业务角色
 
 运维核验人员身份后，通过下列命令创建数字认证账号并绑定业务人员。命令会交互读取密码。已有账号执行相同命令时省略 `--create`，绑定后重新登录即可。演示数据中的业务用户名为 `admin`、`safety01`、`inspect01`、`buyer01`。将示例账号和业务用户名换成核验过的值。

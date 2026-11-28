@@ -77,6 +77,16 @@ class EnsurePortAvailableTests(unittest.TestCase):
         self.assertGreaterEqual(len(environment["FIRESAFETY_MCP_TOKEN"]), 32)
         self.assertEqual(environment["FIRESAFETY_LAUNCH_MCP_TOKEN"], environment["FIRESAFETY_MCP_TOKEN"])
 
+    def test_longer_auth_read_timeout_defaults_to_thirty_seconds(self) -> None:
+        with patch.dict(os.environ, clear=True):
+            environment = build_python_env()
+        self.assertEqual(environment["FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS"], "30")
+
+    def test_explicit_auth_read_timeout_overrides_launcher_default(self) -> None:
+        with patch.dict(os.environ, {"FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS": "12"}):
+            environment = build_python_env()
+        self.assertEqual(environment["FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS"], "12")
+
     def test_java_backend_command_uses_maven_project_and_configured_port(self) -> None:
         """Java 后端命令必须从迁移后的 Maven 项目启动并传入服务端口。"""
         command = java_backend_command()
