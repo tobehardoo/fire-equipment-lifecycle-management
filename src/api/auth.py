@@ -13,6 +13,8 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +22,8 @@ from pathlib import Path
 import psycopg
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request, Response
-from psycopg.rows import dict_row
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
 
 from agent.schema import AuthRequest, AuthResponse, CaptchaResponse, RegisterRequest
 
@@ -65,7 +68,6 @@ class _Captcha:
 _captchas: dict[str, _Captcha] = {}
 # account -> (失败次数, 锁定截止时间)
 _login_failures: dict[str, tuple[int, float]] = {}
-router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class AuthRepository:
@@ -74,30 +76,54 @@ class AuthRepository:
     def __init__(self) -> None:
         self._initialized = False
         self._initialization_lock = threading.Lock()
+        self._auth_pool: ConnectionPool[psycopg.Connection[DictRow]] | None = None
+        self._erp_pool: ConnectionPool[psycopg.Connection[DictRow]] | None = None
 
-    def _connect(self, *, database: bool = True):
-        """建立短生命周期连接，避免在异步请求间共享游标。"""
-        return psycopg.connect(
-            host=PG_HOST,
-            port=PG_PORT,
-            dbname=PG_DATABASE if database else "postgres",
-            user=PG_USER,
-            password=PG_PASSWORD,
-            autocommit=True,
-            row_factory=dict_row,
-        )
+    @staticmethod
+    def _connection_options(database: str) -> dict[str, object]:
+        return {
+            "host": PG_HOST,
+            "port": PG_PORT,
+            "dbname": database,
+            "user": PG_USER,
+            "password": PG_PASSWORD,
+            "autocommit": True,
+            "row_factory": dict_row,
+            "connect_timeout": 15,
+        }
 
-    def _connect_erp(self):
-        """业务库连接：同实例、不同 database，PostgreSQL 不支持跨库 JOIN。"""
-        return psycopg.connect(
-            host=PG_HOST,
-            port=PG_PORT,
-            dbname=PG_ERP_DATABASE,
-            user=PG_USER,
-            password=PG_PASSWORD,
-            autocommit=True,
-            row_factory=dict_row,
-        )
+    @contextmanager
+    def connection_pools(self) -> Iterator[None]:
+        """每个 API 进程各持有两个池，启动时由后台线程预建连接。"""
+        with ExitStack() as resources:
+            def open_pool(name: str, database: str) -> ConnectionPool[psycopg.Connection[DictRow]]:
+                pool = ConnectionPool(
+                    name=name, kwargs=self._connection_options(database),
+                    min_size=1, max_size=4, open=False, timeout=20,
+                    check=ConnectionPool.check_connection,
+                )
+                resources.callback(pool.close)
+                pool.open()
+                return pool
+
+            auth_pool = open_pool("auth", PG_DATABASE)
+            erp_pool = open_pool("auth-erp", PG_ERP_DATABASE)
+            self._auth_pool, self._erp_pool = auth_pool, erp_pool
+            try:
+                yield
+            finally:
+                self._auth_pool = self._erp_pool = None
+
+    def _connect(self, *, database: bool = True) -> AbstractContextManager[psycopg.Connection[DictRow]]:
+        if database and self._auth_pool is not None:
+            return self._auth_pool.connection()
+        # 创建认证库需要先访问 postgres，独立运维命令也保留一次性连接。
+        return psycopg.connect(**self._connection_options(PG_DATABASE if database else "postgres"))
+
+    def _connect_erp(self) -> AbstractContextManager[psycopg.Connection[DictRow]]:
+        if self._erp_pool is not None:
+            return self._erp_pool.connection()
+        return psycopg.connect(**self._connection_options(PG_ERP_DATABASE))
 
     def find_business_identity(self, business_user_id: int | None) -> dict | None:
         """通过已绑定的业务 ID 读取有效人员当前角色。
@@ -270,6 +296,15 @@ class AuthRepository:
 
 
 _repository = AuthRepository()
+
+
+@asynccontextmanager
+async def _auth_lifespan(_: object) -> AsyncIterator[None]:
+    with _repository.connection_pools():
+        yield
+
+
+router = APIRouter(prefix="/auth", tags=["auth"], lifespan=_auth_lifespan)
 
 
 # 与真实密码同迭代次数的固定摘要，仅用于账号不存在时抹平时序差

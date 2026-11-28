@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException, Response
 from pydantic import ValidationError
@@ -69,6 +69,46 @@ def make_request_with_cookie(token: str | None = None) -> Request:
     """创建只包含认证 Cookie 的最小 ASGI 请求。"""
     headers = [] if token is None else [(b"cookie", f"{auth.SESSION_COOKIE_NAME}={token}".encode("ascii"))]
     return Request({"type": "http", "method": "GET", "path": "/auth/me", "headers": headers})
+
+
+class AuthPoolTests(unittest.TestCase):
+    def test_lifespan_leases_each_database_from_its_own_pool(self) -> None:
+        repository = auth.AuthRepository()
+        auth_pool, erp_pool = MagicMock(), MagicMock()
+        with (
+            patch.object(auth, "ConnectionPool", side_effect=[auth_pool, erp_pool]) as create_pool,
+            patch.object(auth.psycopg, "connect") as connect,
+            repository.connection_pools(),
+        ):
+            for _ in range(2):
+                with repository._connect() as connection:
+                    self.assertIs(connection, auth_pool.connection.return_value.__enter__.return_value)
+                with repository._connect_erp() as connection:
+                    self.assertIs(connection, erp_pool.connection.return_value.__enter__.return_value)
+            with repository._connect(database=False):
+                pass
+            self.assertEqual(connect.call_args.kwargs["dbname"], "postgres")
+            self.assertEqual(connect.call_count, 1)
+        self.assertEqual(
+            [call.kwargs["kwargs"]["dbname"] for call in create_pool.call_args_list],
+            [auth.PG_DATABASE, auth.PG_ERP_DATABASE],
+        )
+        for pool in (auth_pool, erp_pool):
+            pool.open.assert_called_once()
+            pool.close.assert_called_once()
+            self.assertEqual(pool.connection.call_count, 2)
+
+    def test_pools_close_on_error_and_new_lifespan_creates_fresh_pools(self) -> None:
+        repository = auth.AuthRepository()
+        pools = [MagicMock() for _ in range(4)]
+        with patch.object(auth, "ConnectionPool", side_effect=pools):
+            with self.assertRaisesRegex(RuntimeError, "shutdown"), repository.connection_pools():
+                raise RuntimeError("shutdown")
+            for pool in pools[:2]:
+                pool.close.assert_called_once()
+            with repository.connection_pools():
+                self.assertIs(repository._auth_pool, pools[2])
+                self.assertIs(repository._erp_pool, pools[3])
 
 
 class ProvisioningTests(unittest.TestCase):
