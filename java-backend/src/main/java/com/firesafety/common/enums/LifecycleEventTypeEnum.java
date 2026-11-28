@@ -29,6 +29,12 @@ public enum LifecycleEventTypeEnum {
     /** 巡检：不改变阶段，但会顺延下次检验日期 */
     INSPECTED("INSPECTED", "巡检"),
 
+    REMEDIATION_REPORTED("REMEDIATION_REPORTED", "发现巡检异常"),
+    REMEDIATION_ASSIGNED("REMEDIATION_ASSIGNED", "指派整改"),
+    REMEDIATION_RECTIFIED("REMEDIATION_RECTIFIED", "提交整改"),
+    REMEDIATION_REVIEWED("REMEDIATION_REVIEWED", "复验整改"),
+    REMEDIATION_REFERRED("REMEDIATION_REFERRED", "转入报废流程"),
+
     /** 标记待报废 */
     PENDING_SCRAP("PENDING_SCRAP", "标记待报废"),
 

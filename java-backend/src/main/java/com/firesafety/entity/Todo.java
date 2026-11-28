@@ -44,6 +44,9 @@ public class Todo extends BaseEntity {
     @TableField("item_id")
     private Long itemId;
 
+    @TableField("location_at_creation")
+    private Long locationAtCreation;
+
     /**
      * 类型，取值见 TodoTypeEnum
      */
@@ -181,6 +184,14 @@ public class Todo extends BaseEntity {
 
     public void setItemId(Long itemId) {
         this.itemId = itemId;
+    }
+
+    public Long getLocationAtCreation() {
+        return locationAtCreation;
+    }
+
+    public void setLocationAtCreation(Long locationAtCreation) {
+        this.locationAtCreation = locationAtCreation;
     }
 
     public String getTodoType() {

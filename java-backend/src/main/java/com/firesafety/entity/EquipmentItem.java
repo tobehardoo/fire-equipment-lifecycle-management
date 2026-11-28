@@ -17,7 +17,7 @@ import java.time.temporal.ChronoUnit;
  * 器材个体实体类。
  *
  * <p>一台器材一行，{@code equipmentNo} 唯一且终身不变。系统的"可用台数"
- * 由本表的 型号 + 阶段 聚合得出，不存在单独的数量字段，
+ * 由型号、阶段及巡检停用状态聚合得出，不存在单独的数量字段，
  * 见 docs/adr/0003-equipment-item-replaces-quantity-inventory.md。
  *
  * <p>{@code version} 用于乐观锁：两台终端同时报废同一台器材时，
@@ -54,6 +54,10 @@ public class EquipmentItem extends BaseEntity {
      * 生命周期阶段，取值见 EquipmentStatusEnum
      */
     private Integer status;
+
+    /** 存在未闭合的巡检异常整改，器材暂不计入可用台数。 */
+    @TableField("inspection_hold")
+    private Boolean inspectionHold;
 
     /**
      * 当前点位ID，仅在用与待报废时非空
@@ -215,6 +219,18 @@ public class EquipmentItem extends BaseEntity {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public boolean hasInspectionHold() {
+        return Boolean.TRUE.equals(inspectionHold);
+    }
+
+    public Boolean getInspectionHold() {
+        return inspectionHold;
+    }
+
+    public void setInspectionHold(Boolean inspectionHold) {
+        this.inspectionHold = inspectionHold;
     }
 
     public Long getLocationId() {

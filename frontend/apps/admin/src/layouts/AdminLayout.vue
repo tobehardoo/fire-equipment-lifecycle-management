@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import type { Permission } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
+import "../styles/enterprise.css";
 
 const route = useRoute();
 const router = useRouter();
@@ -37,7 +38,13 @@ const navItems: Array<{ to: string; label: string; permission?: Permission; perm
   },
   { to: "/purchase-orders", label: "采购单", permission: "order.receive" },
   { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
+  { to: "/mobile-inspection", label: "扫码巡检", permission: "inspection.submit" },
+  { to: "/remediations", label: "巡检整改" },
+  { to: "/coverage", label: "点位配备" },
   { to: "/dashboard", label: "合规看板" },
+  { to: "/trends", label: "合规趋势" },
+  { to: "/equipment-setup", label: "台账导入与巡检设置", permission: "masterdata.manage" },
+  { to: "/business-administration", label: "权限与审计", permission: "masterdata.manage" },
 ];
 
 // 菜单与路由守卫使用同一套角色权限。
@@ -55,7 +62,7 @@ async function signOut() {
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ 'field-work': route.meta.fieldWork }">
     <aside class="nav">
       <div class="brand">
         消防器材管理
@@ -105,6 +112,7 @@ async function signOut() {
 </template>
 
 <style scoped>
+.nav-list { overflow-y: auto; min-height: 0; }
 .nav-foot {
   display: flex;
   align-items: flex-end;

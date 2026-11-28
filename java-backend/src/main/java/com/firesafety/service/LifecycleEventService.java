@@ -26,4 +26,8 @@ public interface LifecycleEventService {
     void record(Long itemId, LifecycleEventTypeEnum eventType,
                 EquipmentStatusEnum from, EquipmentStatusEnum to,
                 Map<String, Object> detail);
+
+    Long recordRemediation(Long itemId, long remediationId, LifecycleEventTypeEnum eventType,
+                           EquipmentStatusEnum from, EquipmentStatusEnum to, Long operatorId,
+                           Map<String, Object> detail);
 }

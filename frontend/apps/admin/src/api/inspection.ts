@@ -22,13 +22,39 @@ export function extractInspectionDraft(equipmentNo: string, file: File, signal: 
   });
 }
 
+export async function encodeInspectionPhoto(file: File | null): Promise<string | undefined> {
+  if (file === null) return undefined;
+  if (file.size === 0 || file.size > 2 * 1024 * 1024
+    || (file.type ? !["image/jpeg", "image/png"].includes(file.type) : !/\.(jpe?g|png)$/i.test(file.name))) {
+    throw new Error("请选择不超过 2 MB 的 JPEG 或 PNG 照片");
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const encoded = String(reader.result ?? "");
+      const comma = encoded.indexOf(",");
+      if (comma < 0) {
+        reject(new Error("无法读取照片"));
+      } else {
+        resolve(encoded.slice(comma + 1));
+      }
+    };
+    reader.onerror = () => reject(new Error("无法读取照片"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function submitInspection(payload: {
   itemId: number;
   todoId?: number;
   result: InspectionResult;
   anomalyDesc?: string;
+  photoBase64?: string;
   source?: "AGENT_DRAFT";
 }) {
-  const response = await postJson<ApiResult<{ id: number }>>("/api/inspections/create", payload);
+  const response = await postJson<ApiResult<{ id: number; remediationId?: number | null }>>(
+    "/api/inspections/create",
+    payload,
+  );
   return unwrap(response);
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { submitInspection, type InspectionResult } from "../api/inspection";
+import { encodeInspectionPhoto, submitInspection, type InspectionResult } from "../api/inspection";
 import type { TodoView } from "../api/todo";
 import {
   fetchTodos,
@@ -53,6 +53,7 @@ const inspection = reactive({
   row: null as TodoView | null,
   result: null as InspectionResult | null,
   reason: "",
+  photo: null as File | null,
   error: "",
   saving: false,
   fromDraft: false,
@@ -67,11 +68,15 @@ function showEquipment(itemId: number) {
 
 function openInspection(row: TodoView) {
   if (row.status !== 0 || row.todoType !== "INSPECTION" || !can("inspection.submit")) return;
-  Object.assign(inspection, { open: true, row, result: null, reason: "", error: "", fromDraft: false });
+  Object.assign(inspection, { open: true, row, result: null, reason: "", photo: null, error: "", fromDraft: false });
 }
 
 function applyInspectionDraft(result: InspectionResult, reason: string) {
   Object.assign(inspection, { result, reason, fromDraft: true });
+}
+
+function selectInspectionPhoto(event: Event) {
+  inspection.photo = (event.target as HTMLInputElement).files?.[0] ?? null;
 }
 
 async function saveInspection() {
@@ -80,11 +85,13 @@ async function saveInspection() {
   inspection.saving = true;
   inspection.error = "";
   try {
+    const photoBase64 = result === 2 ? await encodeInspectionPhoto(inspection.photo) : undefined;
     await submitInspection({
       itemId: row.itemId,
       todoId: row.id,
       result,
       ...(result === 2 ? { anomalyDesc: inspection.reason.trim() } : {}),
+      ...(photoBase64 ? { photoBase64 } : {}),
       ...(inspection.fromDraft ? { source: "AGENT_DRAFT" as const } : {}),
     });
     inspection.open = false;
@@ -239,7 +246,12 @@ function dueText(row: TodoView) {
         异常说明（必填，最多 500 字）
         <textarea v-model="inspection.reason" rows="3" maxlength="500" :disabled="inspection.saving" required />
       </label>
-      <p v-if="inspection.result === 2" class="inspection-warning">提交异常巡检后，器材会进入待报废阶段。</p>
+      <label v-if="inspection.result === 2" class="inspection-reason">
+        现场照片（可选，JPEG 或 PNG，最多 2 MB）
+        <input type="file" accept="image/jpeg,image/png" capture="environment"
+          :disabled="inspection.saving" @change="selectInspectionPhoto" />
+      </label>
+      <p v-if="inspection.result === 2" class="inspection-warning">提交后将生成整改记录，器材暂停计入可用台数。</p>
       <p v-if="inspection.error" class="error" role="alert">{{ inspection.error }}</p>
       <template #footer>
         <el-button :disabled="inspection.saving" @click="inspection.open = false">取消</el-button>

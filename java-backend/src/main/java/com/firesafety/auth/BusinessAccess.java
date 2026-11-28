@@ -27,13 +27,15 @@ public class BusinessAccess implements HandlerInterceptor {
 
     private final BusinessSessions sessions;
     private final BusinessAudit audit;
+    private final BusinessScopeDirectory scopes;
     private final ObjectMapper json;
     private final byte[] mcpKey;
 
-    public BusinessAccess(BusinessSessions sessions, BusinessAudit audit, ObjectMapper json,
+    public BusinessAccess(BusinessSessions sessions, BusinessAudit audit, BusinessScopeDirectory scopes, ObjectMapper json,
                           @Value("${firesafety.mcp-token:}") String mcpToken) {
         this.sessions = sessions;
         this.audit = audit;
+        this.scopes = scopes;
         this.json = json;
         this.mcpKey = mcpToken.getBytes(StandardCharsets.UTF_8);
     }
@@ -46,13 +48,18 @@ public class BusinessAccess implements HandlerInterceptor {
         }
         boolean mcp = trustedMcp(request.getHeader("X-Firesafety-Mcp"));
         boolean read = READ_METHODS.contains(request.getMethod());
-        if (mcp && read) {
-            return true;
+        boolean adminRead = read && method.hasMethodAnnotation(BusinessAdminRead.class);
+        boolean memberRead = read && method.hasMethodAnnotation(BusinessMemberRead.class);
+        String cookie = request.getHeader(HttpHeaders.COOKIE);
+        String readGrant = mcp && read && !adminRead ? request.getHeader("X-Firesafety-Read-Grant") : null;
+        if (mcp && read && !adminRead && cookie == null && readGrant == null) {
+            return (!memberRead && !scopes.requiresBusinessIdentity())
+                    || reject(response, 403, "当前机构要求已绑定的业务人员身份");
         }
         BusinessActor actor;
         try {
-            String cookie = request.getHeader(HttpHeaders.COOKIE);
-            actor = cookie == null ? null : sessions.resolve(cookie);
+            actor = cookie != null ? sessions.resolve(cookie)
+                    : readGrant != null ? sessions.resolveReadGrant(readGrant) : null;
         } catch (RestClientException unavailable) {
             return reject(response, 503, "无法校验登录身份，请稍后重试");
         }
@@ -60,6 +67,15 @@ public class BusinessAccess implements HandlerInterceptor {
             return reject(response, 401, "请先登录");
         }
         request.setAttribute(BusinessActor.ATTRIBUTE, actor);
+        if (adminRead && (actor.id() == null || !"admin".equals(actor.role()))) {
+            return reject(response, 403, "仅管理员可查看此数据");
+        }
+        if (read && actor.id() == null && (memberRead || scopes.requiresBusinessIdentity())) {
+            return reject(response, 403, "当前机构要求已绑定的业务人员身份");
+        }
+        if (actor.id() != null) {
+            request.setAttribute(BusinessDataScope.ATTRIBUTE, scopes.forActor(actor));
+        }
         if (read) {
             return true;
         }

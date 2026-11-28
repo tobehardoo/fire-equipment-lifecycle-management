@@ -35,3 +35,38 @@ def register_compliance_tools(mcp: FastMCP) -> None:
         params.update(current=current, size=size)
         http_client = ctx.request_context.lifespan_context["http_client"]
         return await request_erp(http_client, "GET", "/compliance/risk-report", params=params)
+
+    @mcp.tool(name="remediation_overdue_list")
+    async def remediation_overdue_list(
+        ctx: Context,
+        current: Annotated[int, Field(ge=1)] = 1,
+        size: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> dict[str, Any]:
+        """查询超期且尚未关闭的巡检整改，返回器材、点位、负责人、应完成日期和分页总数。"""
+        client = ctx.request_context.lifespan_context["http_client"]
+        return await request_erp(client, "GET", "/remediations/page", params={
+            "open": "true", "overdue": "true", "current": current, "size": size,
+        })
+
+    @mcp.tool(name="location_coverage")
+    async def location_coverage(
+        ctx: Context,
+        location_id: Annotated[int, Field(gt=0)] | None = None,
+    ) -> dict[str, Any]:
+        """获取当前点位应配、可用和缺口台数；可选点位 ID。"""
+        client = ctx.request_context.lifespan_context["http_client"]
+        return await request_erp(client, "GET", "/compliance/coverage",
+                                 params={"locationId": location_id} if location_id is not None else {})
+
+    @mcp.tool(name="compliance_trends")
+    async def compliance_trends(
+        ctx: Context,
+        days: Annotated[int, Field(ge=1, le=90)] = 30,
+        location_id: Annotated[int, Field(gt=0)] | None = None,
+    ) -> dict[str, Any]:
+        """读取合规历史快照；缺失日期表示没有采集到数据。"""
+        params = {"days": days}
+        if location_id is not None:
+            params["locationId"] = location_id
+        client = ctx.request_context.lifespan_context["http_client"]
+        return await request_erp(client, "GET", "/compliance/trends", params=params)

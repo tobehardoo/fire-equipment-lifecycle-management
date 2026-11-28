@@ -12,8 +12,7 @@ import java.time.LocalDateTime;
 /**
  * 巡检记录。
  *
- * <p>巡检不拆解器材，只判定外观与指示是否正常，因此它不改阶段——
- * 唯一的例外是判定异常：异常器材会进入待报废，等待人工审批。
+ * <p>巡检仅记录检查结论。异常器材暂停计入可用台数，后续阶段由整改流程决定。
  */
 @TableName("inspection_record")
 public class InspectionRecord extends BaseEntity {
@@ -74,6 +73,10 @@ public class InspectionRecord extends BaseEntity {
      */
     @TableField("todo_id")
     private Long todoId;
+
+    /** 新建异常巡检时返回对应整改编号。 */
+    @TableField(exist = false)
+    private Long remediationId;
 
     public boolean isAbnormal() {
         return result != null && result == RESULT_ABNORMAL;
@@ -149,5 +152,13 @@ public class InspectionRecord extends BaseEntity {
 
     public void setTodoId(Long todoId) {
         this.todoId = todoId;
+    }
+
+    public Long getRemediationId() {
+        return remediationId;
+    }
+
+    public void setRemediationId(Long remediationId) {
+        this.remediationId = remediationId;
     }
 }

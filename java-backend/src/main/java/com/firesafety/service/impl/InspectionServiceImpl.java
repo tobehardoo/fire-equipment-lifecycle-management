@@ -3,6 +3,8 @@ package com.firesafety.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.firesafety.auth.BusinessAudit;
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
 import com.firesafety.common.enums.ResultCode;
@@ -14,6 +16,8 @@ import com.firesafety.entity.InspectionRecord;
 import com.firesafety.entity.Todo;
 import com.firesafety.mapper.InspectionRecordMapper;
 import com.firesafety.service.EquipmentItemService;
+import com.firesafety.service.InspectionEvidence;
+import com.firesafety.service.InspectionRemediationService;
 import com.firesafety.service.InspectionService;
 import com.firesafety.service.LifecycleEventService;
 import com.firesafety.service.TodoService;
@@ -24,6 +28,8 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * 巡检服务实现。
@@ -35,18 +41,32 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
     private final EquipmentItemService itemService;
     private final LifecycleEventService eventService;
     private final TodoService todoService;
+    private final InspectionRemediationService remediationService;
 
     public InspectionServiceImpl(EquipmentItemService itemService,
                                  LifecycleEventService eventService,
-                                 TodoService todoService) {
+                                 TodoService todoService,
+                                 InspectionRemediationService remediationService) {
         this.itemService = itemService;
         this.eventService = eventService;
         this.todoService = todoService;
+        this.remediationService = remediationService;
     }
 
     @Override
     public Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result) {
         LambdaQueryWrapper<InspectionRecord> wrapper = new LambdaQueryWrapper<>();
+        var scope = BusinessDataScope.current();
+        if (scope.restricted()) {
+            if (scope.locationIds().isEmpty()) {
+                return page;
+            }
+            String locations = IntStream.range(0, scope.locationIds().size())
+                    .mapToObj(index -> "{" + index + "}")
+                    .collect(Collectors.joining(", "));
+            wrapper.apply("item_id IN (SELECT id FROM equipment_item WHERE deleted = 0 AND location_id IN ("
+                    + locations + "))", scope.locationIds().toArray());
+        }
         if (itemId != null) {
             wrapper.eq(InspectionRecord::getItemId, itemId);
         }
@@ -55,6 +75,16 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         }
         wrapper.orderByDesc(InspectionRecord::getInspectedAt);
         return baseMapper.selectPage(page, wrapper);
+    }
+
+    @Override
+    public InspectionRecord getRecord(Long id) {
+        var record = getById(id);
+        if (record != null && BusinessDataScope.current().restricted()) {
+            var item = itemService.getById(record.getItemId());
+            BusinessDataScope.current().requireLocation(item == null ? null : item.getLocationId());
+        }
+        return record;
     }
 
     @Override
@@ -72,6 +102,11 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         if (anomalyDescription != null && anomalyDescription.codePointCount(0, anomalyDescription.length()) > 500) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "异常描述不能超过 500 个字符");
         }
+        boolean abnormal = result == InspectionRecord.RESULT_ABNORMAL;
+        var evidence = InspectionEvidence.decode(request.getPhotoBase64());
+        if (!abnormal && evidence != null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请选择异常结论后上传现场照片");
+        }
 
         // 与同台器材的巡检提交及其他生命周期写入串行，锁定后才能判断待办是否仍待处理。
         EquipmentItem item = itemService.getOne(new LambdaQueryWrapper<EquipmentItem>()
@@ -80,19 +115,23 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         if (item == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "器材不存在");
         }
+        BusinessDataScope.current().requireLocation(item.getLocationId());
+        BusinessAudit.linkEquipment(item.getId());
         if (item.currentStatus() != EquipmentStatusEnum.IN_USE) {
             throw new BusinessException("只有在用器材需要巡检，当前为「"
                     + (item.currentStatus() == null ? item.getStatus()
                     : item.currentStatus().getDescription()) + "」");
         }
 
-        boolean abnormal = result == InspectionRecord.RESULT_ABNORMAL;
         if (abnormal && !StringUtils.hasText(anomalyDescription)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "判定异常时必须填写异常描述");
         }
 
         // 先找出待关闭的检验待办，让记录一落库就带着关联，省去一次回写
         Todo pendingTodo = findPendingTodo(request.getItemId(), request.getTodoId());
+        if (item.hasInspectionHold()) {
+            throw new BusinessException("器材已因巡检异常停用，请通过整改页面处理");
+        }
 
         InspectionRecord record = new InspectionRecord();
         record.setItemId(request.getItemId());
@@ -105,7 +144,7 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         record.setTodoId(pendingTodo == null ? null : pendingTodo.getId());
         baseMapper.insert(record);
 
-        // 一次巡检只留一条 INSPECTED 履历，异常时再追加一条 PENDING_SCRAP
+        // 异常巡检与整改在同一事务落库，整改继续追踪处置和复验。
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("recordId", record.getId());
         detail.put("result", result);
@@ -116,11 +155,11 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
                 EquipmentStatusEnum.IN_USE, EquipmentStatusEnum.IN_USE, detail);
 
         if (abnormal) {
-            itemService.markPendingScrap(item.getId(), "巡检异常：" + anomalyDescription, record.getInspectorId());
+            record.setRemediationId(remediationService.register(item, record, evidence));
         } else {
             itemService.completeInspection(item.getId());
-            todoService.closePending(item.getId(), TodoTypeEnum.INSPECTION.getCode(), record.getInspectorId());
         }
+        todoService.closePending(item.getId(), TodoTypeEnum.INSPECTION.getCode(), record.getInspectorId());
         return record;
     }
 

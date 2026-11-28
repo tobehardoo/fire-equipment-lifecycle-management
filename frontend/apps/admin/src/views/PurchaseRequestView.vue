@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
+import { routeLocationKey } from "vue-router";
 import type { Option } from "../api/equipment";
 import { loadOptions } from "../api/equipment";
+import { fetchCoverage, type CoverageCategory } from "../api/complianceOperations";
 import type { PurchaseRequestView } from "../api/purchase";
 import {
   createRequest,
@@ -14,6 +16,7 @@ import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 
 const { can } = useRole();
+const route = inject(routeLocationKey, null);
 
 const INITIAL_QUERY = { status: null as number | null };
 
@@ -24,8 +27,14 @@ const { rows, total, page, size, query, loading, error, load, search, reset, goP
     10,
   );
 
-const models = ref<Option[]>([]);
+const models = ref<Array<Option & { category?: string | null }>>([]);
 const locations = ref<Option[]>([]);
+const draftCategory = ref<CoverageCategory | null>(null);
+const formModels = computed(() => {
+  const category = draftCategory.value;
+  if (!category) return models.value;
+  return models.value.filter((model) => [category.code, category.label].includes(model.category?.trim() ?? ""));
+});
 const statusOptions = Object.entries(REQUEST_STATUS_LABELS).map(([code, label]) => ({
   value: Number(code),
   label,
@@ -33,9 +42,14 @@ const statusOptions = Object.entries(REQUEST_STATUS_LABELS).map(([code, label]) 
 
 onMounted(async () => {
   await load();
-  const options = await loadOptions();
-  models.value = options.models;
-  locations.value = options.locations;
+  try {
+    const options = await loadOptions(true);
+    models.value = options.models;
+    locations.value = options.locations;
+    await openCoverageDraft();
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : "无法载入采购选项");
+  }
 });
 
 const dialog = reactive({ open: false, loading: false });
@@ -52,12 +66,40 @@ const canSubmit = computed(
 );
 
 function openCreate() {
+  draftCategory.value = null;
   dialog.open = true;
   form.modelId = null;
   form.quantity = 1;
   form.reason = 1;
   form.targetLocationId = null;
   form.remark = "";
+}
+
+async function openCoverageDraft() {
+  const locationId = route?.query.coverageLocationId;
+  const categoryCode = route?.query.coverageCategory;
+  const suggestedQuantity = route?.query.coverageQuantity;
+  if (!can("request.create") || typeof locationId !== "string" || typeof categoryCode !== "string"
+      || typeof suggestedQuantity !== "string" || !/^\d+$/.test(locationId) || !/^\d+$/.test(suggestedQuantity)) {
+    return;
+  }
+  const id = Number(locationId);
+  if (!Number.isSafeInteger(id) || id < 1 || Number(suggestedQuantity) < 1) return;
+
+  const coverage = await fetchCoverage(id);
+  const point = coverage.locations.find((location) => location.locationId === id);
+  const gap = point?.requirements.find((entry) => entry.category === categoryCode);
+  const category = coverage.categories.find((entry) => entry.code === categoryCode);
+  if (!point || !gap || gap.gapCount < 1 || !category) {
+    ElMessage.info("该点位当前没有此类别的配备缺口");
+    return;
+  }
+  openCreate();
+  draftCategory.value = category;
+  form.targetLocationId = id;
+  form.quantity = Math.min(gap.gapCount, 999);
+  form.remark = `补齐「${point.locationName}」${category.label}配备缺口`;
+  if (formModels.value.length === 1) form.modelId = formModels.value[0]?.id ?? null;
 }
 
 async function submit() {
@@ -146,9 +188,12 @@ function timeText(value?: string | null) {
       <el-form label-position="top">
         <el-form-item label="器材型号">
           <el-select v-model="form.modelId" placeholder="选择型号" filterable style="width: 100%">
-            <el-option v-for="m in models" :key="m.id" :label="m.name" :value="m.id" />
+            <el-option v-for="m in formModels" :key="m.id" :label="m.name" :value="m.id" />
           </el-select>
         </el-form-item>
+        <p v-if="draftCategory && !formModels.length" class="error">
+          还未维护「{{ draftCategory.label }}」类别的器材型号。
+        </p>
         <el-form-item label="数量">
           <el-input-number v-model="form.quantity" :min="1" :max="999" style="width: 100%" />
         </el-form-item>
@@ -162,8 +207,9 @@ function timeText(value?: string | null) {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="目标点位（可选）">
-          <el-select v-model="form.targetLocationId" placeholder="选定后入库即可绑定" clearable style="width: 100%">
+        <el-form-item :label="draftCategory ? '补配点位' : '目标点位（可选）'">
+          <el-select v-model="form.targetLocationId" placeholder="选定后入库即可绑定"
+            :clearable="!draftCategory" :disabled="Boolean(draftCategory)" style="width: 100%">
             <el-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id" />
           </el-select>
         </el-form-item>

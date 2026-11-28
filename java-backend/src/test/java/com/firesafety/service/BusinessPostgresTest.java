@@ -1,16 +1,23 @@
 package com.firesafety.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.InspectionRequest;
 import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.TodoView;
+import com.firesafety.entity.PurchaseOrder;
+import com.firesafety.entity.PurchaseRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -93,6 +100,87 @@ class BusinessPostgresTest {
                 """, String.class, order.getId(), producedAt);
         assertEquals(2, items.size());
         assertEquals(2, new HashSet<>(items).size());
+    }
+
+    @Test
+    void partialReceiptsPreserveRejectedUnitsAndReplayTheOriginalResult() {
+        long buyer = userId("buyer01");
+        var request = new PurchaseRequestCreateRequest();
+        request.setApplicantId(buyer);
+        request.setModelId(sql.queryForObject("SELECT id FROM equipment_model WHERE model_code = 'MEM-001'", Long.class));
+        request.setQuantity(3);
+        var application = purchases.createRequest(request);
+        purchases.approve(application.getId(), userId("safety01"));
+        var order = purchases.convertToOrder(application.getId(),
+                sql.queryForObject("SELECT id FROM supplier WHERE supplier_code = 'SUP-001'", Long.class), buyer);
+        var line = purchases.lines(order.getId()).get(0);
+        var firstProductionDay = LocalDate.now().minusMonths(2);
+        var secondProductionDay = firstProductionDay.minusDays(2);
+
+        var firstDelivery = new PurchaseReceiveRequest(null, "shipment-first", List.of(
+                new PurchaseReceiveRequest.Batch(line.getId(), firstProductionDay, 1, 1, "铭牌损坏")));
+        var firstResult = purchases.receive(order.getId(), firstDelivery);
+        assertEquals(30, firstResult.get("status"));
+        assertEquals(1, firstResult.get("generated"));
+        assertEquals(1L, firstResult.get("rejected"));
+        assertEquals(firstResult, purchases.receive(order.getId(), firstDelivery));
+        assertEquals(1, purchases.lines(order.getId()).get(0).getInboundQuantity());
+        var changedReplay = new PurchaseReceiveRequest(null, "shipment-first", List.of(
+                new PurchaseReceiveRequest.Batch(line.getId(), firstProductionDay, 0, 1, "铭牌损坏")));
+        assertThrows(BusinessException.class, () -> purchases.receive(order.getId(), changedReplay));
+
+        var finalDelivery = new PurchaseReceiveRequest(null, "shipment-final", List.of(
+                new PurchaseReceiveRequest.Batch(line.getId(), firstProductionDay, 1, 0, null),
+                new PurchaseReceiveRequest.Batch(line.getId(), secondProductionDay, 1, 0, null)));
+        var finalResult = purchases.receive(order.getId(), finalDelivery);
+        assertEquals(40, finalResult.get("status"));
+        assertEquals(finalResult, purchases.receive(order.getId(), finalDelivery));
+        assertEquals(3, purchases.lines(order.getId()).get(0).getInboundQuantity());
+
+        var receiptHistory = purchases.pageReceipts(order.getId(), 1, 10).getRecords();
+        assertEquals(2, receiptHistory.size());
+        assertEquals(List.of(firstProductionDay, secondProductionDay), receiptHistory.get(0).batches().stream()
+                .map(batch -> batch.producedAt()).toList());
+        assertEquals("铭牌损坏", receiptHistory.get(1).batches().get(0).rejectionReason());
+        assertEquals(3, sql.queryForObject("SELECT count(*) FROM equipment_item WHERE purchase_order_id = ?", Integer.class, order.getId()));
+    }
+
+    @Test
+    void scopedPurchasePagesAndDirectOrderReadsUseTheApplicationTargetPoint() {
+        Long buyer = userId("buyer01");
+        Long safety = userId("safety01");
+        var locations = sql.queryForList("SELECT id FROM placement_location ORDER BY id LIMIT 2", Long.class);
+        var request = new PurchaseRequestCreateRequest();
+        request.setApplicantId(buyer);
+        request.setModelId(sql.queryForObject("SELECT id FROM equipment_model WHERE model_code = 'MEM-001'", Long.class));
+        request.setQuantity(1);
+        Long supplier = sql.queryForObject("SELECT id FROM supplier WHERE supplier_code = 'SUP-001'", Long.class);
+        request.setTargetLocationId(locations.get(0));
+        PurchaseRequest visibleRequest = purchases.createRequest(request);
+        purchases.approve(visibleRequest.getId(), safety);
+        PurchaseOrder visibleOrder = purchases.convertToOrder(visibleRequest.getId(), supplier, buyer);
+        request.setTargetLocationId(locations.get(1));
+        PurchaseRequest hiddenRequest = purchases.createRequest(request);
+        purchases.approve(hiddenRequest.getId(), safety);
+        PurchaseOrder hiddenOrder = purchases.convertToOrder(hiddenRequest.getId(), supplier, buyer);
+
+        var servlet = new MockHttpServletRequest();
+        servlet.setAttribute(BusinessDataScope.class.getName(), new BusinessDataScope(true, List.of(locations.get(0))));
+        var previous = RequestContextHolder.getRequestAttributes();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servlet));
+        try {
+            var requestPage = purchases.pageRequests(1, 10, null, null);
+            assertEquals(1L, requestPage.getTotal());
+            assertEquals(visibleRequest.getId(), requestPage.getRecords().get(0).getId());
+            var orderPage = purchases.pageOrders(new Page<>(1, 10), null);
+            assertEquals(1, orderPage.getTotal());
+            assertEquals(visibleOrder.getId(), orderPage.getRecords().get(0).getId());
+            assertEquals(1, purchases.lines(visibleOrder.getId()).size());
+            assertThrows(BusinessException.class, () -> purchases.lines(hiddenOrder.getId()));
+            assertThrows(BusinessException.class, () -> purchases.pageReceipts(hiddenOrder.getId(), 1, 10));
+        } finally {
+            RequestContextHolder.setRequestAttributes(previous);
+        }
     }
 
     @Test

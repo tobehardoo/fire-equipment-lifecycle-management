@@ -33,6 +33,9 @@ public class InspectionRequest {
      */
     private String photoPath;
 
+    /** 新建异常巡检时上传的照片。 */
+    private String photoBase64;
+
     /**
      * 来源（MANUAL / AGENT_DRAFT）
      */
@@ -84,6 +87,14 @@ public class InspectionRequest {
 
     public void setPhotoPath(String photoPath) {
         this.photoPath = photoPath;
+    }
+
+    public String getPhotoBase64() {
+        return photoBase64;
+    }
+
+    public void setPhotoBase64(String photoBase64) {
+        this.photoBase64 = photoBase64;
     }
 
     public String getSource() {

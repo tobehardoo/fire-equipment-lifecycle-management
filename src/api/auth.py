@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
+from agent.erp_read_grants import verify_read_grant
 from agent.schema import AuthRequest, AuthResponse, CaptchaResponse, RegisterRequest
 
 
@@ -269,6 +270,9 @@ class AuthRepository:
 
     def find_session_user(self, token: str) -> dict[str, str | int | None] | None:
         """验证会话令牌并返回当前登录用户。"""
+        return self.find_session_user_by_hash(_hash_session_token(token))
+
+    def find_session_user_by_hash(self, session_hash: str) -> dict[str, str | int | None] | None:
         with self._connect() as connection:
             record = connection.execute(
                 """
@@ -277,7 +281,7 @@ class AuthRepository:
                 INNER JOIN auth_users AS u ON u.user_id = s.user_id
                 WHERE s.session_hash = %s AND s.expires_at > (now() AT TIME ZONE 'utc')
                 """,
-                (_hash_session_token(token),),
+                (session_hash,),
             ).fetchone()
         if record is None:
             return None
@@ -472,6 +476,20 @@ async def login(request: AuthRequest, response: Response) -> AuthResponse:
 async def get_current_user(request: Request) -> AuthResponse:
     """返回当前 Cookie 对应用户，前端据此在加载时校验登录状态。"""
     user = await require_http_user(request)
+    identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
+    return _auth_response(user, identity)
+
+
+@router.get("/erp-read-identity", response_model=AuthResponse, include_in_schema=False)
+async def get_erp_read_identity(request: Request) -> AuthResponse:
+    grant = request.headers.get("X-Firesafety-Read-Grant", "")
+    session_hash = verify_read_grant(grant)
+    if not session_hash:
+        raise HTTPException(status_code=401, detail="ERP 查询授权已失效")
+    await _ensure_repository()
+    user = await _repository_call(_repository.find_session_user_by_hash, session_hash)
+    if user is None:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
     return _auth_response(user, identity)
 

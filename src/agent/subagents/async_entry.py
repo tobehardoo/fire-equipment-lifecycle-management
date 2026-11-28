@@ -33,6 +33,7 @@ from agent.middlewares.skills_sync import SandboxSkillsMiddleware
 from agent.backends.open_sandbox import OpenSandboxBackend
 from agent.backends.sandbox_proxy import SandboxBackendProxy
 from agent.subagents.loader import load_subagent
+from agent.tools.erp_access import ErpRun, erp_run
 
 
 async def _load_subagent_config(name: str) -> dict[str, Any]:
@@ -94,9 +95,13 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
     proxy = SandboxBackendProxy()
     try:
         execution = runtime.execution_runtime
+        read_grant: str | None = None
         if execution is not None:
             context = execution.context or {}
             sandbox_id = context.get("sandbox_id") if isinstance(context, dict) else getattr(context, "sandbox_id", None)
+            candidate = context.get("erp_read_grant") if isinstance(context, dict) else getattr(context, "erp_read_grant", None)
+            if isinstance(candidate, str):
+                read_grant = candidate
             if not sandbox_id:
                 raise RuntimeError("异步任务缺少 sandbox_id 上下文")
             if not OPEN_SANDBOX_API_KEY:
@@ -126,7 +131,8 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
                 await asyncio.to_thread(sandbox.close)
                 raise
             proxy.replace_backend(backend)
-        yield build_async_subagent_graph("compliance_inspector", proxy)
+        with erp_run(ErpRun("", "", None, read_grant=read_grant)):
+            yield build_async_subagent_graph("compliance_inspector", proxy)
     finally:
         await asyncio.to_thread(proxy.close)
 

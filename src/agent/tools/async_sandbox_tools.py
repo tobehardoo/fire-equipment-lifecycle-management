@@ -13,6 +13,7 @@ from langgraph.types import Command
 from langgraph_sdk import get_client
 
 from agent.backends.sandbox_proxy import SandboxBackendProxy
+from agent.tools.erp_access import make_background_read_grant
 
 
 def create_async_sandbox_tools(
@@ -37,6 +38,9 @@ def create_async_sandbox_tools(
             sandbox_id = await asyncio.to_thread(lambda: sandbox_backend.id)
             client = get_client(url=str(registration["url"]))
             thread = await client.threads.create()
+            context = {"sandbox_id": sandbox_id}
+            if grant := make_background_read_grant():
+                context["erp_read_grant"] = grant
             run = await client.runs.create(
                 thread_id=thread["thread_id"],
                 assistant_id=str(registration["graph_id"]),
@@ -44,7 +48,7 @@ def create_async_sandbox_tools(
                     "role": "user",
                     "content": description,
                 }]},
-                context={"sandbox_id": sandbox_id},
+                context=context,
             )
         except Exception as error:  # Agent Protocol 客户端的传输异常未提供稳定类型。
             return f"启动异步子 Agent 失败: {error}"

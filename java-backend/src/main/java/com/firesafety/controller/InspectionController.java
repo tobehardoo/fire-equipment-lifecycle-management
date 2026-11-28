@@ -50,7 +50,7 @@ public class InspectionController {
     @Operation(summary = "获取单条巡检记录")
     @GetMapping("/get/{id}")
     public Result<InspectionRecord> getById(@Parameter(description = "记录ID") @PathVariable Long id) {
-        InspectionRecord record = inspectionService.getById(id);
+        InspectionRecord record = inspectionService.getRecord(id);
         if (record == null) {
             return Result.error(ResultCode.DATA_NOT_EXISTS);
         }

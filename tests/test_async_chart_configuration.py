@@ -32,6 +32,9 @@ def _erp_tools() -> list:
     """异步合规巡检器声明的业务工具，顺序与 YAML 一致。"""
     return [
         _configured_tool("risk_report"),
+        _configured_tool("remediation_overdue_list"),
+        _configured_tool("location_coverage"),
+        _configured_tool("compliance_trends"),
         _configured_tool("todo_due_list"),
         _configured_tool("todo_overdue_list"),
         _configured_tool("todo_count"),
@@ -140,7 +143,8 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
         self.assertEqual(
             [tool.name for tool in graph_factory.call_args.kwargs["tools"]],
             [
-                "risk_report", "todo_due_list", "todo_overdue_list", "todo_count", "inspection_history",
+                "risk_report", "remediation_overdue_list", "location_coverage", "compliance_trends",
+                "todo_due_list", "todo_overdue_list", "todo_count", "inspection_history",
                 "equipment_search", "equipment_availability", "model_query",
                 "get_chart_spec", "generate_visualization", "web_search", "regulation_search",
             ],

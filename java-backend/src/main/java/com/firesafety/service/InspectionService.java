@@ -22,6 +22,8 @@ public interface InspectionService extends IService<InspectionRecord> {
      */
     Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result);
 
+    InspectionRecord getRecord(Long id);
+
     /**
      * 提交巡检。
      *

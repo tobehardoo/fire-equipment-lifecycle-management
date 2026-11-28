@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch, inject } from "vue";
+import { routeLocationKey } from "vue-router";
 import { ElMessage } from "element-plus";
 import type { EquipmentAction, EquipmentItemView, LedgerQuery, Option } from "../api/equipment";
 import { fetchLedger, loadOptions, runAction } from "../api/equipment";
@@ -12,12 +13,20 @@ import { useTable } from "../hooks/useTable";
 import { useTodoBadgeStore } from "../stores/todoBadge";
 
 const { can } = useRole();
+const route = inject(routeLocationKey, null);
 const badge = useTodoBadgeStore();
 
+function locationIdFromQuery(value: unknown): number | null {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+const transferTarget = computed(() => locationIdFromQuery(route?.query.transferToLocationId));
 const INITIAL_QUERY = {
   keyword: "",
   modelId: null as number | null,
-  locationId: null as number | null,
+  locationId: locationIdFromQuery(route?.query.locationId),
   status: null as number | null,
   riskLevel: null as LedgerQuery["riskLevel"],
 };
@@ -31,6 +40,7 @@ const { rows, total, page, size, query, loading, error, load, search, reset, goP
 
 const models = ref<Option[]>([]);
 const locations = ref<Option[]>([]);
+const transferTargetName = computed(() => locations.value.find((location) => location.id === transferTarget.value)?.name);
 const statusOptions = Object.entries(LIFECYCLE_STATUS_LABELS).map(([code, label]) => ({
   value: Number(code),
   label,
@@ -48,6 +58,11 @@ onMounted(async () => {
   const options = await loadOptions();
   models.value = options.models;
   locations.value = options.locations;
+});
+
+watch(() => route?.query.locationId, (value) => {
+  query.value.locationId = locationIdFromQuery(value);
+  void search();
 });
 
 function statusText(code: number | null | undefined) {
@@ -100,9 +115,12 @@ function commandHandler(row: EquipmentItemView) {
   return (action: string) => openAction(row, action as EquipmentAction);
 }
 
-function openAction(row: EquipmentItemView, action: EquipmentAction) {  dialog.row = row;
+function openAction(row: EquipmentItemView, action: EquipmentAction) {
+  dialog.row = row;
   dialog.action = action;
-  form.locationId = row.locationId ?? null;
+  form.locationId = action === "transfer" && transferTargetName.value
+    ? transferTarget.value
+    : row.locationId ?? null;
   form.reason = "";
   form.maintenanceType = null;
   form.vendor = "";
@@ -182,6 +200,7 @@ function rowClass({ row }: { row: EquipmentItemView }) {
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="transferTargetName && can('equipment.dispose')" class="operations-success">选择器材后点「调拨」，表单将预填目标点位 {{ transferTargetName }}。</p>
 
     <div class="table-wrap">
       <el-table

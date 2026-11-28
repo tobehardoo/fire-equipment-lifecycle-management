@@ -13,6 +13,7 @@ export interface EquipmentItemView {
   locationId?: number | null;
   locationName?: string | null;
   status: number;
+  inspectionHold?: boolean;
   producedAt?: string | null;
   enabledAt?: string | null;
   expireAt?: string | null;
@@ -42,6 +43,8 @@ export interface LifecycleEvent {
   detail?: string | null;
   occurredAt?: string | null;
   operatorId?: number | null;
+  relatedId?: number | null;
+  relatedType?: string | null;
 }
 
 export interface EquipmentDetail {
@@ -125,17 +128,8 @@ export async function fetchLocationOptions(): Promise<Option[]> {
   return requestResult<Option[]>("/api/locations/list");
 }
 
-/** 下拉数据一次取齐后缓存，台账页反复操作时不必每次重取。 */
-let optionsCache: Promise<{ models: Option[]; locations: Option[] }> | null = null;
-
-export function loadOptions(force = false) {
-  if (force || !optionsCache) {
-    optionsCache = Promise.all([fetchModelOptions(), fetchLocationOptions()]).then(
-      ([models, locations]) => ({ models, locations }),
-    );
-    optionsCache.catch(() => {
-      optionsCache = null;
-    });
-  }
-  return optionsCache;
+/** 点位按当前账号的数据范围读取，不跨页面或会话缓存。 */
+export async function loadOptions(_force?: boolean) {
+  const [models, locations] = await Promise.all([fetchModelOptions(), fetchLocationOptions()]);
+  return { models, locations };
 }

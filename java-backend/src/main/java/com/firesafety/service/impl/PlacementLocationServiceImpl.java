@@ -3,6 +3,7 @@ package com.firesafety.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.entity.PlacementLocation;
 import com.firesafety.mapper.PlacementLocationMapper;
 import com.firesafety.service.PlacementLocationService;
@@ -21,6 +22,7 @@ public class PlacementLocationServiceImpl extends ServiceImpl<PlacementLocationM
     @Override
     public Page<PlacementLocation> pageLocations(Page<PlacementLocation> page, String keyword, String building) {
         LambdaQueryWrapper<PlacementLocation> wrapper = new LambdaQueryWrapper<>();
+        BusinessDataScope.current().filter(wrapper, PlacementLocation::getId);
 
         if (StringUtils.hasText(keyword)) {
             wrapper.and(w -> w.like(PlacementLocation::getLocationCode, keyword)
@@ -40,6 +42,7 @@ public class PlacementLocationServiceImpl extends ServiceImpl<PlacementLocationM
     @Override
     public List<PlacementLocation> listAll() {
         LambdaQueryWrapper<PlacementLocation> wrapper = new LambdaQueryWrapper<>();
+        BusinessDataScope.current().filter(wrapper, PlacementLocation::getId);
         wrapper.orderByAsc(PlacementLocation::getLocationCode);
         return baseMapper.selectList(wrapper);
     }

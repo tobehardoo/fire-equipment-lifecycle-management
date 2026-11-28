@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.firesafety.common.enums.EquipmentStatusEnum;
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.enums.TodoTypeEnum;
 import com.firesafety.common.exception.BusinessException;
@@ -51,11 +52,18 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
         Page<TodoView> page = new Page<>(pageNo, pageSize);
         LocalDate dueBefore = overdue ? LocalDate.now() : null;
         Integer wantedStatus = overdue ? Integer.valueOf(Todo.STATUS_PENDING) : status;
-        return PageResult.from(baseMapper.selectViewPage(page, wantedStatus, todoType, priority, dueBefore));
+        var scope = BusinessDataScope.current();
+        return PageResult.from(scope.restricted()
+                ? baseMapper.selectViewPageInLocations(page, wantedStatus, todoType, priority, dueBefore, scope.locationIds())
+                : baseMapper.selectViewPage(page, wantedStatus, todoType, priority, dueBefore));
     }
 
     @Override
     public long countPending() {
+        var scope = BusinessDataScope.current();
+        if (scope.restricted()) {
+            return baseMapper.countPendingInLocations(scope.locationIds());
+        }
         LambdaQueryWrapper<Todo> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Todo::getStatus, Todo.STATUS_PENDING);
         return baseMapper.selectCount(wrapper);
@@ -73,15 +81,15 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
             EquipmentStatusEnum status = item.currentStatus();
             if (status == EquipmentStatusEnum.IN_USE) {
                 if (isDueBy(item.getNextInspectionAt(), horizon)) {
-                    created += upsert(item.getId(), TodoTypeEnum.INSPECTION, item.getNextInspectionAt(), today);
+                    created += upsert(item, TodoTypeEnum.INSPECTION, item.getNextInspectionAt(), today);
                 }
                 if (isDueBy(item.getNextMaintenanceAt(), horizon)) {
-                    created += upsert(item.getId(), TodoTypeEnum.MAINTENANCE, item.getNextMaintenanceAt(), today);
+                    created += upsert(item, TodoTypeEnum.MAINTENANCE, item.getNextMaintenanceAt(), today);
                 }
             }
             if (status != EquipmentStatusEnum.PENDING_SCRAP && status != EquipmentStatusEnum.SCRAPPED
                     && item.getExpireAt() != null && item.getExpireAt().isBefore(today)) {
-                created += upsert(item.getId(), TodoTypeEnum.SCRAP, item.getExpireAt(), today);
+                created += upsert(item, TodoTypeEnum.SCRAP, item.getExpireAt(), today);
             }
         }
 
@@ -99,12 +107,12 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
      * <p>重复扫描时只刷新档位与优先级——器材从"还有 20 天"走到"还有 3 天"，
      * 应当是那条待办变急，而不是多出一条新待办。
      */
-    private int upsert(Long itemId, TodoTypeEnum type, LocalDate dueDate, LocalDate today) {
+    private int upsert(EquipmentItem item, TodoTypeEnum type, LocalDate dueDate, LocalDate today) {
         long days = ChronoUnit.DAYS.between(today, dueDate);
         Integer alertWindow = Todo.resolveAlertWindow(days);
         int priority = Todo.resolvePriority(days);
 
-        List<Todo> pending = baseMapper.selectPendingByItemAndType(itemId, type.getCode());
+        List<Todo> pending = baseMapper.selectPendingByItemAndType(item.getId(), type.getCode());
         boolean currentDueExists = false;
         for (Todo existing : pending) {
             if (!dueDate.equals(existing.getDueDate())) {
@@ -130,7 +138,8 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
         }
 
         Todo todo = new Todo();
-        todo.setItemId(itemId);
+        todo.setItemId(item.getId());
+        todo.setLocationAtCreation(item.getLocationId());
         todo.setTodoType(type.getCode());
         todo.setDueDate(dueDate);
         todo.setAlertWindow(alertWindow);
@@ -148,6 +157,12 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
         Todo todo = getById(id);
         if (todo == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "待办不存在");
+        }
+        var scope = BusinessDataScope.current();
+        if (scope.restricted()) {
+            EquipmentItem item = itemMapper.selectOne(new LambdaQueryWrapper<EquipmentItem>()
+                    .eq(EquipmentItem::getId, todo.getItemId()).last("FOR UPDATE"));
+            scope.requireLocation(item == null ? null : item.getLocationId());
         }
         if (todo.isHandled()) {
             throw new BusinessException("该待办已处理，无需重复操作");

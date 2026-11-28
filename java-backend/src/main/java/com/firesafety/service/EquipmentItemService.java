@@ -89,6 +89,17 @@ public interface EquipmentItemService extends IService<EquipmentItem> {
      */
     EquipmentItem completeInspection(Long id);
 
+    /** 下列动作由整改服务在持有器材行锁的同一事务中调用。 */
+    void holdForInspectionRemediation(EquipmentItem item);
+
+    void startRemediationMaintenance(EquipmentItem item, String reason);
+
+    void finishRemediationMaintenance(EquipmentItem item, MaintenanceFinishRequest request);
+
+    void releaseAfterReinspection(EquipmentItem item);
+
+    void referRemediationToScrap(EquipmentItem item, String reason, Long operatorId);
+
     /**
      * 标记待报废：在库/在用/维保中 → 待报废。
      */

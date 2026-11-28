@@ -1,16 +1,44 @@
 package com.firesafety.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.entity.PurchaseOrder;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
 
 /**
  * 采购订单 Mapper 接口
  */
 @Mapper
 public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
+
+    @Select("SELECT * FROM purchase_order WHERE id = #{id} AND deleted = 0 FOR UPDATE")
+    PurchaseOrder selectForReceipt(@Param("id") Long id);
+
+    @Select("""
+            <script>
+            SELECT o.* FROM purchase_order o
+            JOIN purchase_request r ON r.id = o.request_id AND r.deleted = 0
+            WHERE o.deleted = 0
+            <if test='status != null'>AND o.status = #{status}</if>
+            <choose>
+                <when test='locationIds.isEmpty()'>AND 1 = 0</when>
+                <otherwise>
+                    AND r.target_location_id IN
+                    <foreach collection='locationIds' item='locationId' open='(' separator=',' close=')'>
+                        #{locationId}
+                    </foreach>
+                </otherwise>
+            </choose>
+            ORDER BY o.order_time DESC, o.id DESC
+            </script>
+            """)
+    Page<PurchaseOrder> selectScopedPage(Page<PurchaseOrder> page, @Param("status") Integer status,
+                                         @Param("locationIds") List<Long> locationIds);
 
     /**
      * 物理删除订单（绕过 @TableLogic 软删除，直接从数据库删除）

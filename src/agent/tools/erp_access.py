@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
 from typing import Any, Iterator
 
 from langchain_mcp_adapters.interceptors import MCPToolCallRequest, MCPToolCallResult
 from langchain_core.tools import ToolException
+
+from agent.erp_read_grants import erp_mcp_token, issue_read_grant
 
 APPROVAL_TOOLS = frozenset({
     "equipment_transfer", "equipment_pending_scrap", "equipment_scrap",
@@ -25,6 +27,7 @@ class ErpRun:
     thread_id: str
     message_id: str | None
     approved_actions: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    read_grant: str | None = None
 
 
 _current_run: ContextVar[ErpRun | None] = ContextVar("erp_run", default=None)
@@ -64,16 +67,31 @@ def _canonical_args(args: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in args.items() if value is not None}
 
 
+def make_background_read_grant() -> str | None:
+    run = _current_run.get()
+    if run is None or not run.cookie:
+        return None
+    try:
+        cookie = SimpleCookie(run.cookie).get("myagent_session")
+    except CookieError:
+        return None
+    return issue_read_grant(cookie.value) if cookie else None
+
+
 async def apply_erp_access(
     request: MCPToolCallRequest,
     handler: Callable[[MCPToolCallRequest], Awaitable[MCPToolCallResult]],
 ) -> MCPToolCallResult:
-    token = os.getenv("FIRESAFETY_LAUNCH_MCP_TOKEN") or os.getenv("FIRESAFETY_MCP_TOKEN")
+    token = erp_mcp_token()
     if not token:
         raise ToolException("ERP 工具连接尚未配置。")
     headers = {"X-Firesafety-Mcp": token}
+    run = _current_run.get()
+    if run and run.cookie:
+        headers["Cookie"] = run.cookie
+    elif run and run.read_grant:
+        headers["X-Firesafety-Read-Grant"] = run.read_grant
     if request.name in WRITE_TOOLS:
-        run = _current_run.get()
         if run is None or not run.cookie:
             raise ToolException("登录后才能执行 ERP 写操作。")
         if request.name in APPROVAL_TOOLS:
@@ -83,7 +101,6 @@ async def apply_erp_access(
             run.approved_actions.remove(approved_action)
             headers["X-Firesafety-Approved"] = "1"
         headers.update({
-            "Cookie": run.cookie,
             "X-Firesafety-Agent-Tool": request.name,
             "X-Firesafety-Thread": run.thread_id,
         })

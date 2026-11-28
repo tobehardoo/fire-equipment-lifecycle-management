@@ -9,6 +9,7 @@ mcp = FastMCP(
     instructions=(
         "消防器材台账系统的业务工具集。"
         "risk_report 提供与合规看板一致的风险统计和器材明细。"
+        "remediation_overdue_list、location_coverage、compliance_trends 提供整改、点位配备和历史快照。"
         "regulation_search 提供可核验出处的法规条款摘要。"
         "查询类：equipment_search / equipment_detail / equipment_availability / "
         "model_query / location_query / supplier_query / todo_due_list / todo_overdue_list / "

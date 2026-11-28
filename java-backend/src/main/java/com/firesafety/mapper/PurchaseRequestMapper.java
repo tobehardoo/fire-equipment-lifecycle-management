@@ -10,6 +10,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
+
 /**
  * 采购申请 Mapper 接口
  */
@@ -33,11 +35,17 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
             + "WHERE r.deleted = 0 "
             + "<if test='status != null'> AND r.status = #{status} </if>"
             + "<if test='modelId != null'> AND r.model_id = #{modelId} </if>"
-            + "ORDER BY r.status ASC, r.create_time DESC"
+            + "<if test='locationIds != null'>"
+            + "  <choose><when test='locationIds.isEmpty()'>AND 1 = 0</when>"
+            + "  <otherwise>AND r.target_location_id IN "
+            + "    <foreach collection='locationIds' item='locationId' open='(' separator=',' close=')'>"
+            + "    #{locationId}</foreach></otherwise></choose></if>"
+            + " ORDER BY r.status ASC, r.create_time DESC "
             + "</script>")
     IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
                                               @Param("status") Integer status,
-                                              @Param("modelId") Long modelId);
+                                              @Param("modelId") Long modelId,
+                                              @Param("locationIds") List<Long> locationIds);
 
     /**
      * 条件审批：只有状态仍是"待审批"时才能落审批结论。

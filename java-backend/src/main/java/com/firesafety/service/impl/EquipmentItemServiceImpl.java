@@ -1,5 +1,7 @@
 package com.firesafety.service.impl;
 
+import com.firesafety.auth.BusinessAudit;
+import com.firesafety.auth.BusinessDataScope;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.firesafety.common.PageResult;
@@ -87,10 +89,13 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
      * <p>刻意不给待报废器材"回到在用"的入口：那条跃迁在业务上的含义是"复检合格"，
      * 而启用的定义是履历起点（CONTEXT.md），两者不是一回事，混用会让履历读不通。
      */
-    private static List<String> allowedActionsOf(Integer status) {
-        EquipmentStatusEnum current = EquipmentStatusEnum.getByCode(status);
+    private static List<String> allowedActionsOf(EquipmentItem item) {
+        EquipmentStatusEnum current = item.currentStatus();
         if (current == null) {
             return List.of();
+        }
+        if (item.hasInspectionHold()) {
+            return current == EquipmentStatusEnum.PENDING_SCRAP ? List.of("scrap") : List.of();
         }
         Set<EquipmentStatusEnum> targets = current.allowedTargets();
         List<String> actions = new ArrayList<>();
@@ -127,11 +132,14 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         }
 
         LocalDate today = LocalDate.now();
-        List<EquipmentItemView> rows = baseMapper.selectViewList(keyword, modelId, locationId, status);
+        BusinessDataScope scope = BusinessDataScope.current();
+        List<EquipmentItemView> rows = scope.restricted()
+                ? baseMapper.selectViewListInLocations(keyword, modelId, locationId, status, scope.locationIds())
+                : baseMapper.selectViewList(keyword, modelId, locationId, status);
         for (EquipmentItemView row : rows) {
             row.setRiskLevel(ComplianceRisk.classify(row, today, Todo.ALERT_WINDOW_DAYS).getCode());
             row.setDaysToDue(ComplianceRisk.daysToDue(row, today));
-            row.setAllowedActions(allowedActionsOf(row.getStatus()));
+            row.setAllowedActions(allowedActionsOf(row));
         }
         if (wantedRisk != null) {
             final String risk = wantedRisk;
@@ -159,6 +167,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         if (item == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "器材不存在");
         }
+        requireVisibleItem(item);
 
         EquipmentModel model = modelService.getById(item.getModelId());
         PlacementLocation location = item.getLocationId() == null
@@ -173,7 +182,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         LocalDate today = LocalDate.now();
         view.setRiskLevel(ComplianceRisk.classify(view, today, Todo.ALERT_WINDOW_DAYS).getCode());
         view.setDaysToDue(ComplianceRisk.daysToDue(view, today));
-        view.setAllowedActions(allowedActionsOf(view.getStatus()));
+        view.setAllowedActions(allowedActionsOf(view));
 
         EquipmentDetail detail = new EquipmentDetail();
         detail.setItem(view);
@@ -191,7 +200,8 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         if (modelId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "型号ID不能为空");
         }
-        return baseMapper.countByModelAndStatus(modelId, EquipmentStatusEnum.IN_USE.getCode(), locationId);
+        BusinessDataScope scope = BusinessDataScope.current();
+        return baseMapper.countAvailableInLocations(modelId, locationId, scope.restricted() ? scope.locationIds() : null);
     }
 
     @Override
@@ -208,6 +218,9 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     public EquipmentItem enable(Long id, Long locationId) {
         PlacementLocation location = requireLocation(locationId);
         EquipmentItem item = requireItem(id);
+        requireVisibleItem(item);
+        BusinessAudit.linkEquipment(id);
+        requireNoInspectionHold(item);
 
         return transition(item, EquipmentStatusEnum.IN_USE, LifecycleEventTypeEnum.ENABLED,
                 Map.of("locationCode", location.getLocationCode()),
@@ -222,7 +235,8 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem transfer(Long id, Long locationId) {
         PlacementLocation location = requireLocation(locationId);
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
+        requireNoInspectionHold(item);
 
         // 调拨不改变阶段，因此不走跃迁校验，但必须限制在用器材
         if (item.currentStatus() != EquipmentStatusEnum.IN_USE) {
@@ -249,7 +263,12 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem startMaintenance(Long id, String reason) {
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
+        requireNoInspectionHold(item);
+        return startMaintenance(item, reason);
+    }
+
+    private EquipmentItem startMaintenance(EquipmentItem item, String reason) {
         return transition(item, EquipmentStatusEnum.UNDER_MAINTENANCE,
                 LifecycleEventTypeEnum.MAINTENANCE_STARTED,
                 reason == null ? Map.of() : Map.of("reason", reason),
@@ -260,7 +279,13 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem finishMaintenance(Long id, MaintenanceFinishRequest request) {
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
+        requireNoInspectionHold(item);
+        return finishMaintenance(item, request, EquipmentStatusEnum.IN_USE);
+    }
+
+    private EquipmentItem finishMaintenance(EquipmentItem item, MaintenanceFinishRequest request,
+                                            EquipmentStatusEnum target) {
         if (item.currentStatus() != EquipmentStatusEnum.UNDER_MAINTENANCE) {
             throw new BusinessException("只有「维保中」器材可以完成维保，当前为「" + statusLabel(item) + "」");
         }
@@ -274,14 +299,14 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             item.setNextMaintenanceAt(item.getLastMaintenanceAt().toLocalDate()
                     .plusDays(model.getMaintenanceCycleDays()));
         }
-        item.setStatus(EquipmentStatusEnum.IN_USE.getCode());
+        item.setStatus(target.getCode());
         persist(item);
 
         // 先更新器材再写记录，这样记录上的"下次到期日"与器材上的值天然一致
         MaintenanceRecord record = null;
         if (request != null) {
             record = new MaintenanceRecord();
-            record.setItemId(id);
+            record.setItemId(item.getId());
             record.setMaintenanceType(request.getMaintenanceType() == null
                     ? MaintenanceRecord.TYPE_OTHER : request.getMaintenanceType());
             record.setPerformedAt(item.getLastMaintenanceAt());
@@ -298,11 +323,11 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
             detail.put("recordId", record.getId());
             detail.put("maintenanceType", record.getMaintenanceType());
         }
-        eventService.record(id, LifecycleEventTypeEnum.MAINTAINED, EquipmentStatusEnum.UNDER_MAINTENANCE,
-                EquipmentStatusEnum.IN_USE, detail);
+        eventService.record(item.getId(), LifecycleEventTypeEnum.MAINTAINED, EquipmentStatusEnum.UNDER_MAINTENANCE,
+                target, detail);
 
         // 维保做完，对应的维保待办自然消失
-        todoService.closePending(id, TodoTypeEnum.MAINTENANCE.getCode(),
+        todoService.closePending(item.getId(), TodoTypeEnum.MAINTENANCE.getCode(),
                 request == null ? null : request.getOperatorId());
         return item;
     }
@@ -310,20 +335,71 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem completeInspection(Long id) {
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
+        requireNoInspectionHold(item);
         EquipmentStatusEnum current = item.currentStatus();
         if (current != EquipmentStatusEnum.IN_USE) {
             throw new BusinessException("只有「在用」器材需要巡检，当前为「"
                     + statusLabel(item) + "」");
         }
 
-        item.setLastInspectionAt(LocalDateTime.now());
-        EquipmentModel model = modelService.getById(item.getModelId());
-        if (model != null && !model.isInspectionExempt()) {
-            item.setNextInspectionAt(LocalDate.now().plusDays(model.getInspectionCycleDays()));
-        }
+        advanceInspectionDate(item);
         persist(item);
         return item;
+    }
+
+    private void advanceInspectionDate(EquipmentItem item) {
+        LocalDateTime inspectedAt = LocalDateTime.now();
+        item.setLastInspectionAt(inspectedAt);
+        EquipmentModel model = modelService.getById(item.getModelId());
+        if (model != null && !model.isInspectionExempt()) {
+            item.setNextInspectionAt(inspectedAt.toLocalDate().plusDays(model.getInspectionCycleDays()));
+        }
+    }
+
+    @Override
+    public void holdForInspectionRemediation(EquipmentItem item) {
+        requireNoInspectionHold(item);
+        item.setInspectionHold(true);
+        persist(item);
+    }
+
+    @Override
+    public void startRemediationMaintenance(EquipmentItem item, String reason) {
+        requireInspectionHold(item);
+        if (item.currentStatus() != EquipmentStatusEnum.UNDER_MAINTENANCE) {
+            startMaintenance(item, reason);
+        }
+    }
+
+    @Override
+    public void finishRemediationMaintenance(EquipmentItem item, MaintenanceFinishRequest request) {
+        requireInspectionHold(item);
+        finishMaintenance(item, request, EquipmentStatusEnum.UNDER_MAINTENANCE);
+    }
+
+    @Override
+    public void releaseAfterReinspection(EquipmentItem item) {
+        requireInspectionHold(item);
+        if (item.getLocationId() == null) {
+            throw new BusinessException("器材未绑定点位，无法恢复在用");
+        }
+        if (item.isBeyondServiceLife(LocalDate.now())) {
+            throw new BusinessException("器材已超过报废期限，无法恢复在用");
+        }
+        if (item.currentStatus() != EquipmentStatusEnum.IN_USE) {
+            requireTransition(item, EquipmentStatusEnum.IN_USE);
+        }
+        item.setStatus(EquipmentStatusEnum.IN_USE.getCode());
+        item.setInspectionHold(false);
+        advanceInspectionDate(item);
+        persist(item);
+    }
+
+    @Override
+    public void referRemediationToScrap(EquipmentItem item, String reason, Long operatorId) {
+        requireInspectionHold(item);
+        markPendingScrap(item, reason, operatorId);
     }
 
     @Override
@@ -335,7 +411,12 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem markPendingScrap(Long id, String reason, Long operatorId) {
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
+        requireNoInspectionHold(item);
+        return markPendingScrap(item, reason, operatorId);
+    }
+
+    private EquipmentItem markPendingScrap(EquipmentItem item, String reason, Long operatorId) {
         EquipmentItem updated = transition(item, EquipmentStatusEnum.PENDING_SCRAP,
                 LifecycleEventTypeEnum.PENDING_SCRAP,
                 reason == null ? Map.of() : Map.of("reason", reason),
@@ -343,14 +424,14 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                 });
         // 进入报废流程后不再产生新的检验/维保待办；旧的也必须一并关闭，
         // 否则角标与列表里会留下永远处理不掉的"僵尸待办"。
-        closeScrapRelatedTodos(id, operatorId);
+        closeScrapRelatedTodos(item.getId(), operatorId);
         return updated;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem scrap(Long id, String reason) {
-        EquipmentItem item = requireItem(id);
+        EquipmentItem item = requireScopedItem(id);
 
         EquipmentItem updated = transition(item, EquipmentStatusEnum.SCRAPPED,
                 LifecycleEventTypeEnum.SCRAPPED,
@@ -358,6 +439,7 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
                 target -> {
                     // 报废后不再归属任何点位；最后位置记在履历里，供追溯
                     target.setLocationId(null);
+                    target.setInspectionHold(false);
                     target.setNextInspectionAt(null);
                     target.setNextMaintenanceAt(null);
                 });
@@ -444,10 +526,43 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         return item;
     }
 
+    private EquipmentItem requireScopedItem(Long id) {
+        EquipmentItem item = requireItem(id);
+        BusinessDataScope.current().requireLocation(item.getLocationId());
+        BusinessAudit.linkEquipment(id);
+        return item;
+    }
+
+    private void requireVisibleItem(EquipmentItem item) {
+        var scope = BusinessDataScope.current();
+        if (!scope.restricted()) {
+            return;
+        }
+        Long point = item.getLocationId();
+        if (point == null && item.currentStatus() == EquipmentStatusEnum.IN_STOCK
+                && item.getPurchaseOrderId() != null) {
+            point = baseMapper.selectStockTargetLocation(item.getPurchaseOrderId());
+        }
+        scope.requireLocation(point);
+    }
+
+    private void requireNoInspectionHold(EquipmentItem item) {
+        if (item.hasInspectionHold()) {
+            throw new BusinessException("器材已因巡检异常停用，请通过整改页面处理");
+        }
+    }
+
+    private void requireInspectionHold(EquipmentItem item) {
+        if (!item.hasInspectionHold()) {
+            throw new BusinessException("器材当前没有待处置的巡检异常");
+        }
+    }
+
     private PlacementLocation requireLocation(Long locationId) {
         if (locationId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "点位ID不能为空");
         }
+        BusinessDataScope.current().requireLocation(locationId);
         PlacementLocation location = locationService.getById(locationId);
         if (location == null) {
             throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "点位不存在");

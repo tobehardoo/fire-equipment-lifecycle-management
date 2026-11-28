@@ -1,9 +1,11 @@
 package com.firesafety.service.impl;
 
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.entity.EquipmentModel;
+import com.firesafety.entity.PlacementLocation;
 import com.firesafety.mapper.EquipmentItemMapper;
 import com.firesafety.mapper.LifecycleEventMapper;
 import com.firesafety.mapper.MaintenanceRecordMapper;
@@ -17,12 +19,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -69,6 +78,47 @@ class EquipmentMaintenanceTest {
         assertEquals(EquipmentStatusEnum.IN_USE, finished.currentStatus());
         assertEquals(inspectionDue, finished.getNextInspectionAt());
         assertEquals(finished.getLastMaintenanceAt().toLocalDate().plusDays(90), finished.getNextMaintenanceAt());
+    }
+
+    @Test
+    void canEnableStockAssignedToAPurchaseDestinationInScope() {
+        var item = item(EquipmentStatusEnum.IN_STOCK);
+        item.setLocationId(null);
+        item.setPurchaseOrderId(20L);
+        var point = new PlacementLocation();
+        point.setLocationCode("P-8");
+        when(itemMapper.selectById(1L)).thenReturn(item);
+        when(itemMapper.selectStockTargetLocation(20L)).thenReturn(8L);
+        when(locationService.getById(8L)).thenReturn(point);
+        when(itemMapper.updateById(item)).thenReturn(1);
+        var request = new MockHttpServletRequest();
+        request.setAttribute(BusinessDataScope.class.getName(), new BusinessDataScope(true, List.of(8L)));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            assertEquals(EquipmentStatusEnum.IN_USE, service.enable(1L, 8L).currentStatus());
+            assertEquals(8L, item.getLocationId());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void cannotEnableAnotherBuildingsStockIntoAnInScopePoint() {
+        var item = item(EquipmentStatusEnum.IN_STOCK);
+        item.setLocationId(null);
+        item.setPurchaseOrderId(20L);
+        when(itemMapper.selectById(1L)).thenReturn(item);
+        when(itemMapper.selectStockTargetLocation(20L)).thenReturn(9L);
+        when(locationService.getById(8L)).thenReturn(new PlacementLocation());
+        var request = new MockHttpServletRequest();
+        request.setAttribute(BusinessDataScope.class.getName(), new BusinessDataScope(true, List.of(8L)));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            assertEquals(403, assertThrows(BusinessException.class, () -> service.enable(1L, 8L)).getCode());
+            verify(itemMapper, never()).updateById(any(EquipmentItem.class));
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     private EquipmentItem item(EquipmentStatusEnum status) {

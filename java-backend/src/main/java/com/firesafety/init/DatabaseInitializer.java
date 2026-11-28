@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import javax.sql.DataSource;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 数据库初始化器。
@@ -34,7 +35,8 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final String SAMPLE_PASSWORD_HASH =
             "$2a$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW";
 
-    private static final String SCHEMA_LOCATION = "db/schema.sql";
+    private static final List<String> SCHEMA_LOCATIONS = List.of("db/schema.sql", "db/enterprise.sql",
+            "db/remediation.sql", "db/coverage.sql", "db/purchase-receipt.sql");
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;
@@ -76,9 +78,9 @@ public class DatabaseInitializer implements ApplicationRunner {
     private void applySchema() {
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
         populator.setSqlScriptEncoding("UTF-8");
-        populator.addScript(new ClassPathResource(SCHEMA_LOCATION));
+        SCHEMA_LOCATIONS.forEach(path -> populator.addScript(new ClassPathResource(path)));
         populator.execute(dataSource);
-        log.info("表结构已就绪（{}）", SCHEMA_LOCATION);
+        log.info("表结构已就绪（{}）", SCHEMA_LOCATIONS);
     }
 
     /**

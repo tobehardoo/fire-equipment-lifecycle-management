@@ -3,6 +3,7 @@ package com.firesafety.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiptView;
 import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.PurchaseRequestView;
@@ -57,6 +58,8 @@ public interface PurchaseFlowService {
      * 查询采购单行。
      */
     List<OrderLine> lines(Long orderId);
+
+    PageResult<PurchaseReceiptView> pageReceipts(Long orderId, long current, long size);
 
     /**
      * 收货：为每一台器材生成编号并入库。

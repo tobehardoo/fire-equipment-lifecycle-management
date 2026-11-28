@@ -39,7 +39,7 @@ description: >
 - 启用（20→30）需要点位；启用后系统自动算出下次检验日期。
 - 调拨只改点位，不改阶段，且只有在用器材可调拨。
 - 巡检（`inspection_submit`）不改阶段，但会顺延检验日期并关闭待办；
-  判定异常时必须写清问题，器材会转入待报废。
+  判定异常时必须写清问题。器材暂停计入可用台数，由安全员在整改记录中决定处置并安排复验。
 - **报废两步**：先 `equipment_pending_scrap`，再 `equipment_scrap`。
   跳过第一步一定失败，这是设计。
 
@@ -52,7 +52,7 @@ description: >
 2. `purchase_order_convert`：批准后转单，需要供应商；
 3. `purchase_order_receive`：收货，把一条明细展开成 N 台带编号的器材。
 
-`purchase_order_receive` 是生成资产的唯一动作，执行前必须用 `purchase_order_lines`
+执行 `purchase_order_receive` 前必须用 `purchase_order_lines`
 确认"这张单要收几台什么型号"。
 
 ## 5. 结果怎么讲

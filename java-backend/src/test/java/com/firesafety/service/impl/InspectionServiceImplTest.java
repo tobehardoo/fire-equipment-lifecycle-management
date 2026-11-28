@@ -7,6 +7,7 @@ import com.firesafety.entity.InspectionRecord;
 import com.firesafety.entity.Todo;
 import com.firesafety.mapper.InspectionRecordMapper;
 import com.firesafety.service.EquipmentItemService;
+import com.firesafety.service.InspectionRemediationService;
 import com.firesafety.service.LifecycleEventService;
 import com.firesafety.service.TodoService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -46,6 +52,9 @@ class InspectionServiceImplTest {
 
     @Mock
     private InspectionRecordMapper recordMapper;
+
+    @Mock
+    private InspectionRemediationService remediationService;
 
     @InjectMocks
     private InspectionServiceImpl service;
@@ -129,6 +138,24 @@ class InspectionServiceImplTest {
         assertEquals(9L, record.getInspectorId());
         verify(recordMapper).insert(record);
         verify(itemService).completeInspection(1L);
+        verify(todoService).closePending(1L, "INSPECTION", 9L);
+    }
+
+    @Test
+    void abnormalInspectionClosesItsTodoWithoutDecidingToScrap() {
+        InspectionRequest request = requestForTodo();
+        request.setResult(InspectionRecord.RESULT_ABNORMAL);
+        request.setAnomalyDesc("压力指示异常");
+        when(itemService.getOne(any())).thenReturn(inUseItem());
+        when(todoService.getById(2L)).thenReturn(inspectionTodo(Todo.STATUS_PENDING));
+        when(remediationService.register(any(), any(), isNull())).thenReturn(35L);
+
+        InspectionRecord record = service.submit(request);
+
+        assertEquals(2L, record.getTodoId());
+        assertEquals(35L, record.getRemediationId());
+        verify(remediationService).register(any(), eq(record), isNull());
+        verify(itemService, never()).markPendingScrap(anyLong(), anyString(), anyLong());
         verify(todoService).closePending(1L, "INSPECTION", 9L);
     }
 

@@ -4,9 +4,11 @@ import type { EquipmentDetail } from "../api/equipment";
 import { fetchDetail } from "../api/equipment";
 import { LIFECYCLE_STATUS_LABELS } from "@shared/src/risk";
 import RiskBadge from "./RiskBadge.vue";
+import { REMEDIATION_EVENT_LABELS } from "../api/remediation";
 
 const props = defineProps<{ open: boolean; itemId: number | null }>();
 const emit = defineEmits<{ (event: "update:open", value: boolean): void }>();
+const adminBase = import.meta.env.BASE_URL;
 
 const detail = ref<EquipmentDetail | null>(null);
 const loading = ref(false);
@@ -22,6 +24,7 @@ const EVENT_LABELS: Record<string, string> = {
   INSPECTED: "巡检",
   PENDING_SCRAP: "标记待报废",
   SCRAPPED: "报废",
+  ...REMEDIATION_EVENT_LABELS,
 };
 
 function statusText(code: number | null | undefined) {
@@ -39,6 +42,14 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   locationCode: "点位编码",
   applicant: "申请人",
   reason: "理由",
+  recordId: "记录编号",
+  inspectionId: "巡检记录编号",
+  anomalyDesc: "异常说明",
+  disposition: "处置方式",
+  assigneeId: "责任人编号",
+  dueDate: "完成期限",
+  note: "说明",
+  passed: "复验通过",
 };
 
 /** 履历 detail 是后端存的 JSON 快照，直接铺在界面上不好读，拆成"键: 值"。 */
@@ -98,6 +109,10 @@ watch(
         <RiskBadge :risk="detail.item.riskLevel" />
       </header>
 
+      <p v-if="detail.item.inspectionHold" class="held-status">巡检异常停用</p>
+      <a class="label-link" :href="`${adminBase}mobile-inspection?equipmentNo=${encodeURIComponent(detail.item.equipmentNo)}`">
+        扫码巡检与器材标签
+      </a>
       <dl class="facts">
         <div><dt>点位</dt><dd>{{ detail.item.locationName ?? "未绑定点位" }}</dd></div>
         <div><dt>阶段</dt><dd>{{ statusText(detail.item.status) }}</dd></div>
@@ -128,6 +143,10 @@ watch(
             <div v-if="event.detail" class="event-detail">
               <div v-for="line in detailLines(event.detail)" :key="line">{{ line }}</div>
             </div>
+            <a v-if="event.relatedType === 'INSPECTION_REMEDIATION' && event.relatedId"
+              :href="`${adminBase}remediations?caseId=${event.relatedId}`">
+              查看整改记录
+            </a>
           </div>
         </li>
       </ol>
@@ -171,6 +190,15 @@ watch(
   padding: var(--space-4) 0;
   border-top: 1px solid var(--color-line);
   border-bottom: 1px solid var(--color-line);
+}
+.held-status {
+  color: var(--risk-over);
+  font-size: var(--text-sm);
+}
+.label-link {
+  display: inline-block;
+  margin-bottom: var(--space-3);
+  color: var(--color-brand);
 }
 .facts dt {
   font-size: var(--text-xs);

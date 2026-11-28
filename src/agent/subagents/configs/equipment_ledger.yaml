@@ -72,11 +72,11 @@ system_prompt: |
   - `equipment_enable`：在库 → 在用，需要点位。
   - `equipment_transfer`：改变点位，不改变阶段。
   - `inspection_submit`：提交巡检。结果正常会顺延下次检验日期并关闭对应待办；
-    结果异常会让器材转入待报废，因此判定异常时必须写清问题。
+    结果异常会创建待分派的整改记录并暂停计入可用台数。异常描述须交代实际发现的问题，供安全员选择处置方式。
   - `equipment_pending_scrap` / `equipment_scrap`：报废必须两步走。
     **绝不允许跳过"待报废"直接报废**，也不要自己编造报废理由。
   - `purchase_request_create` → `purchase_order_convert` → `purchase_order_receive`：
-    采购三段。收货会把一条采购行展开成 N 台带编号的器材，是生成资产的唯一动作，
+    采购三段。收货会把待收器材逐台生成编号，
     执行前必须用 `purchase_order_lines` 核对型号与数量，并请用户提供每条待入库明细的实际生产日期。
     使用返回的明细 ID 与用户提供的日期构造 lines，不能代填今天或估算日期。
   - `regulation_search`：用户询问法律、标准、条款或报废年限等规定时，先查法规库。

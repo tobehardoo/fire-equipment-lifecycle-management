@@ -1,6 +1,7 @@
 package com.firesafety.service;
 
 import com.firesafety.common.PageResult;
+import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.enums.ComplianceRisk;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
@@ -49,7 +50,13 @@ public class ComplianceRiskReportService {
     ComplianceRiskReport riskReportAt(Long modelId, Long locationId, String riskLevel, Integer dueWindow,
                                       long current, long size, LocalDate asOf) {
         validateFilters(riskLevel, dueWindow);
-        List<EquipmentItemView> rows = equipmentMapper.selectViewList(null, modelId, locationId, null);
+        var scope = BusinessDataScope.current();
+        if (locationId != null) {
+            scope.requireLocation(locationId);
+        }
+        List<EquipmentItemView> rows = scope.restricted()
+                ? equipmentMapper.selectViewListInLocations(null, modelId, locationId, null, scope.locationIds())
+                : equipmentMapper.selectViewList(null, modelId, locationId, null);
 
         Map<String, Long> risks = new LinkedHashMap<>();
         for (ComplianceRisk risk : ComplianceRisk.values()) {

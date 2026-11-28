@@ -1,6 +1,7 @@
 package com.firesafety.controller;
 
 import com.firesafety.auth.BusinessWrite;
+import com.firesafety.auth.BusinessDataScope;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
@@ -52,6 +53,7 @@ public class PlacementLocationController {
     @Operation(summary = "获取单个点位")
     @GetMapping("/get/{id}")
     public Result<PlacementLocation> getById(@Parameter(description = "点位ID") @PathVariable Long id) {
+        BusinessDataScope.current().requireLocation(id);
         PlacementLocation location = locationService.getById(id);
         if (location == null) {
             return Result.error(ResultCode.DATA_NOT_EXISTS);

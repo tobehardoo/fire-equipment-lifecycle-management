@@ -73,10 +73,10 @@ it("巡检员从待办提交异常巡检时填写原因，由服务端闭合待�
 it("采购员在采购单明细填写实际生产日期后确认入库并看到生成的编号", async () => {
   const order = { id: 2, orderNumber: "PO-002", status: 30, supplierId: 1 };
   let received = false;
-  const fetcher = vi.fn((url: string) => {
+  const fetcher = vi.fn((url: string, _options?: RequestInit) => {
     if (url.startsWith("/api/purchase-orders/page?")) return apiResponse(page(received ? [] : [order]));
     if (url === "/api/purchase-orders/2/lines") return apiResponse([
-      { id: 7, modelId: 1, quantity: 2, inboundQuantity: 0 },
+      { id: 7, modelId: 1, quantity: 2, inboundQuantity: received ? 2 : 0 },
     ]);
     if (url === "/api/equipment-models/list") return apiResponse([{ id: 1, name: "手提式干粉灭火器" }]);
     if (url.startsWith("/api/suppliers/page?")) return apiResponse(page([{ id: 1, name: "示例供应商" }]));
@@ -86,6 +86,8 @@ it("采购员在采购单明细填写实际生产日期后确认入库并看到�
         orderNumber: "PO-002",
         status: 40,
         generated: 2,
+        rejected: 0,
+        receiptId: 13,
         equipmentNumbers: ["FE-2026-0001", "FE-2026-0002"],
       });
     }
@@ -103,10 +105,12 @@ it("采购员在采购单明细填写实际生产日期后确认入库并看到�
   await button(wrapper, "确认入库").trigger("click");
   await flushPromises();
 
-  expect(fetcher).toHaveBeenCalledWith("/api/purchase-orders/2/receive", expect.objectContaining({
-    method: "POST",
-    body: JSON.stringify({ lines: [{ lineId: 7, producedAt: "2025-10-13" }] }),
-  }));
+  const request = fetcher.mock.calls.find(([url]) => url === "/api/purchase-orders/2/receive");
+  expect(request?.[1]?.method).toBe("POST");
+  expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    receiptKey: expect.any(String),
+    batches: [{ lineId: 7, producedAt: "2025-10-13", acceptedQuantity: 2, rejectedQuantity: 0 }],
+  });
   expect(wrapper.text()).toContain("FE-2026-0001");
   expect(wrapper.text()).toContain("FE-2026-0002");
 });

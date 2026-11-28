@@ -31,15 +31,31 @@ public class LifecycleEventServiceImpl implements LifecycleEventService {
     public void record(Long itemId, LifecycleEventTypeEnum eventType,
                        EquipmentStatusEnum from, EquipmentStatusEnum to,
                        Map<String, Object> detail) {
+        record(itemId, eventType, from, to, BusinessActor.currentId(), null, null, detail);
+    }
+
+    @Override
+    public Long recordRemediation(Long itemId, long remediationId, LifecycleEventTypeEnum eventType,
+                                  EquipmentStatusEnum from, EquipmentStatusEnum to, Long operatorId,
+                                  Map<String, Object> detail) {
+        return record(itemId, eventType, from, to, operatorId, "INSPECTION_REMEDIATION", remediationId, detail);
+    }
+
+    private Long record(Long itemId, LifecycleEventTypeEnum eventType,
+                        EquipmentStatusEnum from, EquipmentStatusEnum to, Long operatorId,
+                        String relatedType, Long relatedId, Map<String, Object> detail) {
         LifecycleEvent event = new LifecycleEvent();
         event.setItemId(itemId);
         event.setEventType(eventType.getCode());
         event.setFromStatus(from == null ? null : from.getCode());
         event.setToStatus(to == null ? null : to.getCode());
         event.setOccurredAt(LocalDateTime.now());
-        event.setOperatorId(BusinessActor.currentId());
+        event.setOperatorId(operatorId);
+        event.setRelatedType(relatedType);
+        event.setRelatedId(relatedId);
         event.setDetail(toJson(detail));
         eventMapper.insert(event);
+        return event.getId();
     }
 
     private String toJson(Map<String, Object> detail) {

@@ -18,7 +18,7 @@ from mcp_server.server_config import JAVA_API_BASE_URL
 _SAFE_ERP_MESSAGE = re.compile(r"^(?!.*(?:password|token|authorization|secret)).{1,240}$", re.IGNORECASE | re.DOTALL)
 _ERP_HEADERS = {
     "cookie", "x-firesafety-mcp", "x-firesafety-agent-tool", "x-firesafety-approved",
-    "x-firesafety-thread", "x-firesafety-message", "x-firesafety-tool-call",
+    "x-firesafety-thread", "x-firesafety-message", "x-firesafety-tool-call", "x-firesafety-read-grant",
 }
 
 

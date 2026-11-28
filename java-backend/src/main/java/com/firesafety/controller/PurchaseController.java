@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiptView;
 import com.firesafety.dto.PurchaseReceiveRequest;
 import com.firesafety.dto.PurchaseRequestCreateRequest;
 import com.firesafety.dto.PurchaseRequestView;
@@ -103,7 +104,15 @@ public class PurchaseController {
         return Result.success(purchaseFlowService.lines(id));
     }
 
-    @Operation(summary = "收货：逐台生成器材编号并入库")
+    @Operation(summary = "分页查询收货记录")
+    @GetMapping("/purchase-orders/{id}/receipts")
+    public Result<PageResult<PurchaseReceiptView>> receipts(
+            @PathVariable Long id, @RequestParam(defaultValue = "1") long current,
+            @RequestParam(defaultValue = "10") long size) {
+        return Result.success(purchaseFlowService.pageReceipts(id, current, size));
+    }
+
+    @Operation(summary = "登记到货批次并将合格器材逐台入库")
     @PostMapping("/purchase-orders/{id}/receive")
     @BusinessWrite("purchaser")
     public Result<Map<String, Object>> receive(

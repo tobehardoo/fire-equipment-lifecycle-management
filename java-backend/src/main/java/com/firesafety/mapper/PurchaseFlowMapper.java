@@ -1,8 +1,11 @@
 package com.firesafety.mapper;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.dto.OrderLine;
+import com.firesafety.dto.PurchaseReceiptRow;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -39,17 +42,11 @@ public interface PurchaseFlowMapper {
             + "FROM order_detail WHERE order_id = #{orderId} AND deleted = 0 ORDER BY id")
     List<OrderLine> selectLines(@Param("orderId") Long orderId);
 
-    /**
-     * 原子抢占收货权：只有状态仍为"采购中"时才能改成"已入库"。
-     *
-     * <p>返回 1 表示本事务抢到了独占权，可以继续生成器材；
-     * 返回 0 说明另一个并发收货已经抢先，调用方必须整体放弃。
-     * 仅靠"先 SELECT 判断再 updateById"在 READ COMMITTED 下挡不住并发双收。
-     */
+    /** 全部明细收齐后完成采购单，调用方已锁定订单。 */
     @Update("UPDATE purchase_order SET status = #{receivedStatus}, "
             + "actual_delivery_date = #{today}, update_time = now() "
             + "WHERE id = #{orderId} AND deleted = 0 AND status = #{purchasingStatus}")
-    int claimForReceive(@Param("orderId") Long orderId,
+    int completeReceipt(@Param("orderId") Long orderId,
                         @Param("purchasingStatus") Integer purchasingStatus,
                         @Param("receivedStatus") Integer receivedStatus,
                         @Param("today") java.time.LocalDate today);
@@ -58,8 +55,30 @@ public interface PurchaseFlowMapper {
      * 累加已入库数量。
      */
     @Update("UPDATE order_detail SET inbound_quantity = inbound_quantity + #{delta}, "
-            + "update_time = now() WHERE id = #{lineId} AND deleted = 0")
+            + "update_time = now() WHERE id = #{lineId} AND deleted = 0 "
+            + "AND inbound_quantity + #{delta} <= quantity")
     int addInboundQuantity(@Param("lineId") Long lineId, @Param("delta") int delta);
+
+    @Insert("""
+            INSERT INTO purchase_receipt (order_id, receipt_key, request_hash, received_at,
+                                          received_by, order_status, batches)
+            VALUES (#{orderId}, #{receiptKey}, #{requestHash}, #{receivedAt},
+                    #{receivedBy}, #{orderStatus}, CAST(#{batchesJson} AS jsonb))
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
+    int insertReceipt(PurchaseReceiptRow receipt);
+
+    @Select("""
+            SELECT id, request_hash, received_at, received_by, order_status, CAST(batches AS text) AS batches_json
+            FROM purchase_receipt WHERE order_id = #{orderId} AND receipt_key = #{receiptKey}
+            """)
+    PurchaseReceiptRow findReceipt(@Param("orderId") Long orderId, @Param("receiptKey") String receiptKey);
+
+    @Select("""
+            SELECT id, received_at, received_by, order_status, CAST(batches AS text) AS batches_json
+            FROM purchase_receipt WHERE order_id = #{orderId} ORDER BY id DESC
+            """)
+    Page<PurchaseReceiptRow> pageReceipts(Page<PurchaseReceiptRow> page, @Param("orderId") Long orderId);
 
     /**
      * 取下一个器材编号序号。

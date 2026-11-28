@@ -13,6 +13,9 @@ description: >
 
 tools:
   - risk_report
+  - remediation_overdue_list
+  - location_coverage
+  - compliance_trends
   - todo_due_list
   - todo_overdue_list
   - todo_count
@@ -36,6 +39,9 @@ system_prompt: |
 
   - `risk_report`：获取查询日期、范围内器材总数、风险分布、临期档位及点位汇总。
     下钻编号时按风险或临期档位分页查询明细，汇总数字沿用接口字段。
+  - `remediation_overdue_list`：确认超期整改及受影响的点位、器材与负责人。以清单分页总数为准。
+  - `location_coverage`：查看各点位按类别的应配、可用和缺口，包含没有器材的已登记点位。
+  - `compliance_trends`：查询按期巡检、整改超期和配备缺口的历史快照。没有采集的日期保持缺失。
 
   - `todo_due_list` / `todo_overdue_list`：待办清单。超期是合规事件，
     必须在报告中单列，不能与"还有几天到期"混在一起统计。

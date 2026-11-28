@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from langchain_core.tools import ToolException
 from langchain_mcp_adapters.interceptors import MCPToolCallRequest
 
-from agent.tools.erp_access import ErpRun, apply_erp_access, approved_actions, erp_run
+from agent.erp_read_grants import issue_read_grant, verify_read_grant
+from agent.tools.erp_access import ErpRun, apply_erp_access, approved_actions, erp_run, make_background_read_grant
 from api.chat import app
 
 
@@ -43,13 +44,15 @@ class AgentErpAccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(headers["X-Firesafety-Thread"], "thread")
         self.assertEqual(headers["X-Firesafety-Message"], "message")
 
-    async def test_service_read_does_not_forward_session(self) -> None:
+    async def test_user_initiated_read_forwards_the_business_session(self) -> None:
         request = MCPToolCallRequest("todo_overdue_list", {}, "erp-api")
         handler = AsyncMock()
         with patch.dict("os.environ", {"FIRESAFETY_MCP_TOKEN": "test-key"}):
             with erp_run(ErpRun("myagent_session=test", "thread", None)):
                 await apply_erp_access(request, handler)
-        self.assertEqual(handler.call_args.args[0].headers, {"X-Firesafety-Mcp": "test-key"})
+        self.assertEqual(handler.call_args.args[0].headers, {
+            "X-Firesafety-Mcp": "test-key", "Cookie": "myagent_session=test",
+        })
 
     async def test_launcher_key_survives_blank_dotenv_value(self) -> None:
         request = MCPToolCallRequest("todo_due_list", {}, "erp-api")
@@ -57,6 +60,30 @@ class AgentErpAccessTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"FIRESAFETY_MCP_TOKEN": "", "FIRESAFETY_LAUNCH_MCP_TOKEN": "test-key"}):
             await apply_erp_access(request, handler)
         self.assertEqual(handler.call_args.args[0].headers, {"X-Firesafety-Mcp": "test-key"})
+
+    async def test_async_read_grant_does_not_carry_cookie_or_write_permission(self) -> None:
+        handler = AsyncMock()
+        with patch.dict("os.environ", {"FIRESAFETY_MCP_TOKEN": "test-key"}):
+            with erp_run(ErpRun("myagent_session=unique-test-session", "thread", None)):
+                grant = make_background_read_grant()
+            self.assertIsNotNone(grant)
+            self.assertNotIn("unique-test-session", grant)
+            self.assertIsNotNone(verify_read_grant(grant))
+            self.assertIsNone(verify_read_grant(f"{'0' * 64}.{grant.split('.', 1)[1]}"))
+            with erp_run(ErpRun("", "", None, read_grant=grant)):
+                await apply_erp_access(MCPToolCallRequest("risk_report", {}, "erp-api"), handler)
+                with self.assertRaises(ToolException):
+                    await apply_erp_access(MCPToolCallRequest("inspection_submit", {}, "erp-api"), handler)
+        self.assertEqual(handler.call_args.args[0].headers, {
+            "X-Firesafety-Mcp": "test-key", "X-Firesafety-Read-Grant": grant,
+        })
+
+    def test_background_grant_expires(self) -> None:
+        with patch.dict("os.environ", {"FIRESAFETY_MCP_TOKEN": "test-key"}):
+            with patch("agent.erp_read_grants.time.time", return_value=10_000):
+                grant = issue_read_grant("test-session")
+            with patch("agent.erp_read_grants.time.time", return_value=12_000):
+                self.assertIsNone(verify_read_grant(grant))
 
 
 class ChatAccessTests(unittest.TestCase):

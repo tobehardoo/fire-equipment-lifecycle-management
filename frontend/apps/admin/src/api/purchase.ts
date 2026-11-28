@@ -66,6 +66,24 @@ export interface OrderReceipt {
   status: number;
   generated: number;
   equipmentNumbers: string[];
+  rejected: number;
+  receiptId: number;
+}
+
+export interface ReceiptBatch {
+  lineId: number;
+  producedAt?: string;
+  acceptedQuantity: number;
+  rejectedQuantity: number;
+  rejectionReason?: string;
+}
+
+export interface OrderReceiptRecord {
+  id: number;
+  receivedAt: string;
+  receivedBy: number | null;
+  orderStatus: number;
+  batches: (ReceiptBatch & { equipmentNumbers: string[] })[];
 }
 
 export function fetchOrders(query: {
@@ -80,8 +98,12 @@ export function fetchOrderLines(id: number): Promise<OrderLine[]> {
   return requestResult<OrderLine[]>(`/api/purchase-orders/${id}/lines`);
 }
 
-export async function receiveOrder(id: number, lines: { lineId: number; producedAt: string }[]) {
-  const result = await postJson<ApiResult<OrderReceipt>>(`/api/purchase-orders/${id}/receive`, { lines });
+export function fetchOrderReceipts(id: number, current: number): Promise<PageResult<OrderReceiptRecord>> {
+  return requestResult<PageResult<OrderReceiptRecord>>(`/api/purchase-orders/${id}/receipts?${toQuery({ current, size: 10 })}`);
+}
+
+export async function receiveOrder(id: number, receiptKey: string, batches: ReceiptBatch[]) {
+  const result = await postJson<ApiResult<OrderReceipt>>(`/api/purchase-orders/${id}/receive`, { receiptKey, batches });
   return unwrap(result);
 }
 
