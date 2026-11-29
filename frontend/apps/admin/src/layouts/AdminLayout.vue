@@ -28,6 +28,8 @@ const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
 const navItems: Array<{ to: string; label: string; permission?: Permission; permissions?: Permission[] }> = [
+  { to: "/facility-operations", label: "设施运行与停用" },
+  { to: "/facility-catalog", label: "消防设施档案" },
   { to: "/equipment", label: "器材台账" },
   { to: "/purchase-requests", label: "采购申请" },
   {

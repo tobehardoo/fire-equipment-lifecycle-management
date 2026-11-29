@@ -22,6 +22,18 @@ const router = createRouter({
       children: [
         { path: "", redirect: "/equipment" },
         {
+          path: "facility-operations",
+          name: "facility-operations",
+          component: () => import("../views/FacilityOperationsView.vue"),
+          meta: { title: "设施运行与停用" },
+        },
+        {
+          path: "facility-catalog",
+          name: "facility-catalog",
+          component: () => import("../views/FacilityCatalogView.vue"),
+          meta: { title: "消防设施档案" },
+        },
+        {
           path: "equipment",
           name: "equipment",
           component: () => import("../views/EquipmentLedgerView.vue"),

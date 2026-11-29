@@ -1,4 +1,4 @@
-"""只读台账风险快照与器材明细。"""
+"""只读器材合规与消防设施运营查询。"""
 
 from typing import Annotated, Any, Literal
 
@@ -70,3 +70,25 @@ def register_compliance_tools(mcp: FastMCP) -> None:
             params["locationId"] = location_id
         client = ctx.request_context.lifespan_context["http_client"]
         return await request_erp(client, "GET", "/compliance/trends", params=params)
+
+    @mcp.tool(name="facility_outage_board")
+    async def facility_outage_board(
+        ctx: Context,
+        building: Annotated[str, Field(min_length=1, max_length=50)] | None = None,
+        area_id: Annotated[int, Field(gt=0)] | None = None,
+    ) -> dict[str, Any]:
+        """查询设施现场状态、区域尚未解除的影响来源、处置负责人和各记录的审批进度。"""
+        filters = {"building": building, "areaId": area_id}
+        client = ctx.request_context.lifespan_context["http_client"]
+        areas = await request_erp(client, "GET", "/facility-cases/board",
+                                  params={key: value for key, value in filters.items() if value is not None})
+        return {"areas": areas}
+
+    @mcp.tool(name="facility_outage_detail")
+    async def facility_outage_detail(
+        ctx: Context,
+        case_id: Annotated[int, Field(gt=0)],
+    ) -> dict[str, Any]:
+        """按设施停用事项 ID 查询实际影响、计划版本、审批和复验时间线及证据编号。"""
+        client = ctx.request_context.lifespan_context["http_client"]
+        return await request_erp(client, "GET", f"/facility-cases/{case_id}")

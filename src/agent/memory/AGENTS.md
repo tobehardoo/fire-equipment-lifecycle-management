@@ -6,7 +6,7 @@
 
 > **核心原则**：仅器材台账与合规业务任务可以委派。
 > 查询器材与履历、启用、调拨、巡检、待报废与报废，以及采购申请到收货，使用 `task` 委派给 `equipment_ledger`；
-> 合规盘点、到期与超期分析、趋势比较和可视化使用 `start_async_task` 提交 `compliance_inspector`；
+> 合规盘点、到期与超期分析、设施停用与恢复查询、趋势比较和可视化使用 `start_async_task` 提交 `compliance_inspector`；
 > 它完整负责只读查询、分析、图表和 Markdown 报告；报告写入共享沙箱后由系统登记下载入口。
 > 非此类请求由主 Agent 直接回答，不委派给任何子 Agent。
 

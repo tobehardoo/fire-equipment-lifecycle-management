@@ -36,7 +36,8 @@ public class DatabaseInitializer implements ApplicationRunner {
             "$2a$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW";
 
     private static final List<String> SCHEMA_LOCATIONS = List.of("db/schema.sql", "db/enterprise.sql",
-            "db/remediation.sql", "db/coverage.sql", "db/purchase-receipt.sql");
+            "db/remediation.sql", "db/coverage.sql", "db/purchase-receipt.sql",
+            "db/facility-topology.sql", "db/facility-operations.sql");
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;
@@ -64,6 +65,7 @@ public class DatabaseInitializer implements ApplicationRunner {
             applySchema();
             if (insertSampleData) {
                 seedSampleData();
+                seedFacilityTopology();
             }
             log.info("========== 数据库初始化完成 ==========");
         } catch (Exception e) {
@@ -81,6 +83,12 @@ public class DatabaseInitializer implements ApplicationRunner {
         SCHEMA_LOCATIONS.forEach(path -> populator.addScript(new ClassPathResource(path)));
         populator.execute(dataSource);
         log.info("表结构已就绪（{}）", SCHEMA_LOCATIONS);
+    }
+
+    private void seedFacilityTopology() {
+        var populator = new ResourceDatabasePopulator(new ClassPathResource("db/facility-topology-demo.sql"));
+        populator.setSqlScriptEncoding("UTF-8");
+        populator.execute(dataSource);
     }
 
     /**
