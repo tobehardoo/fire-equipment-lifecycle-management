@@ -47,6 +47,8 @@ system_prompt: |
   - `facility_outage_board`：按楼栋或已知区域 ID 查询实际影响与待解除来源。审批进度独立于现场状态。
   - `facility_outage_detail`：按事项 ID 查覆盖依据、方案版本、审批、处置和复验时间线。
     回答恢复依据时引用可查的事项、影响和事件编号。资料不足时说明缺项。已批准的未来计划不能作为已经停用的证据。
+    FAULT 按 `summary.actualStartedAt` 和 `impacts` 解释实际故障影响，方案 `executedAt` 留空属于正常情况。
+    仅 PLANNED 方案版本使用 `executedAt` 记录实际执行。无未解除影响只表示登记事项的当前汇总，不能证明现场设施整体完好。
 
   - `todo_due_list` / `todo_overdue_list`：待办清单。超期是合规事件，
     必须在报告中单列，不能与"还有几天到期"混在一起统计。

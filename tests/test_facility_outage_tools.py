@@ -46,5 +46,7 @@ class FacilityOutageToolTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"code": 200, "data": detail})
 
         async with Client(_server(respond)) as client:
+            detail_tool = next(tool for tool in await client.list_tools() if tool.name == "facility_outage_detail")
+            self.assertIn("FAULT 的实际影响依据 summary.actualStartedAt", detail_tool.description or "")
             result = await client.call_tool("facility_outage_detail", {"case_id": 17})
         self.assertEqual(result.data, detail)

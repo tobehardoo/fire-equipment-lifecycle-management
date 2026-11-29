@@ -89,6 +89,10 @@ def register_compliance_tools(mcp: FastMCP) -> None:
         ctx: Context,
         case_id: Annotated[int, Field(gt=0)],
     ) -> dict[str, Any]:
-        """按设施停用事项 ID 查询实际影响、计划版本、审批和复验时间线及证据编号。"""
+        """按设施停用事项 ID 查询实际影响、方案版本和复验证据。
+
+        FAULT 的实际影响依据 summary.actualStartedAt 和 impacts，方案 executedAt 为空是正常的。
+        PLANNED 的版本 executedAt 记录实际执行，批准本身不改变现场状态。
+        """
         client = ctx.request_context.lifespan_context["http_client"]
         return await request_erp(client, "GET", f"/facility-cases/{case_id}")
