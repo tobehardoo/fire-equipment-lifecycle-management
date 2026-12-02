@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, reactive, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { message } from "ant-design-vue";
 import { routeLocationKey } from "vue-router";
 import type { Option } from "../api/equipment";
 import { loadOptions } from "../api/equipment";
@@ -14,8 +14,10 @@ import {
 } from "../api/purchase";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
+import TablePager from "../components/TablePager.vue";
 
 const { can } = useRole();
+const [messageApi, messageHolder] = message.useMessage();
 const route = inject(routeLocationKey, null);
 
 const INITIAL_QUERY = { status: null as number | null };
@@ -39,6 +41,16 @@ const statusOptions = Object.entries(REQUEST_STATUS_LABELS).map(([code, label]) 
   value: Number(code),
   label,
 }));
+const columns = [
+  { title: "申请单号", dataIndex: "requestNo", key: "requestNo", width: 164 },
+  { title: "器材型号", dataIndex: "modelName", key: "modelName", width: 190, ellipsis: true },
+  { title: "数量", dataIndex: "quantity", key: "quantity", width: 76, align: "right" as const },
+  { title: "申请原因", dataIndex: "reason", key: "reason", width: 104 },
+  { title: "目标点位", dataIndex: "locationName", key: "locationName", width: 150, ellipsis: true },
+  { title: "状态", dataIndex: "status", key: "status", width: 96 },
+  { title: "申请人", dataIndex: "applicantName", key: "applicantName", width: 110 },
+  { title: "申请时间", dataIndex: "createTime", key: "createTime", width: 140 },
+];
 
 onMounted(async () => {
   await load();
@@ -48,7 +60,7 @@ onMounted(async () => {
     locations.value = options.locations;
     await openCoverageDraft();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "无法载入采购选项");
+    messageApi.error(cause instanceof Error ? cause.message : "无法载入采购选项");
   }
 });
 
@@ -91,7 +103,7 @@ async function openCoverageDraft() {
   const gap = point?.requirements.find((entry) => entry.category === categoryCode);
   const category = coverage.categories.find((entry) => entry.code === categoryCode);
   if (!point || !gap || gap.gapCount < 1 || !category) {
-    ElMessage.info("该点位当前没有此类别的配备缺口");
+    messageApi.info("该点位当前没有此类别的配备缺口");
     return;
   }
   openCreate();
@@ -114,10 +126,10 @@ async function submit() {
       remark: form.remark || undefined,
     });
     dialog.open = false;
-    ElMessage.success("申请已提交，等待审批");
+    messageApi.success("申请已提交，等待审批");
     await load();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "提交失败");
+    messageApi.error(cause instanceof Error ? cause.message : "提交失败");
   } finally {
     dialog.loading = false;
   }
@@ -131,100 +143,80 @@ function timeText(value?: string | null) {
 <template>
   <section>
     <div class="toolbar">
-      <el-select v-model="query.status" placeholder="申请状态" clearable style="width: 150px">
-        <el-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value" />
-      </el-select>
-      <el-button type="primary" plain @click="search()">查询</el-button>
-      <el-button text @click="reset()">重置</el-button>
+      <a-select v-model:value="query.status" placeholder="申请状态" allow-clear style="width: 150px"
+        @clear="query.status = null">
+        <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
+      </a-select>
+      <a-button type="primary" ghost @click="search()">查询</a-button>
+      <a-button type="link" @click="reset()">重置</a-button>
       <span class="spacer"></span>
-      <el-button v-if="can('request.create')" type="primary" @click="openCreate">发起采购申请</el-button>
+      <a-button v-if="can('request.create')" type="primary" @click="openCreate">发起采购申请</a-button>
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
 
     <div class="table-wrap">
-      <el-table v-loading="loading" :data="rows" style="width: 100%">
-        <el-table-column label="申请单号" width="164">
-          <template #default="{ row }"><span class="num">{{ row.requestNo }}</span></template>
-        </el-table-column>
-        <el-table-column prop="modelName" label="器材型号" min-width="190" show-overflow-tooltip />
-        <el-table-column label="数量" width="76" align="right">
-          <template #default="{ row }"><span class="num">{{ row.quantity }}</span></template>
-        </el-table-column>
-        <el-table-column label="申请原因" width="104">
-          <template #default="{ row }">{{ REQUEST_REASON_LABELS[row.reason] ?? row.reason }}</template>
-        </el-table-column>
-        <el-table-column label="目标点位" min-width="150">
-          <template #default="{ row }">{{ row.locationName ?? "—" }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="96">
-          <template #default="{ row }">
-            <span class="status" :data-status="row.status">{{ REQUEST_STATUS_LABELS[row.status] ?? row.status }}</span>
+      <a-table :columns="columns" :data-source="rows" :loading="loading" :pagination="false"
+        :scroll="{ x: 'max-content' }" row-key="id">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'requestNo'"><span class="num">{{ record.requestNo }}</span></template>
+          <template v-else-if="column.key === 'quantity'"><span class="num">{{ record.quantity }}</span></template>
+          <template v-else-if="column.key === 'reason'">{{ REQUEST_REASON_LABELS[record.reason] ?? record.reason }}</template>
+          <template v-else-if="column.key === 'locationName'">{{ record.locationName ?? "—" }}</template>
+          <template v-else-if="column.key === 'status'">
+            <span class="status" :data-status="record.status">{{ REQUEST_STATUS_LABELS[record.status] ?? record.status }}</span>
           </template>
-        </el-table-column>
-        <el-table-column label="申请人" width="110">
-          <template #default="{ row }">{{ row.applicantName ?? "—" }}</template>
-        </el-table-column>
-        <el-table-column label="申请时间" width="140">
-          <template #default="{ row }"><span class="num">{{ timeText(row.createTime) }}</span></template>
-        </el-table-column>
-      </el-table>
+          <template v-else-if="column.key === 'applicantName'">{{ record.applicantName ?? "—" }}</template>
+          <template v-else-if="column.key === 'createTime'"><span class="num">{{ timeText(record.createTime) }}</span></template>
+        </template>
+      </a-table>
     </div>
 
-    <div class="pager">
-      <el-pagination
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="size"
-        :page-sizes="[10, 20, 50]"
-        @current-change="goPage"
-        @size-change="changeSize"
-      />
-    </div>
+    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
-    <el-dialog v-model="dialog.open" title="发起采购申请" width="460px" :close-on-click-modal="false">
-      <el-form label-position="top">
-        <el-form-item label="器材型号">
-          <el-select v-model="form.modelId" placeholder="选择型号" filterable style="width: 100%">
-            <el-option v-for="m in formModels" :key="m.id" :label="m.name" :value="m.id" />
-          </el-select>
-        </el-form-item>
-        <p v-if="draftCategory && !formModels.length" class="error">
-          还未维护「{{ draftCategory.label }}」类别的器材型号。
-        </p>
-        <el-form-item label="数量">
-          <el-input-number v-model="form.quantity" :min="1" :max="999" style="width: 100%" />
-        </el-form-item>
-        <el-form-item label="申请原因">
-          <el-select v-model="form.reason" style="width: 100%">
-            <el-option
+    <a-modal v-model:open="dialog.open" title="发起采购申请" :width="460" :mask-closable="false">
+      <a-form layout="vertical">
+        <a-form-item label="器材型号">
+          <a-select v-model:value="form.modelId" placeholder="选择型号" show-search option-filter-prop="label" style="width: 100%">
+            <a-select-option v-for="m in formModels" :key="m.id" :label="m.name" :value="m.id">{{ m.name }}</a-select-option>
+          </a-select>
+          <div v-if="draftCategory && !formModels.length" class="error">
+            还未维护「{{ draftCategory.label }}」类别的器材型号。
+          </div>
+        </a-form-item>
+        <a-form-item label="数量">
+          <a-input-number v-model:value="form.quantity" :min="1" :max="999" style="width: 100%" />
+        </a-form-item>
+        <a-form-item label="申请原因">
+          <a-select v-model:value="form.reason" style="width: 100%">
+            <a-select-option
               v-for="(label, code) in REQUEST_REASON_LABELS"
               :key="code"
               :label="label"
               :value="Number(code)"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item :label="draftCategory ? '补配点位' : '目标点位（可选）'">
-          <el-select v-model="form.targetLocationId" placeholder="选定后入库即可绑定"
-            :clearable="!draftCategory" :disabled="Boolean(draftCategory)" style="width: 100%">
-            <el-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" type="textarea" :rows="2" placeholder="补充说明" />
-        </el-form-item>
-      </el-form>
+            >{{ label }}</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item :label="draftCategory ? '补配点位' : '目标点位（可选）'">
+          <a-select v-model:value="form.targetLocationId" placeholder="选定后入库即可绑定"
+            :allow-clear="!draftCategory" :disabled="Boolean(draftCategory)"
+            style="width: 100%" @clear="form.targetLocationId = null">
+            <a-select-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="备注">
+          <a-textarea v-model:value="form.remark" :rows="2" placeholder="补充说明" />
+        </a-form-item>
+      </a-form>
 
       <template #footer>
-        <el-button @click="dialog.open = false">取消</el-button>
-        <el-button type="primary" :loading="dialog.loading" :disabled="!canSubmit" @click="submit">
+        <a-button @click="dialog.open = false">取消</a-button>
+        <a-button type="primary" :loading="dialog.loading" :disabled="!canSubmit" @click="submit">
           提交
-        </el-button>
+        </a-button>
       </template>
-    </el-dialog>
+    </a-modal>
+    <component :is="messageHolder" />
   </section>
 </template>
 
@@ -249,15 +241,6 @@ function timeText(value?: string | null) {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   overflow: hidden;
-}
-:deep(.el-table th.el-table__cell) {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: var(--tracking-label);
-  color: var(--color-ink-4);
-}
-:deep(.el-table td.el-table__cell) {
-  padding: 11px 0;
 }
 .status {
   font-size: var(--text-xs);
@@ -284,10 +267,5 @@ function timeText(value?: string | null) {
 .status[data-status="40"] {
   color: var(--color-ink-3);
   background: var(--color-bg-sunken);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
 }
 </style>

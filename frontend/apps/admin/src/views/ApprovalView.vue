@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { message } from "ant-design-vue";
 import type { PurchaseRequestView, SupplierOption } from "../api/purchase";
 import {
   approveRequest,
@@ -14,8 +14,10 @@ import {
 import { sourceLabel } from "@shared/src/role";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
+import TablePager from "../components/TablePager.vue";
 
 const { can } = useRole();
+const [messageApi, messageHolder] = message.useMessage();
 
 // 默认视图按角色分流：审批人看"待审批"，采购员看"已批准（可转单）"。
 // 两者共用这个页面，但第一眼看到的应该是"我能做的那件事"。
@@ -34,6 +36,16 @@ const statusOptions = Object.entries(REQUEST_STATUS_LABELS).map(([code, label]) 
   value: Number(code),
   label,
 }));
+const columns = [
+  { title: "申请单号", dataIndex: "requestNo", key: "requestNo", width: 164 },
+  { title: "器材型号", dataIndex: "modelName", key: "modelName", width: 180, ellipsis: true },
+  { title: "数量", dataIndex: "quantity", key: "quantity", width: 72, align: "right" as const },
+  { title: "申请原因", dataIndex: "reason", key: "reason", width: 100 },
+  { title: "申请人", dataIndex: "applicantName", key: "applicantName", width: 104 },
+  { title: "状态", dataIndex: "status", key: "status", width: 92 },
+  { title: "申请时间", dataIndex: "createTime", key: "createTime", width: 136 },
+  { title: "操作", key: "action", width: 176, align: "right" as const },
+];
 
 const suppliers = ref<SupplierOption[]>([]);
 
@@ -59,6 +71,10 @@ function openDrawer(row: PurchaseRequestView) {
   drawer.open = true;
 }
 
+function customRow(record: PurchaseRequestView) {
+  return { onClick: () => openDrawer(record) };
+}
+
 function openDecision(row: PurchaseRequestView, mode: "approve" | "reject") {
   decision.mode = mode;
   decision.reason = "";
@@ -70,23 +86,23 @@ function openDecision(row: PurchaseRequestView, mode: "approve" | "reject") {
 async function submitDecision() {
   if (!drawer.row || !can("request.approve")) return;
   if (decision.mode === "reject" && !canReject.value) {
-    ElMessage.warning("驳回必须填写理由");
+    messageApi.warning("驳回必须填写理由");
     return;
   }
   decision.loading = true;
   try {
     if (decision.mode === "approve") {
       await approveRequest(drawer.row.id);
-      ElMessage.success("已批准");
+      messageApi.success("已批准");
     } else {
       await rejectRequest(drawer.row.id, decision.reason.trim());
-      ElMessage.success("已驳回");
+      messageApi.success("已驳回");
     }
     decision.open = false;
     drawer.open = false;
     await load();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "操作失败");
+    messageApi.error(cause instanceof Error ? cause.message : "操作失败");
   } finally {
     decision.loading = false;
   }
@@ -104,10 +120,10 @@ async function submitConvert() {
   try {
     const order = await convertRequest(convertDialog.row.id, convertDialog.supplierId);
     convertDialog.open = false;
-    ElMessage.success(`已转采购单 ${order.orderNumber}`);
+    messageApi.success(`已转采购单 ${order.orderNumber}`);
     await load();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "转单失败");
+    messageApi.error(cause instanceof Error ? cause.message : "转单失败");
   } finally {
     convertDialog.loading = false;
   }
@@ -121,81 +137,61 @@ function timeText(value?: string | null) {
 <template>
   <section>
     <div class="toolbar">
-      <el-select v-model="query.status" placeholder="申请状态" clearable style="width: 150px">
-        <el-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value" />
-      </el-select>
-      <el-button type="primary" plain @click="search()">查询</el-button>
-      <el-button text @click="reset()">重置</el-button>
+      <a-select v-model:value="query.status" placeholder="申请状态" allow-clear style="width: 150px"
+        @clear="query.status = null">
+        <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
+      </a-select>
+      <a-button type="primary" ghost @click="search()">查询</a-button>
+      <a-button type="link" @click="reset()">重置</a-button>
       <span class="hint">共 {{ total }} 条</span>
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
 
     <div class="table-wrap">
-      <el-table v-loading="loading" :data="rows" style="width: 100%" @row-click="openDrawer">
-        <el-table-column label="申请单号" width="164">
-          <template #default="{ row }"><span class="num">{{ row.requestNo }}</span></template>
-        </el-table-column>
-        <el-table-column prop="modelName" label="器材型号" min-width="180" show-overflow-tooltip />
-        <el-table-column label="数量" width="72" align="right">
-          <template #default="{ row }"><span class="num">{{ row.quantity }}</span></template>
-        </el-table-column>
-        <el-table-column label="申请原因" width="100">
-          <template #default="{ row }">{{ REQUEST_REASON_LABELS[row.reason] ?? row.reason }}</template>
-        </el-table-column>
-        <el-table-column label="申请人" width="104">
-          <template #default="{ row }">{{ row.applicantName ?? "—" }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="92">
-          <template #default="{ row }">
-            <span class="status" :data-status="row.status">
-              {{ REQUEST_STATUS_LABELS[row.status] ?? row.status }}
+      <a-table class="approval-table" :columns="columns" :data-source="rows" :loading="loading" :pagination="false"
+        :scroll="{ x: 'max-content' }" :custom-row="customRow" row-key="id">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'requestNo'"><span class="num">{{ record.requestNo }}</span></template>
+          <template v-else-if="column.key === 'quantity'"><span class="num">{{ record.quantity }}</span></template>
+          <template v-else-if="column.key === 'reason'">{{ REQUEST_REASON_LABELS[record.reason] ?? record.reason }}</template>
+          <template v-else-if="column.key === 'applicantName'">{{ record.applicantName ?? "—" }}</template>
+          <template v-else-if="column.key === 'status'">
+            <span class="status" :data-status="record.status">
+              {{ REQUEST_STATUS_LABELS[record.status] ?? record.status }}
             </span>
           </template>
-        </el-table-column>
-        <el-table-column label="申请时间" width="136">
-          <template #default="{ row }"><span class="num">{{ timeText(row.createTime) }}</span></template>
-        </el-table-column>
-        <el-table-column label="操作" width="176" align="right">
-          <template #default="{ row }">
-            <template v-if="row.status === 10 && can('request.approve')">
-              <el-button text type="primary" size="small" @click.stop="openDecision(row, 'approve')">
-                通过
-              </el-button>
-              <el-button text type="danger" size="small" @click.stop="openDecision(row, 'reject')">
-                驳回
-              </el-button>
+          <template v-else-if="column.key === 'createTime'"><span class="num">{{ timeText(record.createTime) }}</span></template>
+          <template v-else-if="column.key === 'action'">
+            <template v-if="record.status === 10 && can('request.approve')">
+              <a-button type="link" size="small" @click.stop="openDecision(record, 'approve')">通过</a-button>
+              <a-button type="link" size="small" danger @click.stop="openDecision(record, 'reject')">驳回</a-button>
             </template>
-            <el-button
-              v-else-if="row.status === 20 && can('request.convert')"
-              text
-              type="primary"
+            <a-button
+              v-else-if="record.status === 20 && can('request.convert')"
+              type="link"
               size="small"
-              @click.stop="openConvert(row)"
+              @click.stop="openConvert(record)"
             >
               转采购单
-            </el-button>
+            </a-button>
             <span v-else class="no-action">—</span>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </a-table>
     </div>
 
-    <div class="pager">
-      <el-pagination
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="size"
-        :page-sizes="[10, 20, 50]"
-        @current-change="goPage"
-        @size-change="changeSize"
-      />
-    </div>
+    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
     <!-- 决策前先看全：不可逆动作不在表格行里点（ADR 0005 的取向） -->
-    <el-drawer v-model="drawer.open" size="440px" :with-header="false">
+    <a-drawer
+      :open="drawer.open"
+      :width="440"
+      :closable="false"
+      :header-style="{ display: 'none' }"
+      :body-style="{ padding: '24px' }"
+      @close="drawer.open = false"
+    >
       <template v-if="drawer.row">
         <header class="drawer-head">
           <div>
@@ -221,75 +217,75 @@ function timeText(value?: string | null) {
 
         <div class="drawer-actions">
           <template v-if="drawer.row.status === 10 && can('request.approve')">
-            <el-button type="primary" @click="openDecision(drawer.row, 'approve')">通过</el-button>
-            <el-button plain type="danger" @click="openDecision(drawer.row, 'reject')">驳回</el-button>
+            <a-button type="primary" @click="openDecision(drawer.row, 'approve')">通过</a-button>
+            <a-button danger @click="openDecision(drawer.row, 'reject')">驳回</a-button>
           </template>
-          <el-button
+          <a-button
             v-else-if="drawer.row.status === 20 && can('request.convert')"
             type="primary"
             @click="openConvert(drawer.row)"
           >
             转采购单
-          </el-button>
+          </a-button>
           <span v-else class="no-action">当前状态无可执行动作</span>
         </div>
       </template>
-    </el-drawer>
+    </a-drawer>
 
-    <el-dialog
-      v-model="decision.open"
+    <a-modal
+      v-model:open="decision.open"
       :title="decision.mode === 'approve' ? '批准采购申请' : '驳回采购申请'"
-      width="420px"
-      :close-on-click-modal="false"
+      :width="420"
+      :mask-closable="false"
     >
       <p class="dialog-target">
         {{ drawer.row?.requestNo }} · {{ drawer.row?.modelName }} × {{ drawer.row?.quantity }}
       </p>
-      <el-form v-if="decision.mode === 'reject'" label-position="top">
-        <el-form-item label="驳回理由（必填，≤500 字）">
-          <el-input
-            v-model="decision.reason"
-            type="textarea"
+      <a-form v-if="decision.mode === 'reject'" layout="vertical">
+        <a-form-item label="驳回理由（必填，≤500 字）">
+          <a-textarea
+            v-model:value="decision.reason"
             :rows="3"
-            maxlength="500"
-            show-word-limit
+            :maxlength="500"
+            show-count
             placeholder="说明不批准的原因"
           />
-        </el-form-item>
-      </el-form>
+        </a-form-item>
+      </a-form>
       <p v-else class="confirm-text">批准后申请进入"已批准"，可由采购员转为采购单。</p>
 
       <template #footer>
-        <el-button @click="decision.open = false">取消</el-button>
-        <el-button
+        <a-button @click="decision.open = false">取消</a-button>
+        <a-button
           type="primary"
           :loading="decision.loading"
           :disabled="decision.mode === 'reject' && !canReject"
           @click="submitDecision"
         >
           确认
-        </el-button>
+        </a-button>
       </template>
-    </el-dialog>
+    </a-modal>
 
-    <el-dialog v-model="convertDialog.open" title="转采购单" width="420px" :close-on-click-modal="false">
+    <a-modal v-model:open="convertDialog.open" title="转采购单" :width="420" :mask-closable="false">
       <p class="dialog-target">
         {{ convertDialog.row?.requestNo }} · {{ convertDialog.row?.modelName }} × {{ convertDialog.row?.quantity }}
       </p>
-      <el-form label-position="top">
-        <el-form-item label="供应商">
-          <el-select v-model="convertDialog.supplierId" placeholder="选择供应商" filterable style="width: 100%">
-            <el-option v-for="s in suppliers" :key="s.id" :label="s.name" :value="s.id" />
-          </el-select>
-        </el-form-item>
-      </el-form>
+      <a-form layout="vertical">
+        <a-form-item label="供应商">
+          <a-select v-model:value="convertDialog.supplierId" placeholder="选择供应商" show-search option-filter-prop="label" style="width: 100%">
+            <a-select-option v-for="s in suppliers" :key="s.id" :label="s.name" :value="s.id">{{ s.name }}</a-select-option>
+          </a-select>
+        </a-form-item>
+      </a-form>
       <template #footer>
-        <el-button @click="convertDialog.open = false">取消</el-button>
-        <el-button type="primary" :loading="convertDialog.loading" :disabled="!canConvert" @click="submitConvert">
+        <a-button @click="convertDialog.open = false">取消</a-button>
+        <a-button type="primary" :loading="convertDialog.loading" :disabled="!canConvert" @click="submitConvert">
           确认转单
-        </el-button>
+        </a-button>
       </template>
-    </el-dialog>
+    </a-modal>
+    <component :is="messageHolder" />
   </section>
 </template>
 
@@ -316,16 +312,7 @@ function timeText(value?: string | null) {
   border-radius: var(--radius-md);
   overflow: hidden;
 }
-:deep(.el-table th.el-table__cell) {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: var(--tracking-label);
-  color: var(--color-ink-4);
-}
-:deep(.el-table td.el-table__cell) {
-  padding: 11px 0;
-}
-:deep(.el-table__row) {
+.approval-table :deep(.ant-table-tbody > tr) {
   cursor: pointer;
 }
 .status {
@@ -353,11 +340,6 @@ function timeText(value?: string | null) {
 .status[data-status="40"] {
   color: var(--color-ink-3);
   background: var(--color-bg-sunken);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
 }
 .drawer-head {
   display: flex;

@@ -91,11 +91,13 @@ watch(
 </script>
 
 <template>
-  <el-drawer
-    :model-value="open"
-    size="480px"
-    :with-header="false"
-    @update:model-value="emit('update:open', $event)"
+  <a-drawer
+    :open="open"
+    :width="480"
+    :closable="false"
+    :header-style="{ display: 'none' }"
+    :body-style="{ padding: '24px' }"
+    @close="emit('update:open', false)"
   >
     <div v-if="loading" class="state">加载中…</div>
     <div v-else-if="error" class="state error">{{ error }}</div>
@@ -152,7 +154,7 @@ watch(
       </ol>
       <p v-else class="empty">暂无履历</p>
     </div>
-  </el-drawer>
+  </a-drawer>
 </template>
 
 <style scoped>

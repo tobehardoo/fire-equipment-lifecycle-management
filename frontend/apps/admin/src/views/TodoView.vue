@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { ElMessage } from "element-plus";
+import { message } from "ant-design-vue";
 import { encodeInspectionPhoto, submitInspection, type InspectionResult } from "../api/inspection";
 import type { TodoView } from "../api/todo";
 import {
@@ -16,9 +16,11 @@ import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import InspectionDraftInput from "../components/InspectionDraftInput.vue";
+import TablePager from "../components/TablePager.vue";
 
 const badge = useTodoBadgeStore();
 const { can } = useRole();
+const [messageApi, messageHolder] = message.useMessage();
 
 // 默认只看待处理：待办页的第一屏应该是"现在该做什么"
 const INITIAL_QUERY = {
@@ -44,6 +46,17 @@ const statusOptions = Object.entries(TODO_STATUS_LABELS).map(([code, label]) => 
   value: Number(code),
   label,
 }));
+const columns = [
+  { title: "优先级", dataIndex: "priority", key: "priority", width: 108 },
+  { title: "器材编号", dataIndex: "equipmentNo", key: "equipmentNo", width: 150 },
+  { title: "器材型号", dataIndex: "modelName", key: "modelName", width: 180, ellipsis: true },
+  { title: "点位", dataIndex: "locationName", key: "locationName", width: 150, ellipsis: true },
+  { title: "应做处置", dataIndex: "todoType", key: "todoType", width: 118 },
+  { title: "截止日", dataIndex: "dueDate", key: "dueDate", width: 116 },
+  { title: "来源", dataIndex: "source", key: "source", width: 92 },
+  { title: "状态", dataIndex: "status", key: "status", width: 92 },
+  { title: "操作", key: "action", width: 110, align: "right" as const },
+];
 
 const handling = reactive({ id: null as number | null });
 const detailItemId = ref<number | null>(null);
@@ -95,7 +108,7 @@ async function saveInspection() {
       ...(inspection.fromDraft ? { source: "AGENT_DRAFT" as const } : {}),
     });
     inspection.open = false;
-    ElMessage.success("巡检记录已提交");
+    messageApi.success("巡检记录已提交");
     showEquipment(row.itemId);
     await Promise.all([load(), badge.refresh()]);
   } catch (cause) {
@@ -110,11 +123,11 @@ async function handle(row: TodoView) {
   handling.id = row.id;
   try {
     await handleTodo(row.id);
-    ElMessage.success("已处理");
+    messageApi.success("已处理");
     await load();
     await badge.refresh();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : "处理失败");
+    messageApi.error(cause instanceof Error ? cause.message : "处理失败");
   } finally {
     handling.id = null;
   }
@@ -129,102 +142,78 @@ function dueText(row: TodoView) {
 <template>
   <section>
     <div class="toolbar">
-      <el-select v-model="query.status" placeholder="状态" clearable style="width: 120px">
-        <el-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value" />
-      </el-select>
-      <el-select v-model="query.todoType" placeholder="待办类型" clearable style="width: 150px">
-        <el-option v-for="t in typeOptions" :key="t.value" :label="t.label" :value="t.value" />
-      </el-select>
-      <el-select v-model="query.priority" placeholder="优先级" clearable style="width: 150px">
-        <el-option v-for="p in priorityOptions" :key="p.value" :label="p.label" :value="p.value" />
-      </el-select>
-      <el-button type="primary" plain @click="search()">查询</el-button>
-      <el-button text @click="reset()">重置</el-button>
+      <a-select v-model:value="query.status" placeholder="状态" allow-clear style="width: 120px"
+        @clear="query.status = null">
+        <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
+      </a-select>
+      <a-select v-model:value="query.todoType" placeholder="待办类型" allow-clear style="width: 150px"
+        @clear="query.todoType = null">
+        <a-select-option v-for="t in typeOptions" :key="t.value" :label="t.label" :value="t.value">{{ t.label }}</a-select-option>
+      </a-select>
+      <a-select v-model:value="query.priority" placeholder="优先级" allow-clear style="width: 150px"
+        @clear="query.priority = null">
+        <a-select-option v-for="p in priorityOptions" :key="p.value" :label="p.label" :value="p.value">{{ p.label }}</a-select-option>
+      </a-select>
+      <a-button type="primary" ghost @click="search()">查询</a-button>
+      <a-button type="link" @click="reset()">重置</a-button>
       <span class="hint">待处理 {{ badge.pending }} 条</span>
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
 
     <div class="table-wrap">
-      <el-table v-loading="loading" :data="rows" style="width: 100%">
-        <el-table-column label="优先级" width="108">
-          <template #default="{ row }">
-            <span class="priority" :data-priority="row.priority">{{ PRIORITY_LABELS[row.priority] ?? row.priority }}</span>
+      <a-table :columns="columns" :data-source="rows" :loading="loading" :pagination="false"
+        :scroll="{ x: 'max-content' }" row-key="id">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'priority'">
+            <span class="priority" :data-priority="record.priority">{{ PRIORITY_LABELS[record.priority] ?? record.priority }}</span>
           </template>
-        </el-table-column>
-        <el-table-column label="器材编号" width="150">
-          <template #default="{ row }">
-            <el-button v-if="row.equipmentNo" text size="small" type="primary" class="num" @click="showEquipment(row.itemId)">
-              {{ row.equipmentNo }}
-            </el-button>
+          <template v-else-if="column.key === 'equipmentNo'">
+            <a-button v-if="record.equipmentNo" type="link" size="small" class="num" @click="showEquipment(record.itemId)">
+              {{ record.equipmentNo }}
+            </a-button>
             <span v-else>—</span>
           </template>
-        </el-table-column>
-        <el-table-column prop="modelName" label="器材型号" min-width="180" show-overflow-tooltip />
-        <el-table-column label="点位" min-width="150" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.locationName ?? "未绑定点位" }}</template>
-        </el-table-column>
-        <el-table-column label="应做处置" width="118">
-          <template #default="{ row }">{{ TODO_TYPE_LABELS[row.todoType] ?? row.todoType }}</template>
-        </el-table-column>
-        <el-table-column label="截止日" width="116">
-          <template #default="{ row }"><span class="num">{{ dueText(row) }}</span></template>
-        </el-table-column>
-        <el-table-column label="来源" width="92">
-          <template #default="{ row }">{{ sourceLabel(row.source) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="92">
-          <template #default="{ row }">
-            <span class="status" :data-status="row.status">{{ TODO_STATUS_LABELS[row.status] ?? row.status }}</span>
+          <template v-else-if="column.key === 'locationName'">{{ record.locationName ?? "未绑定点位" }}</template>
+          <template v-else-if="column.key === 'todoType'">{{ TODO_TYPE_LABELS[record.todoType] ?? record.todoType }}</template>
+          <template v-else-if="column.key === 'dueDate'"><span class="num">{{ dueText(record) }}</span></template>
+          <template v-else-if="column.key === 'source'">{{ sourceLabel(record.source) }}</template>
+          <template v-else-if="column.key === 'status'">
+            <span class="status" :data-status="record.status">{{ TODO_STATUS_LABELS[record.status] ?? record.status }}</span>
           </template>
-        </el-table-column>
-        <el-table-column label="操作" width="110" align="right">
-          <template #default="{ row }">
-            <el-button
-              v-if="row.status === 0 && row.todoType === 'INSPECTION' && can('inspection.submit')"
-              text
-              type="primary"
+          <template v-else-if="column.key === 'action'">
+            <a-button
+              v-if="record.status === 0 && record.todoType === 'INSPECTION' && can('inspection.submit')"
+              type="link"
               size="small"
-              @click="openInspection(row)"
+              @click="openInspection(record)"
             >
               记录巡检
-            </el-button>
-            <el-button
-              v-else-if="row.status === 0 && row.todoType !== 'INSPECTION' && can('todo.handle')"
-              text
-              type="primary"
+            </a-button>
+            <a-button
+              v-else-if="record.status === 0 && record.todoType !== 'INSPECTION' && can('todo.handle')"
+              type="link"
               size="small"
-              :loading="handling.id === row.id"
-              @click="handle(row)"
+              :loading="handling.id === record.id"
+              @click="handle(record)"
             >
               处理
-            </el-button>
+            </a-button>
             <span v-else class="no-action">—</span>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </a-table>
     </div>
 
-    <div class="pager">
-      <el-pagination
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="size"
-        :page-sizes="[10, 20, 50]"
-        @current-change="goPage"
-        @size-change="changeSize"
-      />
-    </div>
+    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
-    <el-dialog
-      v-model="inspection.open"
+    <a-modal
+      v-model:open="inspection.open"
       title="记录巡检"
       width="min(480px, 92vw)"
-      :close-on-click-modal="false"
-      :close-on-press-escape="!inspection.saving"
-      :show-close="!inspection.saving"
+      :mask-closable="false"
+      :keyboard="!inspection.saving"
+      :closable="!inspection.saving"
     >
       <p class="inspection-target">
         <strong class="num">{{ inspection.row?.equipmentNo ?? "器材" }}</strong>
@@ -254,14 +243,15 @@ function dueText(row: TodoView) {
       <p v-if="inspection.result === 2" class="inspection-warning">提交后将生成整改记录，器材暂停计入可用台数。</p>
       <p v-if="inspection.error" class="error" role="alert">{{ inspection.error }}</p>
       <template #footer>
-        <el-button :disabled="inspection.saving" @click="inspection.open = false">取消</el-button>
-        <el-button type="primary" :loading="inspection.saving" :disabled="!canSubmitInspection" @click="saveInspection">
+        <a-button :disabled="inspection.saving" @click="inspection.open = false">取消</a-button>
+        <a-button type="primary" :loading="inspection.saving" :disabled="!canSubmitInspection" @click="saveInspection">
           提交巡检
-        </el-button>
+        </a-button>
       </template>
-    </el-dialog>
+    </a-modal>
 
     <EquipmentDetailDrawer v-model:open="detailOpen" :item-id="detailItemId" />
+    <component :is="messageHolder" />
   </section>
 </template>
 
@@ -287,15 +277,6 @@ function dueText(row: TodoView) {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   overflow: hidden;
-}
-:deep(.el-table th.el-table__cell) {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: var(--tracking-label);
-  color: var(--color-ink-4);
-}
-:deep(.el-table td.el-table__cell) {
-  padding: 11px 0;
 }
 .priority {
   font-size: var(--text-xs);
@@ -330,11 +311,6 @@ function dueText(row: TodoView) {
 .no-action {
   font-size: var(--text-sm);
   color: var(--color-ink-4);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
 }
 .inspection-target,
 .inspection-result {

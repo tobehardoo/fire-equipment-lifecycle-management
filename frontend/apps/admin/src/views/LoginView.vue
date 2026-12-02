@@ -31,32 +31,30 @@ async function submit() {
       <h1 class="title">消防器材管理</h1>
       <p class="sub">全生命周期台账 · 安全合规系统</p>
 
-      <el-form label-position="top" size="large" @submit.prevent="submit">
-        <el-form-item label="账号">
-          <el-input v-model="form.account" placeholder="请输入账号" autocomplete="username" />
-        </el-form-item>
-        <el-form-item label="密码">
-          <el-input
-            v-model="form.password"
-            type="password"
+      <a-form layout="vertical" size="large" @submit.prevent="submit">
+        <a-form-item label="账号">
+          <a-input v-model:value="form.account" placeholder="请输入账号" autocomplete="username" />
+        </a-form-item>
+        <a-form-item label="密码">
+          <a-input-password
+            v-model:value="form.password"
             placeholder="请输入密码"
             autocomplete="current-password"
-            show-password
             @keyup.enter="submit"
           />
-        </el-form-item>
-      </el-form>
+        </a-form-item>
+      </a-form>
 
-      <el-alert
+      <a-alert
         v-if="auth.error"
-        :title="auth.error"
+        :message="auth.error"
         type="error"
         :closable="false"
         show-icon
         class="alert"
       />
 
-      <el-button
+      <a-button
         type="primary"
         size="large"
         class="submit"
@@ -65,7 +63,7 @@ async function submit() {
         @click="submit"
       >
         登录
-      </el-button>
+      </a-button>
       <p class="hint">角色由业务库决定，管理员改角色后刷新页面即生效。</p>
     </div>
   </div>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch, inject } from "vue";
 import { routeLocationKey } from "vue-router";
-import { ElMessage } from "element-plus";
+import { message } from "ant-design-vue";
 import type { EquipmentAction, EquipmentItemView, LedgerQuery, Option } from "../api/equipment";
 import { fetchLedger, loadOptions, runAction } from "../api/equipment";
 import { LIFECYCLE_STATUS_LABELS } from "@shared/src/risk";
 import type { Permission } from "@shared/src/role";
 import RiskBadge from "../components/RiskBadge.vue";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
+import TablePager from "../components/TablePager.vue";
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import { useTodoBadgeStore } from "../stores/todoBadge";
@@ -15,6 +16,7 @@ import { useTodoBadgeStore } from "../stores/todoBadge";
 const { can } = useRole();
 const route = inject(routeLocationKey, null);
 const badge = useTodoBadgeStore();
+const [messageApi, messageHolder] = message.useMessage();
 
 function locationIdFromQuery(value: unknown): number | null {
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
@@ -51,6 +53,16 @@ const riskOptions = [
   { value: "aged", label: "超龄未报废" },
   { value: "noloc", label: "点位缺失" },
   { value: "ok", label: "正常" },
+];
+const columns = [
+  { title: "器材编号", dataIndex: "equipmentNo", key: "equipmentNo", width: 150 },
+  { title: "器材型号", dataIndex: "modelName", key: "modelName", width: 190, ellipsis: true },
+  { title: "点位", dataIndex: "locationName", key: "locationName", width: 170, ellipsis: true },
+  { title: "阶段", dataIndex: "status", key: "status", width: 96 },
+  { title: "下次检验", dataIndex: "nextInspectionAt", key: "nextInspectionAt", width: 118 },
+  { title: "剩余", dataIndex: "daysToDue", key: "daysToDue", width: 112, align: "right" as const },
+  { title: "合规风险", dataIndex: "riskLevel", key: "riskLevel", width: 116 },
+  { title: "操作", key: "action", width: 92, align: "right" as const },
 ];
 
 onMounted(async () => {
@@ -110,9 +122,8 @@ function actionsFor(row: EquipmentItemView) {
   return (row.allowedActions ?? []).filter((action) => can(ACTION_META[action].permission));
 }
 
-/** 下拉菜单的 command 回调：把当前行闭包进去，模板里就不用写类型断言。 */
-function commandHandler(row: EquipmentItemView) {
-  return (action: string) => openAction(row, action as EquipmentAction);
+function commandHandler(row: EquipmentItemView, { key }: { key: string }) {
+  openAction(row, key as EquipmentAction);
 }
 
 function openAction(row: EquipmentItemView, action: EquipmentAction) {
@@ -131,10 +142,10 @@ function openAction(row: EquipmentItemView, action: EquipmentAction) {
 async function submitAction() {
   if (!dialog.row) return;
   const meta = ACTION_META[dialog.action];
-  // 按钮隐藏只是体验；提交入口再校验一次，防止只读降级后经非常规触发写入。
+  // 按钮隐藏只是体验；提交入口再校验一次，防止只读降级后经非常规触发写入
   if (!can(meta.permission)) return;
   if (needsLocation.value && form.locationId == null) {
-    ElMessage.warning("请选择目标点位");
+    messageApi.warning("请选择目标点位");
     return;
   }
   dialog.loading = true;
@@ -148,12 +159,12 @@ async function submitAction() {
     });
     dialog.open = false;
     drawer.open = false; // 履历已变，抽屉里的旧数据不能再展示
-    ElMessage.success(`${meta.label}成功`);
+    messageApi.success(`${meta.label}成功`);
     await load();
     // 维保完成会在服务端关掉对应待办，角标必须立刻跟上
     await badge.refresh();
   } catch (cause) {
-    ElMessage.error(cause instanceof Error ? cause.message : `${meta.label}失败`);
+    messageApi.error(cause instanceof Error ? cause.message : `${meta.label}失败`);
   } finally {
     dialog.loading = false;
   }
@@ -168,160 +179,137 @@ function openDetail(row: EquipmentItemView) {
 }
 
 /** 需要提醒的行：三类合规事实都打左侧色条，正常与临期不打。 */
-function rowClass({ row }: { row: EquipmentItemView }) {
-  return ["over", "aged", "noloc"].includes(row.riskLevel) ? "row-risk" : "";
+function customRow(record: EquipmentItemView) {
+  const highlighted = ["over", "aged", "noloc"].includes(record.riskLevel);
+  return {
+    class: highlighted ? "row-risk" : "",
+    "data-risk": record.riskLevel,
+    onClick: () => openDetail(record),
+  };
 }
 </script>
 
 <template>
   <section class="ledger">
     <div class="toolbar">
-      <el-input
-        v-model="query.keyword"
+      <a-input
+        v-model:value="query.keyword"
         placeholder="编号 / 序列号"
-        clearable
+        allow-clear
         style="width: 200px"
         @keyup.enter="search()"
       />
-      <el-select v-model="query.modelId" placeholder="器材型号" clearable style="width: 220px">
-        <el-option v-for="m in models" :key="m.id" :label="m.name" :value="m.id" />
-      </el-select>
-      <el-select v-model="query.locationId" placeholder="点位" clearable style="width: 200px">
-        <el-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id" />
-      </el-select>
-      <el-select v-model="query.status" placeholder="生命周期阶段" clearable style="width: 150px">
-        <el-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value" />
-      </el-select>
-      <el-select v-model="query.riskLevel" placeholder="合规风险" clearable style="width: 150px">
-        <el-option v-for="r in riskOptions" :key="r.value" :label="r.label" :value="r.value" />
-      </el-select>
-      <el-button type="primary" plain @click="search()">查询</el-button>
-      <el-button text @click="reset()">重置</el-button>
+      <a-select v-model:value="query.modelId" placeholder="器材型号" allow-clear style="width: 220px"
+        @clear="query.modelId = null">
+        <a-select-option v-for="m in models" :key="m.id" :label="m.name" :value="m.id">{{ m.name }}</a-select-option>
+      </a-select>
+      <a-select v-model:value="query.locationId" placeholder="点位" allow-clear style="width: 200px"
+        @clear="query.locationId = null">
+        <a-select-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
+      </a-select>
+      <a-select v-model:value="query.status" placeholder="生命周期阶段" allow-clear style="width: 150px"
+        @clear="query.status = null">
+        <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
+      </a-select>
+      <a-select v-model:value="query.riskLevel" placeholder="合规风险" allow-clear style="width: 150px"
+        @clear="query.riskLevel = null">
+        <a-select-option v-for="r in riskOptions" :key="r.value" :label="r.label" :value="r.value">{{ r.label }}</a-select-option>
+      </a-select>
+      <a-button type="primary" ghost @click="search()">查询</a-button>
+      <a-button type="link" @click="reset()">重置</a-button>
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="transferTargetName && can('equipment.dispose')" class="operations-success">选择器材后点「调拨」，表单将预填目标点位 {{ transferTargetName }}。</p>
 
     <div class="table-wrap">
-      <el-table
-        v-loading="loading"
-        :data="rows"
-        style="width: 100%"
-        :row-class-name="rowClass"
-        @row-click="openDetail"
+      <a-table
+        class="ledger-table"
+        :columns="columns"
+        :data-source="rows"
+        :loading="loading"
+        :pagination="false"
+        :scroll="{ x: 'max-content' }"
+        :custom-row="customRow"
+        row-key="id"
       >
-        <el-table-column label="器材编号" width="150">
-          <template #default="{ row }"><span class="num">{{ row.equipmentNo }}</span></template>
-        </el-table-column>
-        <el-table-column prop="modelName" label="器材型号" min-width="190" show-overflow-tooltip />
-        <el-table-column label="点位" min-width="170" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span v-if="row.locationName">{{ row.locationName }}</span>
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'equipmentNo'"><span class="num">{{ record.equipmentNo }}</span></template>
+          <template v-else-if="column.key === 'locationName'">
+            <span v-if="record.locationName">{{ record.locationName }}</span>
             <span v-else class="site-missing">未绑定点位</span>
           </template>
-        </el-table-column>
-        <el-table-column label="阶段" width="96">
-          <template #default="{ row }">{{ statusText(row.status) }}</template>
-        </el-table-column>
-        <el-table-column label="下次检验" width="118">
-          <template #default="{ row }">
-            <span class="num">{{ row.nextInspectionAt ?? "—" }}</span>
+          <template v-else-if="column.key === 'status'">{{ statusText(record.status) }}</template>
+          <template v-else-if="column.key === 'nextInspectionAt'"><span class="num">{{ record.nextInspectionAt ?? "—" }}</span></template>
+          <template v-else-if="column.key === 'daysToDue'">
+            <span v-if="record.daysToDue === null" class="num">—</span>
+            <span v-else-if="record.daysToDue < 0" class="num over">{{ -record.daysToDue }} 天前超期</span>
+            <span v-else class="num">{{ record.daysToDue }} 天</span>
           </template>
-        </el-table-column>
-        <el-table-column label="剩余" width="112" align="right">
-          <template #default="{ row }">
-            <span v-if="row.daysToDue === null" class="num">—</span>
-            <span v-else-if="row.daysToDue < 0" class="num over">{{ -row.daysToDue }} 天前超期</span>
-            <span v-else class="num">{{ row.daysToDue }} 天</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="合规风险" width="116">
-          <template #default="{ row }"><RiskBadge :risk="row.riskLevel" /></template>
-        </el-table-column>
-        <el-table-column label="操作" width="92" align="right">
-          <template #default="{ row }">
-            <el-dropdown
-              v-if="actionsFor(row).length"
-              trigger="click"
-              @command="commandHandler(row)"
-            >
-              <el-button text type="primary" size="small" @click.stop>处置</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-for="action in actionsFor(row)" :key="action" :command="action">
+          <template v-else-if="column.key === 'riskLevel'"><RiskBadge :risk="record.riskLevel" /></template>
+          <template v-else-if="column.key === 'action'">
+            <a-dropdown v-if="actionsFor(record).length" :trigger="['click']">
+              <a-button type="link" size="small" @click.stop>处置</a-button>
+              <template #overlay>
+                <a-menu @click="commandHandler(record, $event)">
+                  <a-menu-item v-for="action in actionsFor(record)" :key="action">
                     {{ ACTION_META[action].label }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
+                  </a-menu-item>
+                </a-menu>
               </template>
-            </el-dropdown>
+            </a-dropdown>
             <span v-else class="no-action">—</span>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </a-table>
     </div>
 
-    <div class="pager">
-      <el-pagination
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="size"
-        :page-sizes="[10, 20, 50]"
-        @current-change="goPage"
-        @size-change="changeSize"
-      />
-    </div>
+    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
     <EquipmentDetailDrawer v-model:open="drawer.open" :item-id="drawer.itemId" />
 
-    <el-dialog
-      v-model="dialog.open"
-      :title="ACTION_META[dialog.action].label"
-      width="420px"
-      :close-on-click-modal="false"
-    >
+    <a-modal v-model:open="dialog.open" :title="ACTION_META[dialog.action].label" :width="420" :mask-closable="false">
       <p class="dialog-target">{{ dialog.row?.equipmentNo }} · {{ dialog.row?.modelName }}</p>
 
-      <el-form label-position="top">
-        <el-form-item v-if="needsLocation" label="目标点位">
-          <el-select v-model="form.locationId" placeholder="选择点位" style="width: 100%">
-            <el-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id" />
-          </el-select>
-        </el-form-item>
+      <a-form layout="vertical">
+        <a-form-item v-if="needsLocation" label="目标点位">
+          <a-select v-model:value="form.locationId" placeholder="选择点位" style="width: 100%">
+            <a-select-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
+          </a-select>
+        </a-form-item>
 
         <template v-if="needsMaintenance">
-          <el-form-item label="维保类型">
-            <el-select v-model="form.maintenanceType" placeholder="选择类型" style="width: 100%">
-              <el-option :value="1" label="充装" />
-              <el-option :value="2" label="换件" />
-              <el-option :value="3" label="试压" />
-              <el-option :value="4" label="其他" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="执行方">
-            <el-input v-model="form.vendor" placeholder="维保单位" />
-          </el-form-item>
-          <el-form-item label="费用">
-            <el-input v-model.number="form.cost" placeholder="0.00" />
-          </el-form-item>
+          <a-form-item label="维保类型">
+            <a-select v-model:value="form.maintenanceType" placeholder="选择类型" style="width: 100%">
+              <a-select-option :value="1" label="充装">充装</a-select-option>
+              <a-select-option :value="2" label="换件">换件</a-select-option>
+              <a-select-option :value="3" label="试压">试压</a-select-option>
+              <a-select-option :value="4" label="其他">其他</a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item label="执行方">
+            <a-input v-model:value="form.vendor" placeholder="维保单位" />
+          </a-form-item>
+          <a-form-item label="费用">
+            <a-input-number v-model:value="form.cost" placeholder="0.00" style="width: 100%" />
+          </a-form-item>
         </template>
 
-        <el-form-item v-if="needsReason" label="理由">
-          <el-input
-            v-model="form.reason"
-            type="textarea"
+        <a-form-item v-if="needsReason" label="理由">
+          <a-textarea
+            v-model:value="form.reason"
             :rows="3"
             placeholder="简述原因，会写入履历"
           />
-        </el-form-item>
-      </el-form>
+        </a-form-item>
+      </a-form>
 
       <template #footer>
-        <el-button @click="dialog.open = false">取消</el-button>
-        <el-button type="primary" :loading="dialog.loading" @click="submitAction">确认</el-button>
+        <a-button @click="dialog.open = false">取消</a-button>
+        <a-button type="primary" :loading="dialog.loading" @click="submitAction">确认</a-button>
       </template>
-    </el-dialog>
+    </a-modal>
+    <component :is="messageHolder" />
   </section>
 </template>
 
@@ -347,19 +335,7 @@ function rowClass({ row }: { row: EquipmentItemView }) {
   overflow: hidden;
 }
 
-.ledger :deep(.el-table th.el-table__cell) {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--color-ink-4);
-}
-
-.ledger :deep(.el-table td.el-table__cell) {
-  padding: 11px 0;
-}
-
-.ledger :deep(.el-table__row) {
+.ledger-table :deep(.ant-table-tbody > tr) {
   cursor: pointer;
 }
 
@@ -374,12 +350,6 @@ function rowClass({ row }: { row: EquipmentItemView }) {
 .no-action {
   color: var(--color-ink-4);
   font-size: var(--text-sm);
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
 }
 
 .dialog-target {

@@ -125,3 +125,22 @@ body {
   padding: 0 var(--space-7) var(--space-7);
   overflow: auto;
 }
+
+/* ---- Ant Design Vue 表格密度 ------------------------------------------ */
+.ant-table-wrapper .ant-table-thead > tr > th {
+  padding: 10px 16px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  color: var(--color-ink-4);
+  background: var(--color-bg-sunken);
+}
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  padding: 11px 16px;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: var(--color-bg-sunken);
+}
+.ant-table-wrapper .ant-table-cell {
+  vertical-align: middle;
+}

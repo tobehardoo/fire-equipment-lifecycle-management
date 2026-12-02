@@ -1,10 +1,12 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import ElementPlus from "element-plus";
+import Antd from "ant-design-vue";
 import { createPinia, setActivePinia } from "pinia";
 import type { Component } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Role } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
+import EquipmentLedgerView from "./EquipmentLedgerView.vue";
+import PurchaseRequestView from "./PurchaseRequestView.vue";
 import PurchaseOrderView from "./PurchaseOrderView.vue";
 import TodoView from "./TodoView.vue";
 
@@ -14,7 +16,10 @@ function mountFor(component: Component, role: Role) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u-test", username: role, role, businessUserId: 4 };
-  const wrapper = mount(component, { attachTo: document.body, global: { plugins: [pinia, ElementPlus] } });
+  const wrapper = mount(component, {
+    attachTo: document.body,
+    global: { plugins: [pinia, Antd], stubs: { teleport: true } },
+  });
   wrappers.push(wrapper);
   return wrapper;
 }
@@ -28,7 +33,8 @@ function page(records: unknown[]) {
 }
 
 function button(wrapper: VueWrapper, label: string) {
-  const match = wrapper.findAll("button").find((element) => element.text() === label);
+  const normalized = label.replace(/\s+/g, "");
+  const match = wrapper.findAll("button").find((element) => element.text().replace(/\s+/g, "") === normalized);
   expect(match, `应显示「${label}」按钮`).toBeDefined();
   return match!;
 }
@@ -113,6 +119,68 @@ it("采购员在采购单明细填写实际生产日期后确认入库并看到�
   });
   expect(wrapper.text()).toContain("FE-2026-0001");
   expect(wrapper.text()).toContain("FE-2026-0002");
+});
+
+it("器材处置菜单选择动作后打开对应表单并提交维保原因", async () => {
+  const item = {
+    id: 31,
+    equipmentNo: "FE-2026-0031",
+    modelId: 1,
+    modelName: "手提式干粉灭火器",
+    locationId: 2,
+    locationName: "一层东侧",
+    status: 30,
+    riskLevel: "over",
+    daysToDue: -2,
+    allowedActions: ["startMaintenance"],
+  };
+  const fetcher = vi.fn((url: string) => {
+    if (url.startsWith("/api/equipment-items/page?")) return apiResponse(page([item]));
+    if (url === "/api/equipment-models/list") return apiResponse([{ id: 1, name: item.modelName }]);
+    if (url === "/api/locations/list") return apiResponse([{ id: 2, name: item.locationName }]);
+    if (url === "/api/equipment-items/31/maintenance/start") return apiResponse(item);
+    if (url === "/api/todos/count") return apiResponse({ pending: 0 });
+    throw new Error(`意外请求 ${url}`);
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const wrapper = mountFor(EquipmentLedgerView, "safety_officer");
+  await flushPromises();
+  expect(wrapper.get("tbody tr.row-risk").attributes("data-risk")).toBe("over");
+  await button(wrapper, "处置").trigger("click");
+  await flushPromises();
+  const menu = wrapper.findAllComponents({ name: "AMenu" })[0];
+  expect(menu).toBeDefined();
+  menu!.vm.$emit("click", { key: "startMaintenance" });
+  await flushPromises();
+
+  expect(wrapper.text()).toContain("送维保");
+  expect(wrapper.text()).toContain("FE-2026-0031");
+  await wrapper.get("textarea").setValue("喷头堵塞，需要清洗");
+  await button(wrapper, "确认").trigger("click");
+  await flushPromises();
+
+  expect(fetcher).toHaveBeenCalledWith("/api/equipment-items/31/maintenance/start", expect.objectContaining({
+    method: "POST",
+    body: JSON.stringify({ reason: "喷头堵塞，需要清洗" }),
+  }));
+});
+
+it("采购申请表单显示默认申请原因的业务文案", async () => {
+  const fetcher = vi.fn((url: string) => {
+    if (url.startsWith("/api/purchase-requests/page?")) return apiResponse(page([]));
+    if (url === "/api/equipment-models/list") return apiResponse([{ id: 1, name: "手提式干粉灭火器" }]);
+    if (url === "/api/locations/list") return apiResponse([{ id: 2, name: "一层东侧" }]);
+    throw new Error(`意外请求 ${url}`);
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const wrapper = mountFor(PurchaseRequestView, "safety_officer");
+  await flushPromises();
+  await button(wrapper, "发起采购申请").trigger("click");
+  await flushPromises();
+
+  expect(wrapper.get(".ant-modal-body").text()).toContain("补库");
 });
 
 it("检验报告只生成草稿，核对并明确提交后才创建巡检记录", async () => {

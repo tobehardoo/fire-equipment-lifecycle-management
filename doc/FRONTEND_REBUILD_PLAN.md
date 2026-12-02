@@ -5,7 +5,7 @@
 
 ## 1. 边界
 
-**做**：`apps/admin`（业务管理，Element Plus）+ `apps/agent`（对话，重写 `App.vue`）+ `packages/shared`（API client、类型、`Result` 解包、design tokens）。结构层、信息架构层、视觉层三层重做。
+**做**：`apps/admin`（业务管理，Ant Design Vue）+ `apps/agent`（对话，重写 `App.vue`）+ `packages/shared`（API client、类型、`Result` 解包、design tokens）。结构层、信息架构层、视觉层三层重做。
 
 **不做**：SSE 事件协议、`asyncTasks` 轮询契约、`/chat/*` 端点（ADR 0008 冻结）；收货入库（P1）；合规看板（P3，先占位菜单）；Java 侧 `UserRoleEnum` 的旧域残留修复（单独任务）。
 

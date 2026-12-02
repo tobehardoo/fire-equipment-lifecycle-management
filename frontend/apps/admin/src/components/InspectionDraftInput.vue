@@ -58,13 +58,13 @@ function apply() {
       <input type="file" accept=".pdf,.txt" :disabled="disabled || busy" @change="selectFile" />
     </label>
     <p class="help">支持 UTF-8 TXT 和有文本层的 PDF。提取时会将报告文字发送给配置的大模型。</p>
-    <el-button size="small" :loading="busy" :disabled="!file || disabled" @click="extract">提取报告</el-button>
+    <a-button size="small" :loading="busy" :disabled="!file || disabled" @click="extract">提取报告</a-button>
     <p v-if="error" class="message error" role="alert">{{ error }}</p>
     <p v-else-if="draft?.message" class="message" role="status">{{ draft.message }}</p>
     <div v-else-if="canApply" class="preview" aria-live="polite">
       <p>建议巡检结果 <strong>{{ draft?.result === 1 ? "正常" : "异常" }}</strong></p>
       <blockquote>{{ draft?.evidence }}</blockquote>
-      <el-button size="small" type="primary" plain :disabled="disabled" @click="apply">采用草稿</el-button>
+      <a-button size="small" type="primary" :disabled="disabled" @click="apply">采用草稿</a-button>
     </div>
   </section>
 </template>
@@ -96,7 +96,7 @@ function apply() {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.preview .el-button {
+.preview .ant-btn {
   justify-self: start;
 }
 .error {

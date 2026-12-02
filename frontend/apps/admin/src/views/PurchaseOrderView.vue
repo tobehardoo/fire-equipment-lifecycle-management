@@ -12,6 +12,7 @@ import {
 import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import PurchaseOrderReceipt from "../components/PurchaseOrderReceipt.vue";
+import TablePager from "../components/TablePager.vue";
 
 const { can } = useRole();
 const { rows, total, page, size, query, loading, error, load, search, goPage, changeSize } =
@@ -22,6 +23,15 @@ const suppliers = ref<SupplierOption[]>([]);
 const open = ref(false);
 const selected = ref<PurchaseOrder | null>(null);
 const submitting = ref(false);
+
+const columns = [
+  { title: "采购单号", dataIndex: "orderNumber", key: "orderNumber", width: 180 },
+  { title: "供应商", dataIndex: "supplierId", key: "supplierId", width: 140, ellipsis: true },
+  { title: "状态", dataIndex: "status", key: "status", width: 108 },
+  { title: "总金额（元）", dataIndex: "totalAmount", key: "totalAmount", width: 130, align: "right" as const },
+  { title: "预计交付日", dataIndex: "expectedDeliveryDate", key: "expectedDeliveryDate", width: 130 },
+  { title: "操作", key: "action", width: 106, align: "right" as const },
+];
 
 onMounted(async () => {
   const [, modelResult, supplierResult] = await Promise.allSettled([load(), fetchModelOptions(), fetchSuppliers()]);
@@ -51,10 +61,6 @@ function closeDetails() {
   if (!submitting.value) open.value = false;
 }
 
-function beforeDialogClose(done: () => void) {
-  if (!submitting.value) done();
-}
-
 function onReceipt(receipt: OrderReceipt) {
   if (selected.value) selected.value = { ...selected.value, status: receipt.status };
   void load();
@@ -64,63 +70,47 @@ function onReceipt(receipt: OrderReceipt) {
 <template>
   <section>
     <div class="toolbar">
-      <el-select v-model="query.status" aria-label="采购单状态" placeholder="全部状态" clearable style="width: 150px">
-        <el-option v-for="(label, status) in ORDER_STATUS_LABELS" :key="status" :label="label" :value="Number(status)" />
-      </el-select>
-      <el-button type="primary" plain @click="search()">查询</el-button>
+      <a-select v-model:value="query.status" aria-label="采购单状态" placeholder="全部状态" allow-clear
+        style="width: 150px" @clear="query.status = null">
+        <a-select-option v-for="(label, status) in ORDER_STATUS_LABELS" :key="status" :label="label" :value="Number(status)">{{ label }}</a-select-option>
+      </a-select>
+      <a-button type="primary" ghost @click="search()">查询</a-button>
       <span class="count">共 {{ total }} 单</span>
     </div>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="table-wrap">
-      <el-table v-loading="loading" :data="rows" empty-text="暂无采购单">
-        <el-table-column prop="orderNumber" label="采购单号" min-width="180" class-name="num" />
-        <el-table-column label="供应商" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">{{ supplierName(row.supplierId) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="108">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 40 ? 'success' : 'info'" effect="plain">{{ statusText(row.status) }}</el-tag>
+      <a-table :columns="columns" :data-source="rows" :loading="loading" :pagination="false"
+        :scroll="{ x: 'max-content' }" :locale="{ emptyText: '暂无采购单' }" row-key="id">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'orderNumber'"><span class="num">{{ record.orderNumber }}</span></template>
+          <template v-else-if="column.key === 'supplierId'">{{ supplierName(record.supplierId) }}</template>
+          <template v-else-if="column.key === 'status'">
+            <a-tag :color="record.status === 40 ? 'success' : 'default'">{{ statusText(record.status) }}</a-tag>
           </template>
-        </el-table-column>
-        <el-table-column label="总金额（元）" width="130" align="right" class-name="num">
-          <template #default="{ row }">{{ amountText(row.totalAmount) }}</template>
-        </el-table-column>
-        <el-table-column label="预计交付日" width="130" class-name="num">
-          <template #default="{ row }">{{ row.expectedDeliveryDate ?? "—" }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="106" align="right">
-          <template #default="{ row }">
-            <el-button type="primary" size="small" text @click="showDetails(row)">查看明细</el-button>
+          <template v-else-if="column.key === 'totalAmount'"><span class="num">{{ amountText(record.totalAmount) }}</span></template>
+          <template v-else-if="column.key === 'expectedDeliveryDate'"><span class="num">{{ record.expectedDeliveryDate ?? "—" }}</span></template>
+          <template v-else-if="column.key === 'action'">
+            <a-button type="link" size="small" @click="showDetails(record)">查看明细</a-button>
           </template>
-        </el-table-column>
-      </el-table>
+        </template>
+      </a-table>
     </div>
 
-    <div class="pager">
-      <el-pagination
-        background
-        layout="total, sizes, prev, pager, next"
-        :total="total"
-        :current-page="page"
-        :page-size="size"
-        :page-sizes="[10, 20, 50]"
-        @current-change="goPage"
-        @size-change="changeSize"
-      />
-    </div>
+    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
-    <el-dialog
-      v-model="open"
+    <a-modal
+      :open="open"
       :title="selected?.orderNumber ? `采购单 ${selected.orderNumber}` : '采购单明细'"
       width="min(680px, 92vw)"
-      :close-on-click-modal="false"
-      :show-close="false"
-      :before-close="beforeDialogClose"
+      :mask-closable="false"
+      :closable="false"
+      :footer="null"
+      @cancel="closeDetails"
     >
       <div v-if="selected" class="order-head">
         <span>{{ supplierName(selected.supplierId) }}</span>
-        <el-tag :type="selected.status === 40 ? 'success' : 'info'" effect="plain">{{ statusText(selected.status) }}</el-tag>
+        <a-tag :color="selected.status === 40 ? 'success' : 'default'">{{ statusText(selected.status) }}</a-tag>
       </div>
 
       <PurchaseOrderReceipt
@@ -133,7 +123,7 @@ function onReceipt(receipt: OrderReceipt) {
         @busy="submitting = $event"
         @received="onReceipt"
       />
-    </el-dialog>
+    </a-modal>
   </section>
 </template>
 
@@ -154,11 +144,6 @@ function onReceipt(receipt: OrderReceipt) {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
 }
 .error {
   margin: 0 0 var(--space-3);

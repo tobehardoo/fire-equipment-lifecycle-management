@@ -1,0 +1,21 @@
+export const antdTheme = {
+  token: {
+    colorPrimary: "#1f6f5c",
+    colorInfo: "#1f6f5c",
+    colorSuccess: "#2f7d5d",
+    colorWarning: "#a16207",
+    colorError: "#b42318",
+    colorText: "#1e293b",
+    colorTextSecondary: "#5b6779",
+    colorTextTertiary: "#94a3b8",
+    colorBorder: "#dfe3ea",
+    colorBorderSecondary: "#edeff3",
+    colorBgContainer: "#ffffff",
+    colorBgLayout: "#fcfcfd",
+    colorFillAlter: "#f6f8fa",
+    fontFamily: '"Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif',
+    fontSize: 13,
+    borderRadius: 6,
+    controlHeight: 32,
+  },
+};

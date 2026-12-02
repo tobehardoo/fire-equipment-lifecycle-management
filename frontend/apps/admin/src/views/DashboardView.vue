@@ -5,6 +5,7 @@ import { fetchRiskReport, type DueWindow, type RiskReport, type RiskReportQuery 
 import { loadOptions, type Option } from "../api/equipment";
 import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import RiskBadge from "../components/RiskBadge.vue";
+import TablePager from "../components/TablePager.vue";
 
 const riskOrder: RiskLevel[] = ["over", "aged", "noloc", "soon", "ok"];
 const windows: { value: DueWindow; label: string }[] = [
@@ -23,6 +24,15 @@ const error = ref("");
 const optionsError = ref(false);
 const drawer = reactive({ open: false, itemId: null as number | null });
 let pending: AbortController | null = null;
+
+const columns = [
+  { title: "器材编号", dataIndex: "equipmentNo", key: "equipmentNo", width: 184, ellipsis: true },
+  { title: "型号", dataIndex: "modelName", key: "modelName", width: 150, ellipsis: true },
+  { title: "点位", dataIndex: "locationName", key: "location", width: 136, ellipsis: true },
+  { title: "状态", dataIndex: "status", key: "status", width: 96 },
+  { title: "风险", dataIndex: "riskLevel", key: "risk", width: 130 },
+  { title: "距处置到期", dataIndex: "daysToDue", key: "daysToDue", width: 112, align: "right" as const },
+];
 
 const activeWindow = computed(() => windows.find((window) => window.value === query.dueWindow));
 const detailLabel = computed(() => {
@@ -115,15 +125,15 @@ onBeforeUnmount(() => pending?.abort());
         <span v-else>—</span>
       </div>
       <div class="scope-controls">
-        <el-select v-model="query.modelId" aria-label="型号" placeholder="全部型号" clearable
-          :value-on-clear="null" @change="reloadFirstPage">
-          <el-option v-for="model in models" :key="model.id" :label="model.name" :value="model.id" />
-        </el-select>
-        <el-select v-model="query.locationId" aria-label="点位" placeholder="全部点位" clearable
-          :value-on-clear="null" @change="reloadFirstPage">
-          <el-option v-for="location in locations" :key="location.id" :label="location.name" :value="location.id" />
-        </el-select>
-        <el-button :loading="loading" @click="load">刷新</el-button>
+        <a-select v-model:value="query.modelId" aria-label="型号" placeholder="全部型号" allow-clear
+          @change="reloadFirstPage" @clear="query.modelId = null">
+          <a-select-option v-for="model in models" :key="model.id" :label="model.name" :value="model.id">{{ model.name }}</a-select-option>
+        </a-select>
+        <a-select v-model:value="query.locationId" aria-label="点位" placeholder="全部点位" allow-clear
+          @change="reloadFirstPage" @clear="query.locationId = null">
+          <a-select-option v-for="location in locations" :key="location.id" :label="location.name" :value="location.id">{{ location.name }}</a-select-option>
+        </a-select>
+        <a-button :loading="loading" @click="load">刷新</a-button>
       </div>
     </header>
 
@@ -132,7 +142,7 @@ onBeforeUnmount(() => pending?.abort());
     </p>
     <div v-if="error" class="panel state" role="alert">
       <p>{{ error }}</p>
-      <el-button @click="load">重新加载</el-button>
+      <a-button @click="load">重新加载</a-button>
     </div>
     <div v-else-if="!report" class="panel state" role="status">正在加载看板</div>
 
@@ -191,36 +201,33 @@ onBeforeUnmount(() => pending?.abort());
         <div class="details-header">
           <h2>{{ detailLabel }}</h2>
           <span class="num">{{ report.items.total }} 台</span>
-          <el-button v-if="query.riskLevel || query.dueWindow" text type="primary"
-            @click="clearDetailFilter">清除明细筛选</el-button>
+          <a-button v-if="query.riskLevel || query.dueWindow" type="link" @click="clearDetailFilter">清除明细筛选</a-button>
         </div>
-        <el-table v-loading="loading" :data="report.items.records" row-key="id" empty-text="当前筛选没有器材">
-          <el-table-column label="器材编号" min-width="184">
-            <template #default="{ row }">
-              <button type="button" class="link num" :data-equipment-id="row.id" @click="openItem(row.id)">
-                {{ row.equipmentNo }}
+        <a-table
+          :columns="columns"
+          :data-source="report.items.records"
+          :loading="loading"
+          :pagination="false"
+          :scroll="{ x: 'max-content' }"
+          :locale="{ emptyText: '当前筛选没有器材' }"
+          row-key="id"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'equipmentNo'">
+              <button type="button" class="link num" :data-equipment-id="record.id" @click="openItem(record.id)">
+                {{ record.equipmentNo }}
               </button>
             </template>
-          </el-table-column>
-          <el-table-column prop="modelName" label="型号" min-width="150" />
-          <el-table-column label="点位" min-width="136">
-            <template #default="{ row }">{{ row.locationName || "未绑定" }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="96">
-            <template #default="{ row }">{{ LIFECYCLE_STATUS_LABELS[row.status] ?? "—" }}</template>
-          </el-table-column>
-          <el-table-column label="风险" width="130">
-            <template #default="{ row }"><RiskBadge :risk="row.riskLevel" /></template>
-          </el-table-column>
-          <el-table-column label="距处置到期" width="112" align="right">
-            <template #default="{ row }">
-              <span class="num">{{ row.daysToDue == null ? "—" : `${row.daysToDue} 天` }}</span>
+            <template v-else-if="column.key === 'location'">{{ record.locationName || "未绑定" }}</template>
+            <template v-else-if="column.key === 'status'">{{ LIFECYCLE_STATUS_LABELS[record.status] ?? "—" }}</template>
+            <template v-else-if="column.key === 'risk'"><RiskBadge :risk="record.riskLevel" /></template>
+            <template v-else-if="column.key === 'daysToDue'">
+              <span class="num">{{ record.daysToDue == null ? "—" : `${record.daysToDue} 天` }}</span>
             </template>
-          </el-table-column>
-        </el-table>
-        <el-pagination v-if="report.items.pages > 1" background layout="prev, pager, next"
-          :page-size="query.size" :total="report.items.total" :current-page="query.current"
-          @current-change="goPage" />
+          </template>
+        </a-table>
+        <TablePager v-if="report.items.pages > 1" :total="report.items.total" :current="query.current"
+          :page-size="query.size" compact @page="goPage" />
       </section>
     </template>
 
@@ -245,7 +252,7 @@ onBeforeUnmount(() => pending?.abort());
 }
 
 .scope-bar { justify-content: space-between; }
-.scope-controls .el-select { width: 10rem; }
+.scope-controls :deep(.ant-select) { width: 10rem; }
 .snapshot, .scope-error { color: var(--color-ink-3); }
 .snapshot time { color: var(--color-ink-1); }
 .scope-error { margin: 0; }
@@ -351,8 +358,7 @@ progress {
   cursor: pointer;
 }
 
-.details-header, .details .el-pagination { padding: var(--space-3) var(--space-4); }
-.details .el-pagination { justify-content: end; }
+.details-header { padding: var(--space-3) var(--space-4); }
 
 @media (max-width: 900px) {
   .split { grid-template-columns: 1fr; }

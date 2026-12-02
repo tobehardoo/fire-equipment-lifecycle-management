@@ -36,6 +36,7 @@ yarn-error.log*
 
 # 应用运行状态、临时文件和日志
 runtime/
+output/
 .langgraph_api/
 *.log
 *.sqlite
@@ -45,6 +46,7 @@ runtime/
 # 编辑器和操作系统文件
 .claude/
 .idea/
+.openidea/
 .vscode/
 .DS_Store
 Thumbs.db

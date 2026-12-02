@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import ElementPlus from "element-plus";
+import Antd from "ant-design-vue";
 import { afterEach, expect, it, vi } from "vitest";
 import DashboardView from "./DashboardView.vue";
 
@@ -33,7 +33,7 @@ it("从看板筛选超期器材并打开该器材的履历", async () => {
     throw new Error(`意外请求 ${url}`);
   });
   vi.stubGlobal("fetch", fetcher);
-  const wrapper = mount(DashboardView, { attachTo: document.body, global: { plugins: [ElementPlus] } });
+  const wrapper = mount(DashboardView, { attachTo: document.body, global: { plugins: [Antd] } });
   try {
     await flushPromises();
     expect(wrapper.text()).toContain("2026-11-21");
