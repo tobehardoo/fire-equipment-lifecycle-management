@@ -72,9 +72,7 @@ def chart_export_spec(chart_type: str, config: dict[str, object]) -> ChartExport
             "axis_x_title": chart.get("axisXTitle") or "",
             "axis_y_title": chart.get("axisYTitle") or "",
             "horizontal": chart_type == "bar" and chart.get("orientation") != "vertical",
-            "stacked": chart_type in {"bar", "column"} and (
-                not chart.get("group") and chart.get("stack", True) is True
-            ),
+            "stacked": chart_type in {"bar", "column"} and chart.get("stack", chart_type == "bar") is True,
         })
     except ValidationError:
         return None

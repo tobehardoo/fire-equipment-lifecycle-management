@@ -184,6 +184,74 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("未生成可下载报告", response.error)
         self.assertIn("后台任务未完成", publish.await_args.kwargs["content"])
 
+    async def test_delivers_the_actual_written_report_with_an_emphasized_marker(self) -> None:
+        path = "/sandbox/reports/合成数据验收报告.md"
+        values = {"messages": [
+            {"role": "human", "content": "生成一份合成数据验收报告"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "write-report", "name": "write_file", "args": {"file_path": path, "content": "# 合成数据"}},
+            ]},
+            {"role": "tool", "name": "write_file", "tool_call_id": "write-report", "status": "success", "content": f"Updated file {path}"},
+            {"role": "assistant", "content": f"报告已生成。\n**REPORT_PATH**: `{path}`\n\n包含表格和来源链接。"},
+        ]}
+        client = SimpleNamespace(
+            runs=SimpleNamespace(list=AsyncMock(return_value=[{"status": "success"}])),
+            threads=SimpleNamespace(get_state=AsyncMock(return_value={"values": values})),
+        )
+        with (
+            patch("api.async_tasks.get_client", return_value=client),
+            patch("api.async_tasks.agent_loader.register_sandbox_report", new=AsyncMock(
+                return_value={"report_id": "b" * 32, "label": "下载报告"},
+            )) as register,
+            patch("api.async_tasks.agent_loader.publish_async_task_result", new=AsyncMock(return_value=True)),
+        ):
+            response = await get_async_task_status("task-1", user_id="u1")
+
+        self.assertEqual(response.status, "success")
+        self.assertEqual(response.report.report_id, "b" * 32)
+        self.assertNotIn("REPORT_PATH", response.result)
+        self.assertNotIn(path, response.result)
+        register.assert_awaited_once_with("task-1", path)
+
+    def test_report_fallback_uses_matching_successful_write_evidence(self) -> None:
+        path = "/analysis/合成数据验收报告.md"
+        call = {"id": "write-report", "name": "write_file", "args": {"file_path": path}}
+        result = {"role": "tool", "name": "write_file", "tool_call_id": "write-report", "status": "success", "content": f"Updated file {path}"}
+        values = {"messages": [{"role": "assistant", "content": "", "tool_calls": [call]}, result]}
+
+        self.assertEqual(_extract_report_path("报告已生成。", values), path)
+        self.assertIsNone(_extract_report_path(f"**REPORT_PATH**: `{path}`"))
+        for changed in (
+            {"status": "error"},
+            {"content": "Error writing file: access denied"},
+            {"tool_call_id": "unrelated-write"},
+            {"name": "read_file"},
+        ):
+            with self.subTest(changed=changed):
+                values["messages"][-1] = result | changed
+                self.assertIsNone(_extract_report_path(f"**REPORT_PATH**: `{path}`", values))
+        values["messages"][-1] = result
+        values["messages"].append({"role": "human", "content": "生成另一个报告"})
+        self.assertIsNone(_extract_report_path("报告已生成。", values))
+        self.assertIsNone(_extract_report_path("报告已生成。", {"messages": [
+            {"role": "assistant", "tool_calls": [{"name": "write_file", "args": {"file_path": path}}]},
+            {"role": "tool", "name": "write_file", "content": f"Updated file {path}"},
+        ]}))
+
+    def test_report_paths_reject_traversal_and_files_outside_report_directories(self) -> None:
+        for path in (
+            "/sandbox/reports/../../private.md", "/analysis/../private.md",
+            "/analysis//report.md", "/analysis/./report.md", "/analysis/report.txt",
+            "/sandbox/reports/private.md/extra", "/sandbox/reports-other/private.md",
+            "/tmp/report.md", "/analysis/report\\private.md", "/analysis/report\nprivate.md",
+        ):
+            with self.subTest(path=path):
+                values = {"messages": [
+                    {"role": "assistant", "tool_calls": [{"id": "write", "name": "write_file", "args": {"file_path": path}}]},
+                    {"role": "tool", "name": "write_file", "tool_call_id": "write", "status": "success", "content": f"Updated file {path}"},
+                ]}
+                self.assertIsNone(_extract_report_path(f"**REPORT_PATH**: `{path}`", values))
+
     async def test_returns_pending_when_remote_thread_has_no_runs(self) -> None:
         """尚未物化运行记录时，前端应继续轮询而不是视为失败。"""
         client = SimpleNamespace(runs=SimpleNamespace(list=AsyncMock(return_value=[])))

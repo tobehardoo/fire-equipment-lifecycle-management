@@ -11,6 +11,7 @@ import uuid
 from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import quote
 
 from typing import Annotated
 
@@ -136,11 +137,15 @@ async def download_analysis_report(
     if downloaded is None:
         raise HTTPException(status_code=404, detail="报告不存在、已过期或无权访问")
     filename, content = downloaded
+    encoded_filename = quote(filename, safe="")
+    disposition = f'attachment; filename="{encoded_filename}"'
+    if encoded_filename != filename:
+        disposition += f"; filename*=UTF-8''{encoded_filename}"
     return Response(
         content=content,
         media_type="text/markdown; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": disposition,
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },

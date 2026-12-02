@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from agent.schema import AsyncTaskBinding
 from api.auth import SESSION_COOKIE_NAME
+from services.chart_png import chart_export_spec, render_chart_png
 from services import visualization_artifacts
 from api.chat import app, download_analysis_report
 
@@ -78,6 +79,63 @@ class VisualizationArtifactTests(unittest.IsolatedAsyncioTestCase):
             response.headers["content-disposition"],
             'attachment; filename="report_20260928_120000.md"',
         )
+
+    async def test_report_download_supports_unicode_and_quoted_filenames(self) -> None:
+        from urllib.parse import unquote
+
+        for filename in ("合成数据验收报告.md", 'inspection "report".md'):
+            with self.subTest(filename=filename), patch(
+                "api.chat.agent_loader.download_sandbox_report",
+                new=AsyncMock(return_value=(filename, b"# report")),
+            ):
+                response = await download_analysis_report("e" * 32, user_id="u1")
+                header = response.headers["content-disposition"]
+                self.assertTrue(header.isascii())
+                self.assertEqual(unquote(header.split("filename*=UTF-8''", 1)[1]), filename)
+                self.assertEqual(response.body, b"# report")
+
+
+class ChartPngLayoutTests(unittest.TestCase):
+    def test_column_export_keeps_multiple_series_grouped_by_default(self) -> None:
+        from matplotlib.axes import Axes
+
+        spec = chart_export_spec("column", {
+            "data": [
+                {"category": "Hall", "value": 2, "group": "Inspection"},
+                {"category": "Hall", "value": 5, "group": "Maintenance"},
+            ],
+        })
+        self.assertIsNotNone(spec)
+        self.assertFalse(spec.stacked)
+        with patch.object(Axes, "bar", autospec=True, side_effect=Axes.bar) as bars:
+            png = render_chart_png(spec)
+
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        first, second = bars.call_args_list
+        self.assertNotEqual(first.args[1], second.args[1])
+        self.assertEqual(first.args[2], [2])
+        self.assertEqual(second.args[2], [5])
+        self.assertIsNone(first.kwargs["bottom"])
+        self.assertIsNone(second.kwargs["bottom"])
+
+    def test_stack_defaults_and_explicit_options_follow_the_chart_service(self) -> None:
+        rows = [
+            {"category": "Hall", "value": 2, "group": "Inspection"},
+            {"category": "Hall", "value": 5, "group": "Maintenance"},
+        ]
+        for chart_type, options, expected in (
+            ("bar", {}, True),
+            ("column", {}, False),
+            ("bar", {"stack": False}, False),
+            ("column", {"stack": True}, True),
+            ("bar", {"group": True, "stack": True}, True),
+            ("column", {"group": True, "stack": True}, True),
+            ("column", {"group": False}, False),
+        ):
+            with self.subTest(chart_type=chart_type, options=options):
+                spec = chart_export_spec(chart_type, {"input": {"data": rows, **options}})
+                self.assertIsNotNone(spec)
+                self.assertEqual(spec.stacked, expected)
 
 
 class VisualizationAccessTests(unittest.TestCase):

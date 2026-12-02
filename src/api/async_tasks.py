@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+from pathlib import PurePosixPath
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -40,8 +42,9 @@ REPORT_REQUEST_NEGATION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 REPORT_PATH_LINE_PATTERN = re.compile(
-    r"(?im)^\s*REPORT_PATH\s*:\s*`?(/analysis/report_\d{8}_\d{6}\.md)`?\s*$"
+    r"(?im)^[ \t]*(?:\*\*|__)?REPORT_PATH(?:\*\*|__)?[ \t]*[:：][ \t]*`?(/[^\r\n`]+?)`?[ \t]*$"
 )
+_LEGACY_REPORT_PATH_PATTERN = re.compile(r"/analysis/report_\d{8}_\d{6}\.md")
 
 
 def _get_attr(value: Any, key: str, default: Any = None) -> Any:
@@ -126,10 +129,67 @@ def _run_limit_error(content: str) -> str | None:
     return None
 
 
-def _extract_report_path(content: str) -> str | None:
-    """读取采购分析器按交付协议写入沙箱的报告路径。"""
-    match = REPORT_PATH_LINE_PATTERN.search(content)
-    return match.group(1) if match else None
+def _is_report_path(value: Any) -> bool:
+    """仅允许报告目录中的规范 Markdown 路径。"""
+    if not isinstance(value, str) or len(value) > 1024 or "\\" in value or any(ord(char) < 32 for char in value):
+        return False
+    path = PurePosixPath(value)
+    return (
+        str(path) == value and ".." not in path.parts and path.suffix == ".md"
+        and (path.is_relative_to("/analysis") or path.is_relative_to("/sandbox/reports"))
+    )
+
+
+def _written_report_paths(values: Any) -> list[str]:
+    """关联写文件调用与成功回执，不采信用户文本中的路径。"""
+    messages = values.get("messages", []) if isinstance(values, dict) else []
+    if not isinstance(messages, list):
+        return []
+    calls: dict[str, str] = {}
+    written: list[str] = []
+    for message in messages:
+        role = _message_role(message)
+        if role == "user":
+            calls.clear()
+            written.clear()
+        elif role == "assistant":
+            for call in _get_attr(message, "tool_calls", []) or []:
+                if _get_attr(call, "name") != "write_file":
+                    continue
+                args = _get_attr(call, "args", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        continue
+                path = args.get("file_path") if isinstance(args, dict) else None
+                call_id = _get_attr(call, "id")
+                if isinstance(call_id, str) and call_id and _is_report_path(path):
+                    calls[call_id] = path
+        elif role == "tool" and _get_attr(message, "name") in (None, "", "write_file"):
+            path = calls.get(str(_get_attr(message, "tool_call_id", "")))
+            if path is None:
+                continue
+            if path in written:
+                written.remove(path)
+            if (
+                _get_attr(message, "status", "success") == "success"
+                and content_to_text(_get_attr(message, "content", "")).strip() == f"Updated file {path}"
+            ):
+                written.append(path)
+    return written
+
+
+def _extract_report_path(content: str, values: Any = None) -> str | None:
+    """兼容旧交付标识，并从本次实际写入的报告中恢复下载入口。"""
+    written = _written_report_paths(values)
+    for match in REPORT_PATH_LINE_PATTERN.finditer(content):
+        candidate = match.group(1)
+        if _is_report_path(candidate) and (
+            _LEGACY_REPORT_PATH_PATTERN.fullmatch(candidate) or candidate in written
+        ):
+            return candidate
+    return written[-1] if written else None
 
 
 def _sanitize_task_content(content: str) -> str:
@@ -181,7 +241,7 @@ async def get_async_task_status(
         values = _get_attr(state, "values", {})
         content, visualization = _extract_task_output(values)
         report_requested = _task_requests_report(values)
-        report_path = _extract_report_path(content)
+        report_path = _extract_report_path(content, values)
         content = _sanitize_task_content(content)
     except Exception as exc:
         # run 成功不代表已读到结果；失败必须可重试，不能写入占位成功消息。
