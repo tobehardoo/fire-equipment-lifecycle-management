@@ -405,7 +405,7 @@ flowchart TD
 
 | 配置项 | 当前实现 | 作用 |
 | --- | --- | --- |
-| 模型 | `MAIN_MODEL`，当前代码固定为 `deepseek-v4-flash` | 处理主 Agent 的对话和工具决策。API Key、Base URL 从根目录 `.env` 或环境变量读取。 |
+| 模型 | DeepSeek，默认 `deepseek-v4-flash` | 管理员可在 Agent 的「API 设置」修改模型名称和 API Key。Base URL 由环境变量 `DEEPSEEK_BASE_URL` 配置。 |
 | 系统提示词 | `src/agent/memory/prompts.py` 加当前用户身份和异步任务规则 | 规定消防器材助手的行为、长期偏好读取方式和异步合规任务的调度方式。 |
 | 公共工具 | `load_mcp_tools()` 返回的 `common_tools` | 提供主 Agent 可直接使用的公共/搜索 MCP 工具。 |
 | 同步子 Agent | `equipment_ledger` | 通过 `task` 委派，按 YAML 绑定器材台账与采购工具，指定写操作须经人工确认。 |
@@ -1265,10 +1265,9 @@ flowchart TD
 
 `load_mcp_tools()` 分别返回 `common_tools` 和 `erp_tools`；`load_chart_mcp_tools()` 专门为异步合规巡检子 Agent 加载图表 MCP。工具发现是异步网络操作，连接失败时记录服务名并抛出 `RuntimeError`，由启动或 Agent 构建流程报告错误。
 
-采用魔搭托管时，将服务页面生成的完整 Streamable HTTP 地址填入 `MODELSCOPE_BING_SEARCH_MCP_URL` 和
-`MODELSCOPE_CHARTS_MCP_URL`。对应地址留空时，读取原有 `*_MCP_TOKEN` 服务标识并使用原端点格式。
-连接配置要求 Bearer 鉴权时，将魔搭账号的访问令牌填入 `MODELSCOPE_MCP_ACCESS_TOKEN`。客户端只向
-`https://mcp.api-inference.modelscope.net` 的托管地址发送该鉴权头。
+采用魔搭托管时，管理员可在 Agent 的「API 设置」填写服务页面生成的 Streamable HTTP 地址和魔搭访问令牌。页面可分别测试 DeepSeek、搜索 MCP 和图表 MCP，凭据仅显示配置状态，保存时留空会保留已有凭据。保存后，新的对话轮次和开始执行的异步任务会读取新的配置，正在执行的任务继续使用启动时读取的配置。
+
+环境变量 `MODELSCOPE_BING_SEARCH_MCP_URL`、`MODELSCOPE_CHARTS_MCP_URL` 与 `MODELSCOPE_MCP_ACCESS_TOKEN` 提供部署默认值。对应的地址变量留空时，兼容原有 `*_MCP_TOKEN` 服务标识。客户端只向 `https://mcp.api-inference.modelscope.net` 的托管地址发送魔搭鉴权头。
 
 **Java ERP MCP**
 
@@ -1316,9 +1315,9 @@ Agent 可使用的 ERP 工具由各自 YAML 配置决定。主 Agent 通过 `tas
 
 **公共 / 搜索 MCP**
 
-公共 MCP 配置为 `MCP_SERVER_CONFIG_COMMON`，当前使用名为 `bing-search` 的 Streamable HTTP 服务。发现到的公共工具作为 `common_tools` 直接注入主 Agent，可用于搜索等通用能力。
+公共搜索默认支持名为 `bing-search` 的 Streamable HTTP 服务。发现到的工具作为 `common_tools` 注入主 Agent。
 
-公共搜索和图表 ModelScope MCP 的服务标识分别从 `MODELSCOPE_BING_SEARCH_MCP_TOKEN` 与 `MODELSCOPE_CHARTS_MCP_TOKEN` 读取，实际部署时应写入根目录 `.env`；代码不保存具体服务标识。
+运行时设置保存在 `runtime/agent-connection-settings.json`，FastAPI 和异步 Agent 读取同一份文件。容器部署使用共享 `runtime` 卷。
 
 器材台账子 Agent 按 YAML 选用公共搜索、ERP 工具和本地补充信息工具。
 
@@ -1334,7 +1333,7 @@ Agent 可使用的 ERP 工具由各自 YAML 配置决定。主 Agent 通过 `tas
 
 ### 6.4 图表工具
 
-图表工具只提供给 `compliance_inspector` 异步子 Agent，不直接注入主 Agent。它们位于 `src/agent/tools/chart_tools.py`，作用是把图表 MCP 的多个底层 `generate_*` 工具压缩为两个稳定入口，并把完整 HTML 隔离在运行时 artifact 目录。合规分析任务按需生成图表，不要求每次任务都生成报告。
+图表工具由异步合规巡检子 Agent `compliance_inspector` 使用。`src/agent/tools/chart_tools.py` 将图表 MCP 的多个底层 `generate_*` 工具封装为两个稳定入口，完整 HTML 保存到运行时资源目录。主 Agent 提交任务后，页面轮询任务接口。后续单独询问进度时，主 Agent 可以查询一次任务状态。
 
 **工具渐进式披露**
 
@@ -1343,7 +1342,9 @@ Agent 可使用的 ERP 工具由各自 YAML 配置决定。主 Agent 通过 `tas
 1. 图表工具适配器发现所有名称以 `generate_` 开头的 MCP 工具，并转换为稳定的 `chart_type`。
 2. Agent 根据任务选择图表类型；只有字段结构不确定时，才调用 `get_chart_spec(chart_type)` 获取该类型的真实 Schema 和最小示例。
 3. Agent 根据 Schema 组织 `chart_config`，再调用 `generate_visualization(chart_type, chart_config)`。
-4. 适配器将结果保存为 artifact，只把简短的 `chart_artifact` 记录返回给 Agent。
+4. 适配器将结果保存为图表资源，并将资源标识返回给 Agent。子 Agent 的最终文字结论与图表一并交付。
+
+统计点位超期器材时，`risk_report.locations[].overdueCount` 使用台账既有的超期判定。全点位图表通过 `location_coverage` 补充已登记且无器材的点位，计数为 0。没有绑定点位的超期器材单列说明。答复注明统计日期、超期最多的点位和台数，存在并列时一起列出。
 
 ```mermaid
 flowchart TD
@@ -1380,8 +1381,10 @@ flowchart TD
 HTML 保存到：
 
 ```text
-runtime/visualizations/<artifact_id>.html
+runtime/visualizations/<artifact_id>.<task_id>.html
 ```
+
+通过校验的柱状图、条形图、折线图和饼图还会保存 `<artifact_id>.<task_id>.chart.json`，记录图表类别、标签和数值。API 按需从这些数据渲染 PNG，会话消息用 `png_available` 字段标识是否可导出。可以确认任务归属的历史 HTML 仍可预览和下载，缺少归属的旧资源会显示过期占位。
 
 工具只返回轻量记录：
 
@@ -1408,16 +1411,16 @@ sequenceDiagram
 
     MCP-->>TOOL: HTML / HTML URL
     TOOL->>TOOL: 提取并必要时下载 HTML
-    TOOL->>STORE: 保存 artifact_id.html
+    TOOL->>STORE: 保存 HTML 和可用的 PNG 绘图数据
     TOOL-->>API: chart_artifact
     API-->>WEB: /visualizations/{artifact_id}
-    WEB->>API: 打开或下载图表
-    API-->>WEB: 带浏览器 CSP 的 HTML 或下载附件
+    WEB->>API: 预览 HTML、下载 HTML 或导出 PNG
+    API-->>WEB: 沙箱预览或下载附件
 ```
 
 **资源访问与生命周期**
 
-`src/services/visualization_artifacts.py` 负责资源保存、定位和清理；`src/api/chat.py` 提供 `/visualizations/{artifact_id}` 路由：
+`src/services/visualization_artifacts.py` 负责资源保存、定位和清理。`/visualizations/{artifact_id}` 提供沙箱预览和 HTML 下载，`/visualizations/{artifact_id}/png` 提供 PNG 下载。两个接口都要求登录，且仅会话所属用户可访问：
 
 - 只接受 32 位十六进制 `artifact_id`，拒绝路径穿越输入；
 - 要求资源目录中存在唯一的非符号链接文件；
@@ -1425,9 +1428,9 @@ sequenceDiagram
 - `?download=1` 只对 HTML 资源提供下载；
 - 文件按修改时间默认保留 7 天，可通过 `MYAGENT_VISUALIZATION_TTL_DAYS` 配置；
 - FastAPI 启动后台任务时先清理一轮，随后按 `MYAGENT_VISUALIZATION_CLEANUP_INTERVAL_SECONDS`（默认 3600 秒）定期清理；非正数或无法解析的配置回退默认值；
-- 资源不存在或过期时返回“图表已过期”占位 SVG。
+- 预览资源无法访问时返回占位 SVG，PNG 数据缺失或无法访问时返回 404。
 
-历史 PNG 等图片资源仍可由消息转换逻辑兼容展示，但当前新图表统一保存为 HTML artifact。资源路由只按 artifact ID 查文件，目前没有用户归属校验；随机 ID 不是授权机制。HTML 下载后的本地打开也不继承服务器响应的 CSP。Agent Protocol 写文件与 FastAPI 提供文件依赖同一宿主 artifact 目录，拆分部署时需另行提供共享存储。
+Agent Protocol 写文件与 FastAPI 提供文件依赖同一宿主资源目录。拆分部署时两者需挂载同一共享存储。用于 PNG 导出的 API 容器安装了思源黑体，以支持中文标签。
 
 
 ### 6.5 Markdown 消息渲染与合规分析报告
