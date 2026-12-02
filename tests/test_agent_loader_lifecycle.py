@@ -5,8 +5,13 @@ from __future__ import annotations
 import asyncio
 import unittest
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from psycopg import AsyncConnection, OperationalError
+from psycopg.pq import TransactionStatus
+from psycopg_pool import AsyncConnectionPool
 
 from agent.connection_settings import environment_settings
 from api.agent_loader import AgentLoader
@@ -110,26 +115,65 @@ class AgentLoaderLifecycleTests(unittest.IsolatedAsyncioTestCase):
 class PersistenceLifecycleTests(unittest.IsolatedAsyncioTestCase):
     """数据库资源的部分初始化失败和关闭异常回归。"""
 
-    async def test_second_connection_failure_closes_first(self) -> None:
+    async def test_layer_replaces_broken_store_and_checkpoint_connections(self) -> None:
+        from agent.config import close_async_persistence, create_async_persistence
+
+        def connection() -> MagicMock:
+            conn = MagicMock(spec=AsyncConnection)
+            conn.autocommit = True
+            conn.pgconn = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
+            conn.__aenter__.return_value = conn
+            return conn
+
+        store_connection, checkpoint_connection = connection(), connection()
+        new_store_connection, new_checkpoint_connection = connection(), connection()
+
+        async def disconnect(conn: MagicMock, _query: str) -> None:
+            conn.pgconn.transaction_status = TransactionStatus.UNKNOWN
+            raise OperationalError("connection lost")
+
+        store_connection.execute.side_effect = partial(disconnect, store_connection)
+        checkpoint_connection.execute.side_effect = partial(disconnect, checkpoint_connection)
+        with (
+            patch("psycopg.AsyncConnection.connect", new=AsyncMock(side_effect=[
+                store_connection, checkpoint_connection, new_store_connection, new_checkpoint_connection,
+            ])),
+            patch("langgraph.store.postgres.aio.AsyncPostgresStore.setup", new_callable=AsyncMock),
+            patch("langgraph.checkpoint.postgres.aio.AsyncPostgresSaver.setup", new_callable=AsyncMock),
+        ):
+            store, checkpointer = await create_async_persistence()
+            try:
+                self.assertIsInstance(store.conn, AsyncConnectionPool)
+                self.assertIsInstance(checkpointer.conn, AsyncConnectionPool)
+                async with store.conn.connection() as current:
+                    self.assertIs(current, new_store_connection)
+                async with checkpointer.conn.connection() as current:
+                    self.assertIs(current, new_checkpoint_connection)
+            finally:
+                await close_async_persistence(store, checkpointer)
+
+    async def test_second_pool_open_failure_closes_both(self) -> None:
         """
-        第二次建连失败时不能遗留第一个数据库连接。
+        第二个池打开失败时不能遗留已打开的池。
         """
-        first = SimpleNamespace(close=AsyncMock())
-        with patch("psycopg.AsyncConnection.connect", AsyncMock(side_effect=[first, OSError("offline")])):
+        first = SimpleNamespace(open=AsyncMock(), close=AsyncMock())
+        second = SimpleNamespace(open=AsyncMock(side_effect=OSError("offline")), close=AsyncMock())
+        with patch("psycopg_pool.AsyncConnectionPool", side_effect=[first, second]):
             with self.assertRaises(OSError):
                 from agent.config import create_async_persistence
 
                 await create_async_persistence()
         first.close.assert_awaited_once()
+        second.close.assert_awaited_once()
 
-    async def test_setup_cancellation_closes_both_connections(self) -> None:
+    async def test_setup_cancellation_closes_both_pools(self) -> None:
         """
-        取消初始化时，所有已建立的连接仍必须被回收。
+        取消初始化时，所有已打开的池仍必须被回收。
         """
-        first = SimpleNamespace(close=AsyncMock())
-        second = SimpleNamespace(close=AsyncMock())
+        first = SimpleNamespace(open=AsyncMock(), close=AsyncMock())
+        second = SimpleNamespace(open=AsyncMock(), close=AsyncMock())
         with (
-            patch("psycopg.AsyncConnection.connect", AsyncMock(side_effect=[first, second])),
+            patch("psycopg_pool.AsyncConnectionPool", side_effect=[first, second]),
             patch("langgraph.store.postgres.aio.AsyncPostgresStore") as store,
             patch("langgraph.checkpoint.postgres.aio.AsyncPostgresSaver") as saver,
         ):
@@ -142,9 +186,9 @@ class PersistenceLifecycleTests(unittest.IsolatedAsyncioTestCase):
         first.close.assert_awaited_once()
         second.close.assert_awaited_once()
 
-    async def test_close_failure_does_not_skip_other_connection(self) -> None:
+    async def test_close_failure_does_not_skip_other_pool(self) -> None:
         """
-        一个连接关闭报错不影响另一个连接的回收。
+        一个池关闭报错不影响另一个池的回收。
         """
         first = SimpleNamespace(conn=SimpleNamespace(close=AsyncMock()))
         second = SimpleNamespace(conn=SimpleNamespace(close=AsyncMock(side_effect=OSError("closed"))))

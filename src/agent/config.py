@@ -1,5 +1,7 @@
 """模型与 PostgreSQL 异步持久化的集中配置。"""
 
+from __future__ import annotations
+
 # ============================================================
 # 模型配置
 # ============================================================
@@ -8,13 +10,17 @@ import os
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 from langchain_deepseek import ChatDeepSeek
 
 from agent.connection_settings import AgentConnectionSettings, environment_settings
+
+if TYPE_CHECKING:
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from langgraph.store.postgres.aio import AsyncPostgresStore
 
 # psycopg 的异步连接不支持 Windows 默认的 ProactorEventLoop。
 # 应用模块在 Uvicorn 创建事件循环前加载本配置，因此在这里统一使用 Selector 策略。
@@ -115,27 +121,35 @@ POSTGRES_URI = (
     f"?sslmode={quote_plus(DB_SSLMODE)}"
 )
 
-async def create_async_persistence() -> tuple[Any, Any]:
+async def create_async_persistence() -> tuple[AsyncPostgresStore, AsyncPostgresSaver]:
     """
     创建供异步 Agent 调用使用的 PostgreSQL Store 和 Checkpointer。
     """
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from langgraph.store.postgres.aio import AsyncPostgresStore
-    from psycopg import AsyncConnection
     from psycopg.rows import dict_row
+    from psycopg_pool import AsyncConnectionPool
 
-    # 任意建连或 setup 失败（包括取消）都回收已经创建的连接；成功后移交给 Loader。
+    # 每个池维持一个连接，借用前检查并替换断开的连接。
+    # 任意建连或 setup 失败（包括取消）都回收已经创建的池；成功后移交给 Loader。
     async with AsyncExitStack() as resources:
-        store_connection = await AsyncConnection.connect(
-            POSTGRES_URI, autocommit=True, prepare_threshold=0, row_factory=dict_row,
-        )
-        resources.push_async_callback(store_connection.close)
-        checkpointer_connection = await AsyncConnection.connect(
-            POSTGRES_URI, autocommit=True, prepare_threshold=0, row_factory=dict_row,
-        )
-        resources.push_async_callback(checkpointer_connection.close)
-        store = AsyncPostgresStore(conn=store_connection)
-        checkpointer = AsyncPostgresSaver(conn=checkpointer_connection)
+        pools = []
+        for name in ("langgraph-store", "langgraph-checkpointer"):
+            pool = AsyncConnectionPool(
+                POSTGRES_URI,
+                kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row, "connect_timeout": 15},
+                min_size=1,
+                max_size=1,
+                open=False,
+                name=name,
+                check=AsyncConnectionPool.check_connection,
+            )
+            resources.push_async_callback(pool.close)
+            await pool.open(wait=True)
+            pools.append(pool)
+        store_pool, checkpointer_pool = pools
+        store = AsyncPostgresStore(conn=store_pool)
+        checkpointer = AsyncPostgresSaver(conn=checkpointer_pool)
         # setup 只维护框架表结构，不覆盖历史数据。
         await store.setup()
         await checkpointer.setup()
@@ -143,11 +157,11 @@ async def create_async_persistence() -> tuple[Any, Any]:
         return store, checkpointer
 
 
-async def close_async_persistence(store: Any, checkpointer: Any) -> None:
+async def close_async_persistence(store: AsyncPostgresStore, checkpointer: AsyncPostgresSaver) -> None:
     """
-    关闭 Store 和 Checkpointer 各自持有的数据库连接。
+    关闭 Store 和 Checkpointer 各自持有的数据库连接池。
     """
-    # 连接由 create_async_persistence 创建，服务停止时必须成对释放。
+    # 两个池由 create_async_persistence 创建，服务停止时必须成对释放。
     try:
         await checkpointer.conn.close()
     finally:
