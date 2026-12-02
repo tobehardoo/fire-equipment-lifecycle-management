@@ -10,7 +10,6 @@ __pycache__/
 .venv/
 venv/
 env/
-myagent/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -52,6 +51,3 @@ Thumbs.db
 
 # 本地代理工作区数据（记忆、会话缓存），不纳入版本控制
 .workbuddy/
-
-# 仅供本地保留的旧报告备份
-readme.backup.md

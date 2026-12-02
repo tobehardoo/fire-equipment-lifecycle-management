@@ -30,15 +30,13 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv(PROJECT_ROOT / ".env")
 
 def _detect_python() -> Path:
-    """优先用显式环境变量，其次依次探测 .venv / myagent 两套常见布局。"""
+    """优先用显式环境变量，其次探测项目的 .venv。"""
     configured = os.environ.get("PYWEB_PYTHON")
     if configured:
         return Path(configured)
     candidates = [
         PROJECT_ROOT / ".venv" / "Scripts" / "python.exe",
         PROJECT_ROOT / ".venv" / "bin" / "python",
-        PROJECT_ROOT / "myagent" / "Scripts" / "python.exe",
-        PROJECT_ROOT / "myagent" / "bin" / "python",
     ]
     for candidate in candidates:
         if candidate.exists():
@@ -105,7 +103,7 @@ def build_python_env() -> dict[str, str]:
     environment["PYTHONUTF8"] = "1"
     environment["PYTHONIOENCODING"] = "utf-8"
     # langgraph-cli 的 ConsoleRenderer 在 Windows 上启用颜色时依赖 colorama；
-    # 服务日志不需要颜色，显式关闭以保持 myagent 环境的最小依赖集。
+    # 服务日志不需要颜色，显式关闭以保持项目环境的最小依赖集。
     environment["LOG_COLOR"] = "false"
     async_agent_url = f"http://{ASYNC_AGENT_HOST}:{ASYNC_AGENT_PORT}"
     environment["MYAGENT_ASYNC_AGENT_PROTOCOL_URL"] = async_agent_url

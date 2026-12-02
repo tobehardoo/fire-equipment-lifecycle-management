@@ -805,7 +805,7 @@ sequenceDiagram
 | `OPEN_SANDBOX_HOST` | `127.0.0.1` | OpenSandbox 管理 API 主机。 |
 | `OPEN_SANDBOX_PORT` | `18083` | 管理 API 端口，需与服务端一致。 |
 | `OPEN_SANDBOX_API_KEY` | 无 | 连接凭据；缺失时 manager 初始化或异步执行图构建失败。 |
-| `OPEN_SANDBOX_IMAGE` | `myagent-sandbox:1` | 新建实例镜像，需要预先在服务端使用的容器运行环境中准备。 |
+| `OPEN_SANDBOX_IMAGE` | `firesafety-sandbox:1` | 新建实例镜像，需要预先在服务端使用的容器运行环境中准备。 |
 | `OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS` | `120` | backend 未收到显式 timeout 时的命令超时。 |
 | `OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS` | `86400` | 创建和每次访问续期共用的有效期，默认 24 小时，不是单条命令超时。 |
 | `OPEN_SANDBOX_PREWARM_ENABLED` | `true` | 启用单槽位后台预热；`1`、`true`、`yes`、`on`（忽略大小写）为真，其他值为假。 |
@@ -815,12 +815,12 @@ sequenceDiagram
 项目的 `sandbox/Dockerfile` 以 `python:3.12` 为基础，调用 `setup-runtime.sh` 安装 Go、无界面的 JDK、Node.js / npm；Python 缺少 `yaml` 时安装 `PyYAML==6.0.3`，最后检查各语言版本和模块导入。从项目根目录构建：
 
 ```bash
-docker build -t myagent-sandbox:1 sandbox
+docker build -t firesafety-sandbox:1 sandbox
 ```
 
 此命令应在 OpenSandbox 服务端实际使用的 Docker 环境执行；在另一个 Docker daemon 构建同名镜像不会自动让服务端可见。脚本需要 root 和 Debian 包管理环境；默认联网安装，也支持在构建上下文的 `sandbox/offline/` 放入已验证且依赖完整的 `.deb`、`.whl`，离线包不完整时失败而不是静默联网补齐。镜像构建不属于统一启动器流程。
 
-调整镜像配置只影响以后创建的实例，不升级已复用沙箱，也不会因为镜像变更主动换箱。需要维护已有实例时，必须明确选定目标并单独操作。宿主 Python 依赖仍使用 `myagent` uv 环境，沙箱镜像内的 Python 是独立的远端运行环境。
+调整镜像配置只影响以后创建的实例，不升级已复用沙箱，也不会因为镜像变更主动换箱。需要维护已有实例时，必须明确选定目标并单独操作。宿主 Python 依赖仍使用 `.venv` uv 环境，沙箱镜像内的 Python 是独立的远端运行环境。
 
 密钥应安全提供，不写入 README、命令示例或日志。配置模块使用 `load_dotenv(..., override=True)` 加载根目录 `.env`，因此该文件中的同名值会覆盖已有环境变量；排查配置时应核对最终生效值，但不要输出密钥。
 
