@@ -1,6 +1,6 @@
-# 1. 项目总览
+# 1. 消防器材全生命周期管理系统
 
-本文保留重构前的运行时设计记录。当前消防器材功能、启动和联调入口见 [项目 README](../README.md)。
+本文说明消防器材全生命周期管理系统的模块与运行链路。启动与联调见 [项目 README](../README.md)，业务流程见 [收货、巡检与到期待办](ERP_WORKFLOWS.md) 和 [消防设施停用与恢复](FACILITY_OPERATIONS.md)。
 
 **阅读顺序**：项目总览 → 用户认证 → Agent 架构 → 沙箱执行机制 → 中间件生命周期 → 记忆与状态 → 工具系统 → Markdown 与分析产物 → 技能系统 → 请求链路 → 会话历史 → 前端展示 → 关键对象总览。
 
@@ -13,10 +13,10 @@
 | 模块 | 主要代码 | 主要职责 |
 | --- | --- | --- |
 | 启动与进程编排 | `start_web.py` | 检查环境和端口，启动并停止 Java ERP 后端、FastAPI、Vite、Java ERP MCP 和异步 Agent Protocol。 |
-| Java ERP 后端 | `java-backend/` | 提供摩托车零部件采购 REST API，默认监听 `18080`，由 Java ERP MCP 适配层调用。 |
-| 前端交互 | `frontend/src/` | 提供聊天界面、历史会话、SSE 消费、任务卡片、图表入口和人工审批交互。 |
+| Java ERP 后端 | `java-backend/` | 提供器材台账、采购、巡检、整改和设施停用与恢复 REST API，默认监听 `18080`，由 Java ERP MCP 适配层调用。 |
+| 前端交互 | `frontend/apps/admin/`、`frontend/apps/agent/` | 后台处理业务事务，Agent 前端提供对话、历史会话、任务卡片和人工审批交互。 |
 | API 编排 | `src/api/` | 提供 FastAPI 路由，处理对话、SSE、历史会话、中断恢复和异步任务查询。 |
-| Agent 编排 | `src/agent/main_agent.py`、`src/agent/subagents/` | 构建主 Agent，并接入默认通用能力、同步采购订单子 Agent 和异步采购分析子 Agent。 |
+| Agent 编排 | `src/agent/main_agent.py`、`src/agent/subagents/` | 构建主 Agent，并接入默认通用能力、同步器材台账子 Agent 和异步合规巡检子 Agent。 |
 | 工具与 MCP | `src/agent/tools/`、`src/mcp_server/` | 加载公共 MCP、Java ERP MCP 和图表 MCP，并提供本地业务工具。 |
 | 持久化与运行时资源 | `src/api/agent_loader.py`、`src/agent/backends/`、`src/services/`、PostgreSQL、OpenSandbox | 管理 Store、Checkpointer、用户沙箱、会话索引、长期记忆和图表 HTML artifact。 |
 
@@ -24,7 +24,7 @@
 
 ```mermaid
 flowchart LR
-    FRONTEND["前端交互<br/>frontend/src/"] --> API["API 编排<br/>src/api/"]
+    FRONTEND["前端交互<br/>frontend/apps/"] --> API["API 编排<br/>src/api/"]
     API --> AGENT["Agent 编排<br/>src/agent/"]
     AGENT --> MCP["MCP 适配<br/>src/mcp_server/"]
     API --> DATA["持久化与资源<br/>PostgreSQL / runtime/"]
@@ -41,7 +41,7 @@ flowchart LR
     START --> MCP["Java ERP MCP<br/>127.0.0.1:18081/mcp"]
     START --> ASYNC["异步 Agent Protocol<br/>127.0.0.1:18082"]
     START --> API["FastAPI<br/>127.0.0.1:18000"]
-    START --> FRONTEND["Vite（统一启动器显式 --port 19000）<br/>127.0.0.1:19000"]
+    START --> FRONTEND["Vite 前端<br/>后台 :4001/admin/、Agent :4100/"]
     API -. 按用户连接 / 创建 .-> SB["独立准备的 OpenSandbox<br/>127.0.0.1:18083"]
     ASYNC -. 按任务 sandbox_id 连接 .-> SB
 ```
@@ -52,8 +52,8 @@ flowchart LR
 flowchart LR
     USER["用户"] --> FRONTEND["Vue 前端"] --> API["FastAPI"] --> MAIN["主 Agent"]
     MAIN -->|"task"| GENERAL["DeepAgents 默认通用能力"]
-    MAIN -->|"task"| ORDER["同步采购订单<br/>子 Agent"]
-    MAIN -->|"start_async_task"| CHART["异步采购分析<br/>procurement_analyst"]
+    MAIN -->|"task"| ORDER["同步器材台账<br/>子 Agent"]
+    MAIN -->|"start_async_task"| CHART["异步合规巡检<br/>compliance_inspector"]
 ```
 
 **工具与资源**
@@ -62,8 +62,8 @@ flowchart LR
 flowchart LR
     MAIN["主 Agent"] --> BASIC["基础工具<br/>request_additional_info / HITL"]
     MAIN --> PUBLIC["公共 / 搜索 MCP"]
-    ORDER["采购订单子 Agent"] --> ERP_MCP["Java ERP MCP"]
-    CHART["异步采购分析子 Agent"] --> CHART_MCP["图表 MCP"]
+    ORDER["器材台账子 Agent"] --> ERP_MCP["Java ERP MCP"]
+    CHART["异步合规巡检子 Agent"] --> CHART_MCP["图表 MCP"]
     CHART_MCP --> ARTIFACT["HTML artifact<br/>runtime/visualizations/"]
     ARTIFACT --> FRONTEND["前端打开 / 下载入口"]
 ```
@@ -72,9 +72,9 @@ flowchart LR
 
 - `start_web.py` 只负责本地服务的启动、HTTP 响应探测和退出，不参与业务对话；Java ERP 后端由它启动，但业务逻辑仍位于 `java-backend/`。
 - 用户请求先进入前端和 FastAPI，再由主 Agent 决定直接回答、调用工具或委派子 Agent。
-- 同步采购订单子 Agent 参与主会话的执行和恢复；默认通用能力由 DeepAgents 框架提供；异步采购分析子 Agent 通过独立 Agent Protocol 运行，完成后将结果写回主会话。
+- 同步器材台账子 Agent 参与主会话的执行和恢复；默认通用能力由 DeepAgents 框架提供；异步合规巡检子 Agent 通过独立 Agent Protocol 运行，完成后将结果写回主会话。
 - PostgreSQL 保存会话索引、长期记忆、沙箱 ID 绑定和 LangGraph checkpoint；图表 HTML 保存在宿主运行时 artifact 目录，checkpoint 只保存资源标识。
-- OpenSandbox 提供按用户复用的文件与命令执行环境；服务启动时默认还会后台预热一个未分配实例。它是独立准备的外部服务，不在统一启动器托管的五个进程之内。PostgreSQL 是唯一的关系型存储：认证用户与会话、业务数据、Agent Store、Checkpointer、任务归属和报告元数据都在同一个实例中。
+- OpenSandbox 提供按用户复用的文件与命令执行环境；服务启动时默认还会后台预热一个未分配实例。OpenSandbox 由外部服务独立运行。PostgreSQL 是唯一的关系型存储：认证用户与会话、业务数据、Agent Store、Checkpointer、任务归属和报告元数据都在同一个实例中。
 
 **推荐阅读入口**
 
@@ -82,7 +82,7 @@ flowchart LR
 2. `src/api/chat.py`：请求、SSE 和中断恢复入口。
 3. `src/agent/main_agent.py`：主 Agent 的组成。
 4. `src/agent/subagents/`：同步和异步子 Agent。
-5. `frontend/src/App.vue`：前端状态和消息展示。
+5. `frontend/apps/agent/src/App.vue`：前端状态和消息展示。
 
 ## 1.2 服务启动
 
@@ -90,7 +90,7 @@ flowchart LR
 
 Agent 文件操作和命令执行依赖 OpenSandbox。服务端需要单独准备，并确保项目进程可访问配置的管理 API；`start_web.py` 不代为启动或停止它。连接配置、镜像及两类超时统一见 3.6。未配置 `OPEN_SANDBOX_API_KEY` 时，主服务仍可启动并提供页面、历史等非 Agent 接口，但首次需要沙箱的 Agent 请求会明确失败；主服务和异步 Agent Protocol 要执行沙箱任务时都需要有效密钥。
 
-下面保留本机 WSL 部署的操作示例，不表示项目要求所有环境都使用 WSL。服务端安装目录、虚拟环境和配置文件位置应以实际部署为准；这个服务端环境不替代 MotoParts Agent ERP 的 `myagent` Python 环境。
+以下 WSL 示例用于单独运行 OpenSandbox。服务端安装目录、虚拟环境与配置文件位置以实际部署为准。应用进程使用项目的 `.venv` Python 环境。
 
 在 PowerShell 中进入 WSL：
 
@@ -126,23 +126,25 @@ grep -A5 '^\[server\]' ~/.sandbox.toml
 项目必须使用虚拟环境中的 Python 启动：
 
 ```powershell
-.\myagent\Scripts\python.exe .\start_web.py
+.\.venv\Scripts\python.exe .\start_web.py
 ```
 
 启动成功后，开发环境访问：
 
 ```text
-http://127.0.0.1:19000/
+后台 http://127.0.0.1:4001/admin/
+Agent http://127.0.0.1:4100/
 ```
 
 默认服务如下：
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| Vue / Vite | `127.0.0.1:19000` | 前端开发服务器 |
+| 后台 / Vite | `127.0.0.1:4001/admin/` | 业务管理前端 |
+| Agent / Vite | `127.0.0.1:4100/` | Agent 对话前端 |
 | FastAPI | `127.0.0.1:18000` | 对话、SSE、历史和资源接口 |
-| Java ERP 后端 | `127.0.0.1:18080` | 采购业务 REST API |
-| Java ERP MCP | `127.0.0.1:18081/mcp` | 采购业务 MCP 服务 |
+| Java ERP 后端 | `127.0.0.1:18080` | 消防业务 REST API |
+| Java ERP MCP | `127.0.0.1:18081/mcp` | 消防业务 MCP 服务 |
 | 异步 Agent Protocol | `127.0.0.1:18082` | 运行异步子 Agent |
 | OpenSandbox 管理 API | `127.0.0.1:18083` | 独立准备的外部依赖，不由启动器托管 |
 
@@ -153,8 +155,8 @@ http://127.0.0.1:19000/
 ```mermaid
 flowchart TD
     A["执行 start_web.py"]
-    B["检查 myagent Python、frontend/package.json 和 java-backend/pom.xml"]
-    C["检查 18000、18080、19000、18081、18082 端口"]
+    B["检查项目虚拟环境 Python、frontend/package.json 和 java-backend/pom.xml"]
+    C["检查 4001、4100、18000、18080、18081、18082 端口"]
     D["设置 PYTHONPATH=src 和 Windows Selector 事件循环"]
     E["启动 Java ERP 后端"]
     F["等待 18080 可访问"]
@@ -164,9 +166,9 @@ flowchart TD
     J["等待 18082/ok 可访问"]
     K["启动 FastAPI"]
     L["等待 18000 可访问"]
-    M["npm run dev -- --host 127.0.0.1 --port 19000 --strictPort"]
-    N["等待 19000 可访问"]
-    O["浏览器访问 19000"]
+    M["依次执行 npm run dev:admin 和 npm run dev:agent"]
+    N["等待两个前端可访问"]
+    O["浏览器打开对应前端"]
 
     P["独立准备 OpenSandbox 服务与客户端凭据"]
     P -.->|运行前提，非启动器步骤| A
@@ -174,7 +176,7 @@ flowchart TD
     A --> B --> C --> D --> E --> F --> G --> H --> I --> J --> K --> L --> M --> N --> O
 ```
 
-**启动顺序依赖关系：**启动器先启动 Java ERP 后端，再准备 Java ERP MCP 和异步 Agent Protocol，然后启动 FastAPI，最后启动前端。异步入口导入时即发现图表 MCP 工具；FastAPI 启动只初始化持久化资源和工厂，公共/订单 MCP 的发现推迟到首次构建用户 Agent。启动器的 HTTP 响应探测接受 HTTP 200—499（包括 MCP 普通 GET 可能返回的 406），只证明服务入口可响应，不证明真实业务、模型、数据库或沙箱调用成功。
+**启动顺序依赖关系：**启动器先启动 Java ERP 后端，再准备 Java ERP MCP 和异步 Agent Protocol，然后启动 FastAPI，最后启动前端。FastAPI 初始化持久化资源后按需创建用户 Agent。异步入口在任务执行时按当前连接设置加载只读业务工具与图表工具。启动器的 HTTP 响应探测接受 HTTP 200—499（包括 MCP 普通 GET 可能返回的 406），只证明服务入口可响应，不证明真实业务、模型、数据库或沙箱调用成功。
 
 **运行环境与端口检查**
 
@@ -186,19 +188,19 @@ flowchart TD
 - `JAVA_API_BASE_URL`：让 Java ERP MCP 适配层访问同一个 `18080` Java REST API；显式配置时保留现有值。
 - `LOG_COLOR=false`：避免 Windows 日志转发依赖终端颜色支持。
 
-启动前会检查五个托管服务端口是否可以绑定。如果端口已被旧进程占用，启动器会直接报错，不会先启动新进程再误判旧服务已就绪。OpenSandbox 不在该端口检查和 HTTP 响应等待列表中；未配置密钥时五个服务仍可启动，但 Agent 执行会在首次请求沙箱时失败；配置密钥后，五个服务启动成功仍不等于已完成真实沙箱创建验证。
+启动前会检查各托管服务端口是否可以绑定。如果端口已被旧进程占用，启动器会直接报错，不会先启动新进程再误判旧服务已就绪。OpenSandbox 不在该端口检查和 HTTP 响应等待列表中；未配置密钥时托管服务仍可启动，但 Agent 执行会在首次请求沙箱时失败；配置密钥后，托管服务启动成功仍不等于已完成真实沙箱创建验证。
 
 端口和主机可以通过环境变量覆盖，例如：
 
 ```powershell
 $env:MYAGENT_BACKEND_PORT="18001"
-$env:MYAGENT_FRONTEND_PORT="4001"
-.\myagent\Scripts\python.exe .\start_web.py
+$env:MYAGENT_ADMIN_PORT="4001"
+.\.venv\Scripts\python.exe .\start_web.py
 ```
 
-统一启动器主要监听配置包括：`MYAGENT_BACKEND_HOST`、`MYAGENT_BACKEND_PORT`、`MYAGENT_FRONTEND_HOST`、`MYAGENT_FRONTEND_PORT`、`MYAGENT_JAVA_BACKEND_HOST`、`MYAGENT_JAVA_BACKEND_PORT`、`MYAGENT_JAVA_MAVEN_COMMAND`、`MYAGENT_MCP_HOST`、`MYAGENT_MCP_PORT`、`MYAGENT_MCP_PATH`、`MYAGENT_ASYNC_AGENT_HOST` 和 `MYAGENT_ASYNC_AGENT_PORT`。
+统一启动器主要监听配置包括：`MYAGENT_BACKEND_HOST`、`MYAGENT_BACKEND_PORT`、`MYAGENT_FRONTEND_HOST`、`MYAGENT_ADMIN_PORT`、`MYAGENT_AGENT_PORT`、`MYAGENT_JAVA_BACKEND_HOST`、`MYAGENT_JAVA_BACKEND_PORT`、`MYAGENT_JAVA_MAVEN_COMMAND`、`MYAGENT_MCP_HOST`、`MYAGENT_MCP_PORT`、`MYAGENT_MCP_PATH`、`MYAGENT_ASYNC_AGENT_HOST` 和 `MYAGENT_ASYNC_AGENT_PORT`。
 
-Vite 的 API 代理读取后端端口，但目标主机固定为 `127.0.0.1`；若后端只绑定其他主机地址，单独修改 `MYAGENT_BACKEND_HOST` 不会同步更改该代理。FastAPI 可直接服务 `frontend/dist/` 构建产物（包括 `/assets`），未构建时回退到 `src/api` 同级的旧静态目录；这与启动器始终启动 Vite 是两条使用路径。
+Vite 的 API 代理读取后端端口，但目标主机固定为 `127.0.0.1`；若后端只绑定其他主机地址，单独修改 `MYAGENT_BACKEND_HOST` 不会同步更改该代理。FastAPI 可直接服务 `frontend/apps/agent/dist/` 的 Agent 前端构建产物。正式部署的前端路由见 [部署手册](../deploy/DEPLOY.md)。
 
 **停止服务**
 
@@ -208,19 +210,19 @@ Vite 的 API 代理读取后端端口，但目标主机固定为 `127.0.0.1`；�
 
 **统一启动器与直接 Vite 的区别**
 
-上面的 `19000` 是 `start_web.py` 启动 Vite 时显式传入的端口。若直接在 `frontend/` 目录执行 `npm run dev`，且没有设置 `MYAGENT_FRONTEND_PORT`，Vite 会使用 `frontend/vite.config.js` 中的默认端口 `4000`；设置该环境变量后，直接启动也会使用覆盖后的端口。统一启动器和直接 Vite 的访问地址不能混用。
+在 `frontend/` 直接运行 `npm run dev:admin` 或 `npm run dev:agent` 只启动相应前端，默认端口依次是 `4001` 和 `4100`。各自的 Vite 配置定义了代理路径，API 需要已运行。
 
 **依赖与验证**
 
-- 后端使用项目已有的 `myagent` 虚拟环境；Python 直接依赖统一记录在根目录 `requirements.txt`。在项目根目录执行 `uv pip install --python .\myagent\Scripts\python.exe -r requirements.txt` 可安装或校验运行环境中的依赖。
-- 前端依赖由 `frontend/package.json` 和 `frontend/package-lock.json` 描述。首次运行前可在 `frontend/` 目录执行 `npm install`，再使用统一启动器；可执行 `npm test` 运行 `frontend/tests/*.test.js` 的 Node 原生测试，并用 `npm run build` 验证构建。
+- 后端使用项目已有的 `.venv` 虚拟环境；Python 直接依赖统一记录在根目录 `requirements.txt`。在项目根目录执行 `uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt` 可安装或校验运行环境中的依赖。
+- 前端依赖由 `frontend/package.json` 和 `frontend/package-lock.json` 描述。首次运行前可在 `frontend/` 目录执行 `npm install`，再使用统一启动器；可执行 `npm test` 运行两套前端的 Vitest 测试，并用 `npm run build` 验证构建。
 - Java 后端由 `java-backend/pom.xml` 描述，需要 JDK 17 或更高版本以及 Maven；可通过 `MYAGENT_JAVA_MAVEN_COMMAND` 指定 Maven 可执行文件。
-- 完整运行还需要 PostgreSQL、Java 后端依赖的 PostgreSQL、异步 Agent Protocol、OpenSandbox 和模型服务，具体地址、密钥和模型配置以当前环境变量及根目录 `.env` 为准；OpenSandbox 客户端配置见 3.6。
+- 完整运行还需要 PostgreSQL、异步 Agent Protocol、OpenSandbox 和模型服务，具体地址、密钥和模型配置以当前环境变量及根目录 `.env` 为准；OpenSandbox 客户端配置见 3.6。
 - Python 测试使用标准库 `unittest` 组织，可使用项目虚拟环境运行：
 
   ```powershell
   $env:PYTHONPATH="src"
-  .\myagent\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+  .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
   ```
 
   `test_*.py` 主要使用 mock、内存状态和临时目录隔离外部服务；`tests/e2e_project_review.py` 是单独的集成检查入口，不在此发现模式内，不能把单元测试通过等同于真实服务验证。
@@ -372,7 +374,7 @@ sequenceDiagram
     API-->>COOKIE: 清除 Cookie
 ```
 
-当前前端入口由登录会话保护；聊天、历史、异步任务状态和报告下载接口仍接受请求中的 `user_id` 参数，并据此检查会话、任务或报告归属，但尚未统一从认证 Cookie 解析 API 用户身份。`ChatRequest` / `ResumeChatRequest` 的兼容默认值为 `laoxiao`，历史接口的默认值为 `u1`；这些默认值只是兼容行为，不能视为登录认证或租户隔离。需要严格的生产级用户隔离时，应统一从认证会话取得 API 用户身份。
+聊天、历史、异步任务状态和报告下载接口从认证 Cookie 恢复身份，再检查会话、任务或报告归属。请求中的 `user_id` 字段用于兼容旧契约，授权使用服务端解析出的会话身份。
 
 ## 2. Agent 架构
 
@@ -390,7 +392,7 @@ flowchart TD
     B["读取 user_id / username"]
     C["获取用户沙箱代理<br/>创建 CompositeBackend"]
     D["加载公共 MCP 工具"]
-    E["加载同步订单子 Agent"]
+    E["加载同步器材台账子 Agent"]
     F["读取异步子 Agent 注册表"]
     G["创建技能管理工具和中间件"]
     H["create_deep_agent()"]
@@ -404,23 +406,23 @@ flowchart TD
 | 配置项 | 当前实现 | 作用 |
 | --- | --- | --- |
 | 模型 | `MAIN_MODEL`，当前代码固定为 `deepseek-v4-flash` | 处理主 Agent 的对话和工具决策。API Key、Base URL 从根目录 `.env` 或环境变量读取。 |
-| 系统提示词 | `src/agent/memory/prompts.py` 加当前用户身份和异步任务规则 | 规定采购助手行为、长期偏好读取方式和异步采购分析任务的调度方式。 |
+| 系统提示词 | `src/agent/memory/prompts.py` 加当前用户身份和异步任务规则 | 规定消防器材助手的行为、长期偏好读取方式和异步合规任务的调度方式。 |
 | 公共工具 | `load_mcp_tools()` 返回的 `common_tools` | 提供主 Agent 可直接使用的公共/搜索 MCP 工具。 |
-| 同步子 Agent | `procurement_order` | 通过 `task` 委派，按 YAML 绑定订单工具并在写操作前触发人工审批。 |
+| 同步子 Agent | `equipment_ledger` | 通过 `task` 委派，按 YAML 绑定器材台账与采购工具，指定写操作须经人工确认。 |
 | 默认通用能力 | DeepAgents 默认通用子 Agent | 由框架按默认行为提供通用执行能力。 |
-| 异步子 Agent | `procurement_analyst` | 通过 `start_async_task` 提交独立的异步采购分析任务。 |
+| 异步子 Agent | `compliance_inspector` | 通过 `start_async_task` 提交独立的异步合规巡检任务。 |
 | 主 Agent 技能 | `/skills/main/` | 主 Agent 只自动发现自己的技能目录；这不是共享沙箱中的文件访问权限限制。 |
 | 文件、状态与持久化 | `CompositeBackend`、沙箱代理、Store、Checkpointer | 普通文件和命令进入用户沙箱，`/memories/` 路由 Store，对话状态由 Checkpointer 保存。 |
 | 运行时上下文 | `ProcurementContext` | 向 Agent 和工具传递 `user_id`、`username`。 |
 
 **工具与子 Agent 边界**
 
-主 Agent 不直接加载 Java ERP 采购工具和图表底层工具：
+主 Agent 通过子 Agent 使用业务和图表工具。
 
-- 公共 MCP 工具、异步任务提交工具和 `request_additional_info` 放入主 Agent 的 `main_tools`；`common_tools` 同时传给同步采购订单子 Agent，图表 MCP 不注入主 Agent 或同步子 Agent。
-- `request_additional_info` 也作为本地工具显式注入同步采购订单子 Agent，用于触发信息补充中断；未显式注册配置的 DeepAgents 默认通用子 Agent 按框架默认行为使用 `main_tools`，但不会获得订单写入权限。
-- Java ERP 采购工具仍只绑定到同步采购订单子 Agent。
-- 图表 MCP 工具由异步采购分析子 Agent 独立加载，主 Agent 只获得异步任务的名称、描述、图 ID 和 Agent Protocol 地址。
+- 公共 MCP 工具、异步任务提交工具和 `request_additional_info` 放入主 Agent 的 `main_tools`；`common_tools` 同时传给同步器材台账子 Agent，图表 MCP 不注入主 Agent 或同步子 Agent。
+- `request_additional_info` 也作为本地工具显式注入同步器材台账子 Agent，用于触发信息补充中断；未显式注册配置的 DeepAgents 默认通用子 Agent 按框架默认行为使用 `main_tools`，它继承的工具范围由 `main_tools` 决定。
+- 同步器材台账子 Agent 使用 YAML 选定的 ERP 查询和写入工具，异步合规巡检只使用其配置允许的只读工具。
+- 图表 MCP 工具由异步合规巡检子 Agent 独立加载，主 Agent 只获得异步任务的名称、描述、图 ID 和 Agent Protocol 地址。
 - `task` 和 `start_async_task` 是主 Agent 与子 Agent 之间的委派边界，子 Agent 的内部执行过程不作为普通用户对话展示。
 
 **后端与记忆边界**
@@ -441,110 +443,17 @@ messages    -> Checkpointer -> 由 thread_id 区分的会话状态
 
 ### 2.2 同步子 Agent
 
-主 Agent 通过框架内置 `task` 委派同步订单任务，运行于父图执行链路；通用任务由 DeepAgents 按默认行为提供：
+主 Agent 通过 `task` 委派器材台账事务，子 Agent 在父图中运行，使用当前用户沙箱和主会话 checkpoint。DeepAgents 还提供默认通用子 Agent，由框架按默认行为继承 `main_tools`。
 
-- `procurement_order`：采购订单创建、修改和查询，是本节的业务重点。
-- DeepAgents 默认通用子 Agent：使用框架默认的通用执行能力和当前用户 backend，并按框架行为继承 `main_tools`；项目不单独声明其业务配置，也不把它作为项目业务子 Agent 管理。
+`src/agent/subagents/configs/equipment_ledger.yaml` 声明了业务边界。器材台账子 Agent 可以查询器材履历、型号、点位和可用台数，处理启用、调拨、巡检和报废，也可以发起采购申请、将已批准申请转单并登记到货入库。模型、点位等信息不完整时，`request_additional_info` 触发中断，补充后从同一会话继续。业务操作所需字段与验收路径见 [收货、巡检与到期待办](ERP_WORKFLOWS.md)。
 
-**配置与接入**
+调拨、待报废、报废、发起采购申请、转单和收货在工具执行前触发人工确认。用户拒绝后停止对应操作。服务端按会话与业务角色校验写入权限，详见 [业务接口授权 ADR](../docs/adr/0011-authorize-business-writes.md)。
 
-配置文件位于：
-
-```text
-src/agent/subagents/configs/procurement_order.yaml
-```
-
-主 Agent 创建时，`main_agent.py` 按以下顺序接入采购订单子 Agent：
-
-1. `load_mcp_tools()` 加载公共工具和 Java ERP 采购工具。
-2. 读取 `procurement_order.yaml`。
-3. 将 Java ERP MCP 工具和本地 `request_additional_info` 传给 `load_subagent()`。
-4. 加载器根据 YAML 中的工具名校验并绑定真实工具。
-5. 将生成的子 Agent 配置传给 `create_deep_agent(subagents=...)`。
-
-```mermaid
-flowchart LR
-    A["load_mcp_tools()"] --> B["common_tools"]
-    A --> C["order_tools"]
-    C --> D["procurement_order.yaml"]
-    H["request_additional_info"] --> I["主 Agent tools"]
-    H --> E["load_subagent(local_tools=...)"]
-    C --> E
-    D --> E
-    E --> F["procurement_order 子 Agent"]
-    F --> G["主 Agent 的 subagents"]
-```
-
-`load_subagent()` 会检查配置是否包含必需字段，校验工具名称是否重复，并确认 YAML 声明的每个工具都能在运行时找到。缺少工具或配置无效时直接抛出错误，不创建不完整的子 Agent。
-
-**工具范围**
-
-采购订单子 Agent 的 YAML 只声明以下业务工具；DeepAgents 的文件、执行等框架能力及保护中间件另行装配，不能把该列表理解为整个执行图仅有四个工具：
-
-| 工具 | 来源 | 作用 |
-| --- | --- | --- |
-| `order_create` | Java ERP MCP | 创建采购订单。 |
-| `order_update` | Java ERP MCP | 修改已有采购订单。 |
-| `order_search_details` | Java ERP MCP | 按零部件、日期范围等条件查询订单明细。 |
-| `request_additional_info` | 本地工具 | 订单信息不完整时暂停流程，请求用户补充信息。 |
-
-采购订单子 Agent 通过加载器接收 `common_tools`、YAML 声明的订单 MCP 工具和本地 `request_additional_info`；它不会直接使用图表 MCP 工具。YAML 的 `tools` 列表决定订单业务工具，公共工具和框架文件、执行能力属于另外的装配边界。通用子 Agent 的工具和执行边界由 DeepAgents 默认行为决定，不能将其与订单子 Agent 的 YAML 工具列表混写。
-
-**订单处理流程**
-
-子 Agent 的系统提示词要求先校验数据，再执行订单操作：
-
-```mermaid
-flowchart TD
-    A["接收主 Agent 的订单任务"]
-    B["提取已有订单信息"]
-    C["校验必填字段和参数格式"]
-    D{"信息是否完整？"}
-    E["调用 request_additional_info"]
-    F["LangGraph interrupt() 暂停"]
-    G["前端提交补充信息并 resume"]
-    H["重新校验订单数据"]
-    I["模型提出 order_create / order_update 调用"]
-    J["执行前触发人工审批"]
-    APPROVE{"批准？"}
-    EXECUTE["执行真实 ERP 写入"]
-    REJECT["拒绝，不执行写入"]
-    K["返回订单结果摘要"]
-
-    A --> B --> C --> D
-    D -- "否" --> E --> F --> G --> H --> C
-    D -- "是" --> I --> J --> APPROVE
-    APPROVE -->|是| EXECUTE --> K
-    APPROVE -->|否| REJECT --> K
-```
-
-`request_additional_info` 使用 LangGraph `interrupt()` 保存当前图状态。前端补充信息后，后端通过 `Command(resume=...)` 从原中断点继续，而不是重新创建一轮普通对话。该工具显式注册到主 Agent 和 `procurement_order` 子 Agent，并通过 `main_tools` 按 DeepAgents 默认行为对通用子 Agent 可用；订单字段校验与订单操作流程主要由采购订单子 Agent 执行。
-
-**人工审批**
-
-`procurement_order.yaml` 为 `order_create` 和 `order_update` 配置了人工确认：
-
-```yaml
-interrupt_on:
-  order_create:
-    allowed_decisions: ["approve", "reject"]
-  order_update:
-    allowed_decisions: ["approve", "reject"]
-```
-
-因此，订单数据补充完成后，执行写入操作前还会暂停等待审批。用户选择“同意执行”或“拒绝执行”后，后端恢复原 checkpoint。审批拒绝时不执行真实订单写入。
-
-**技能与状态边界**
-
-- 子 Agent 只发现配置中声明的 `/skills/subagents/procurement_order/`；该路径是运行时技能发现目标，当前工作树不保证已有具体技能，不继承主 Agent 的 `/skills/main/`。
-- 子 Agent 使用主 Agent 图中的同步执行路径，因此其运行状态会随主 Agent checkpoint 保存；文件和命令使用同一用户沙箱，不作为工作文件快照写入 checkpoint。
-- `SandboxSkillsMiddleware` 在 run 前同步本地技能与指引；技能发现目录不同不意味着不同 Agent 之间存在独立沙箱或文件权限隔离。
-- 前端不展示子 Agent 的内部思考和逐条工具过程，只展示主 Agent 发出的任务摘要、订单中断面板和最终报告。
-- 子 Agent 返回主 Agent 的是精简的订单操作结果，不直接向用户建立独立会话。
+子 Agent 在运行时使用 `/skills/subagents/equipment_ledger/` 下的技能。技能同步、状态恢复和消息展示边界见第 3、5 和 9 节。
 
 ### 2.3 异步子 Agent
 
-当前异步子 Agent 是 `procurement_analyst`，负责采购查询、网络搜索、数据分析、趋势比较、图表生成和按需生成 Markdown 报告。它不在主 Agent 的同步执行图中等待完成，而是通过独立的 Agent Protocol 服务后台运行。
+当前异步子 Agent 是 `compliance_inspector`，负责合规风险盘点、巡检与设施状态查询，并按需生成图表和 Markdown 报告。它不在主 Agent 的同步执行图中等待完成，而是通过独立的 Agent Protocol 服务后台运行。
 
 **注册与启动**
 
@@ -556,10 +465,10 @@ src/agent/subagents/async_registry.py
 
 注册项包含以下内容：
 
-- Agent 名称：`procurement_analyst`
-- 图 ID：`procurement_analyst_async`
-- YAML 配置：`src/agent/subagents/configs/procurement_analyst.yaml`
-- 运行职责：采购查询、网络搜索、分析、图表和按需 Markdown 报告
+- Agent 名称：`compliance_inspector`
+- 图 ID：`compliance_inspector_async`
+- YAML 配置：`src/agent/subagents/configs/compliance_inspector.yaml`
+- 运行职责：只读查询、合规风险与设施状态分析，并按需生成图表和 Markdown 报告
 - 工具加载器：加载图表 MCP 并压缩为稳定工具接口
 - 调度说明：要求主 Agent 使用 `start_async_task`
 
@@ -568,7 +477,7 @@ src/agent/subagents/async_registry.py
 ```json
 {
   "graphs": {
-    "procurement_analyst_async": "./src/agent/subagents/async_entry.py:procurement_analyst_agent"
+    "compliance_inspector_async": "./src/agent/subagents/async_entry.py:compliance_inspector_agent"
   }
 }
 ```
@@ -594,7 +503,7 @@ flowchart LR
 
 **配置与工具边界**
 
-配置文件 `procurement_analyst.yaml` 声明采购分析 Agent 使用的图表工具：
+配置文件 `compliance_inspector.yaml` 声明合规分析 Agent 使用的图表工具：
 
 | 工具 | 作用 |
 | --- | --- |
@@ -625,7 +534,7 @@ flowchart TD
     D --> E --> F
 ```
 
-异步子 Agent 只自动发现配置中声明的 `/skills/subagents/procurement_analyst/`；该路径是共享沙箱中的运行时技能发现目标，不保证已有具体技能，也不自动继承主 Agent 的技能。它不独立同步文件，而是使用主流程已同步的副本；不连接主 Agent 的 Store 或 Checkpointer，其 backend 使用空路由表。共享文件环境不等于共享对话状态，详见 3.4—3.5。
+异步子 Agent 只自动发现配置中声明的 `/skills/subagents/compliance_inspector/`；该路径是共享沙箱中的运行时技能发现目标，不保证已有具体技能，也不自动继承主 Agent 的技能。它不独立同步文件，而是使用主流程已同步的副本；不连接主 Agent 的 Store 或 Checkpointer，其 backend 使用空路由表。共享文件环境不等于共享对话状态，详见 3.4—3.5。
 
 **任务提交与结果回写**
 
@@ -648,13 +557,13 @@ POST /chat/stream
 
 **结果与资源边界**
 
-异步采购分析子 Agent 不直接向用户发送完整会话或 HTML。HTML 图表保存在运行时 artifact 目录，Markdown 报告保存在用户共享沙箱的 `/analysis/` 目录；主会话只保存轻量资源记录，API 再将其转换为前端可打开和下载的链接。
+异步合规巡检子 Agent 不直接向用户发送完整会话或 HTML。HTML 图表保存在运行时 artifact 目录，Markdown 报告保存在用户共享沙箱的 `/analysis/` 目录；主会话只保存轻量资源记录，API 再将其转换为前端可打开和下载的链接。
 
 异步任务失败、取消、超时或中断时，API 返回相应终态和错误，并在父会话可写时投递失败说明。当前主 Agent 负责启动任务，状态查询由页面 API 完成；任务终态中的 `cancelled` 表示远程运行状态，不等于前端提供了独立取消按钮或取消接口。图表文件由 FastAPI 生命周期中的后台清理任务按 TTL 清理。
 
 ### 2.4 同步与异步子 Agent 的区别
 
-| 项目 | 同步采购订单子 Agent | 异步采购分析子 Agent |
+| 项目 | 同步器材台账子 Agent | 异步合规巡检子 Agent |
 | --- | --- | --- |
 | 委派工具 | `task` | `start_async_task` |
 | 运行位置 | 主 Agent 执行图内 | 独立 Agent Protocol 服务 `:18082` |
@@ -662,11 +571,11 @@ POST /chat/stream
 | 首次工具结果 | 子 Agent 的执行结果 | 仅提交回执和 `task_id`，不代表最终图表结果 |
 | 最终结果承载 | 同步子 Agent 最终 `ToolMessage` | 主会话中 `source=main` 的助手消息 |
 | Checkpointer | 使用主 Agent checkpoint 支持恢复 | 异步图独立运行，终态回写主会话 |
-| 工具来源 | Java ERP MCP + `request_additional_info` | 图表 MCP 的压缩工具接口 |
-| 技能目录 | `/skills/subagents/procurement_order/`（沙箱运行副本） | `/skills/subagents/procurement_analyst/`（沙箱运行副本） |
+| 工具来源 | ERP MCP、公共搜索、本地补充信息工具 | 只读 ERP MCP、公共搜索、图表封装工具 |
+| 技能目录 | `/skills/subagents/equipment_ledger/`（沙箱运行副本） | `/skills/subagents/compliance_inspector/`（沙箱运行副本） |
 | 文件与命令 | 使用主 Agent 的用户沙箱代理 | 按 context 的 `sandbox_id` 连接共享沙箱 |
 | 技能同步 | run 前执行同步中间件 | 异步图也在 run 前执行独立的 `SandboxSkillsMiddleware` |
-| 前端展示 | 任务摘要、补充信息/审批和最终订单结果 | 任务卡片、分析结果、HTML 图表和按需 Markdown 报告入口 |
+| 前端展示 | 任务摘要、补充信息/审批和最终业务结果 | 任务卡片、分析结果、HTML 图表和按需 Markdown 报告入口 |
 
 ## 3. 沙箱执行机制
 
@@ -805,7 +714,7 @@ flowchart LR
 | 对话消息、工具状态和中断 | PostgreSQL Checkpointer | 按 `thread_id` 保存，与沙箱文件生命周期分离。 |
 | 图表 HTML artifact | 宿主 `runtime/visualizations/` | 由图表工具和资源服务管理，不迁移到沙箱。 |
 
-`CompositeBackend.execute()` 始终转给默认沙箱后端。`/memories/` 是 **backend 文件 API 的路由**，不是 shell 中挂载的 PostgreSQL 目录；在 shell 中使用同名路径不会自动访问 Store。异步采购分析图使用 `CompositeBackend(default=沙箱代理, routes={})`，不连接主会话的 Store，也没有该路由。
+`CompositeBackend.execute()` 始终转给默认沙箱后端。`/memories/` 是 **backend 文件 API 的路由**，不是 shell 中挂载的 PostgreSQL 目录；在 shell 中使用同名路径不会自动访问 Store。异步合规巡检图使用 `CompositeBackend(default=沙箱代理, routes={})`，不连接主会话的 Store，也没有该路由。
 
 ### 3.4 技能与指引文件同步
 
@@ -838,7 +747,7 @@ sequenceDiagram
     MW-->>RUN: 返回当前会话的技能索引更新
 ```
 
-同步器处理整个本地技能源；各 Agent 的 `sources` / `skills` 再限定自己自动发现哪些目录。主 Agent、同步订单子 Agent 和异步采购分析子 Agent 都注册项目的 `SandboxSkillsMiddleware`；DeepAgents 默认通用子 Agent 使用框架默认的技能处理方式，不由项目单独注册该中间件。项目中显式注册的 Agent 会在真正开始工作前执行同步，然后让 DeepAgents 重新发现技能，避免 Agent 继续使用旧的技能索引。
+同步器处理整个本地技能源；各 Agent 的 `sources` / `skills` 再限定自己自动发现哪些目录。主 Agent、同步器材台账子 Agent 和异步合规巡检子 Agent 都注册项目的 `SandboxSkillsMiddleware`；DeepAgents 默认通用子 Agent 使用框架默认的技能处理方式，不由项目单独注册该中间件。项目中显式注册的 Agent 会在真正开始工作前执行同步，然后让 DeepAgents 重新发现技能，避免 Agent 继续使用旧的技能索引。
 
 - 只比较“当前本地摘要”和“上次 manifest”，不逐个回读远端文件校验内容。没有源文件变化时，不保证自动修复被其他操作改坏的远端副本。
 - manifest 下载失败、内容损坏、响应不匹配或路径非法时停止同步，不当作首次同步，以免丢失旧文件删除记录。
@@ -846,7 +755,7 @@ sequenceDiagram
 - 仅删除旧 manifest 跟踪且本地已移除的文件，不清空整个 `/skills/`。沙箱新建、尚未进入清单的暂存技能不会仅因宿主没有副本就被同步器删除。
 - 即使 `sync()` 返回无变更，中间件也会刷新当前会话技能元数据，避免同用户其他线程已同步后，本线程继续使用旧缓存。
 - 技能管理成功发布后，当前沙箱和宿主已有新内容；其他用户沙箱在各自后续同步时获得更新。**宿主技能源是全项目共享的，不按用户命名空间隔离。**
-- 异步采购分析 Agent 在独立异步图中注册自己的 `SandboxSkillsMiddleware`，使用当前任务共享沙箱并按配置目录同步；技能发现范围不等于共享沙箱内的强制文件访问权限隔离。
+- 异步合规巡检 Agent 在独立异步图中注册自己的 `SandboxSkillsMiddleware`，使用当前任务共享沙箱并按配置目录同步；技能发现范围不等于共享沙箱内的强制文件访问权限隔离。
 
 技能创建、下载、分配与两端持久化契约见第 7 章；这里仅描述 run 前的源文件同步。
 
@@ -862,7 +771,7 @@ sequenceDiagram
     participant TOOL as 项目 start_async_task
     participant PROXY as SandboxBackendProxy
     participant AP as Agent Protocol
-    participant GRAPH as procurement_analyst_agent
+    participant GRAPH as compliance_inspector_agent
     participant SB as OpenSandbox
     MAIN->>TOOL: description、subagent_type
     TOOL->>PROXY: 在线程中读取当前 id
@@ -879,7 +788,7 @@ sequenceDiagram
     Note over MAIN,GRAPH: 终态查询和主会话安全投递见第 5.2 节
 ```
 
-`procurement_analyst_agent()` 是异步上下文管理器：
+`compliance_inspector_agent()` 是异步上下文管理器：
 
 - 执行请求从 `runtime.execution_runtime.context` 取 ID，连接共享沙箱；构图失败、执行结束或取消时释放客户端，不销毁沙箱。
 - `threads.read`、`threads.update`、`assistants.read` 等非执行访问使用未连接的代理构建相同拓扑，不要求 `sandbox_id`，不连接沙箱；若实际调用其执行接口则拒绝。这使服务读取任务状态时不依赖远端工作区仍然存活。
@@ -951,13 +860,13 @@ docker build -t myagent-sandbox:1 sandbox
 | `tests/test_sandbox_skill_management.py` | 沙箱创建/下载、分配持久化、摘要与路径校验、两端回滚及删除/更新。 |
 | `tests/test_async_chart_configuration.py` | 执行/只读图拓扑一致、执行上下文必需 ID、读取不连沙箱、客户端关闭。 |
 | `tests/test_agent_loader_lifecycle.py` | 并发初始化、初始化失败清理、关闭异常与数据库连接释放。 |
-| `tests/test_procurement_order_subagent.py` | 主/同步/通用 Agent 的工具和技能同步中间件注册。 |
+| `tests/test_equipment_ledger_subagent.py` | 主/同步/通用 Agent 的工具和技能同步中间件注册。 |
 
 这些测试主要使用 SDK mock、内存状态和临时目录，覆盖应用侧逻辑，不证明真实 OpenSandbox 服务可用、镜像构建成功、远端实例正确回收或服务端安全策略生效。真实部署仍需验证创建、复连、技能执行、多语言运行环境以及网络和资源策略。
 
 ## 4. 中间件体系与 Agent 执行生命周期
 
-主 Agent 与子 Agent 通过中间件处理运行时身份注入、上下文压缩、调用次数保护、技能工具可见性和用户长期偏好更新。主 Agent 的注册入口是 `src/agent/main_agent.py:create_main_agent()`；同步订单、通用和异步采购分析子 Agent 使用各自的保护配置，并不共享主 Agent 的完整中间件实例、上下文或消息历史。
+主 Agent 与子 Agent 通过中间件处理运行时身份注入、上下文压缩、调用次数保护、技能工具可见性和用户长期偏好更新。主 Agent 的注册入口是 `src/agent/main_agent.py:create_main_agent()`；同步器材台账、通用和异步合规巡检子 Agent 使用各自的保护配置，并不共享主 Agent 的完整中间件实例、上下文或消息历史。
 
 **注册顺序与生命周期**
 
@@ -978,26 +887,26 @@ flowchart LR
     SYNC --> PROTECTION["自动摘要 + compact_conversation<br/>ModelCallLimit + ToolCallLimit"]
     PROTECTION --> VISIBILITY["SkillManagementVisibilityMiddleware"]
     VISIBILITY --> MEMORY["MemoryUpdateMiddleware<br/>after_agent"]
-    ORDER["同步订单子 Agent"] --> CHILD_SYNC["SandboxSkillsMiddleware"]
+    ORDER["同步器材台账子 Agent"] --> CHILD_SYNC["SandboxSkillsMiddleware"]
     CHILD_SYNC --> CHILD["自动摘要 + ModelCallLimit + ToolCallLimit"]
     GENERAL["DeepAgents 默认通用子 Agent"] --> DEFAULT_CHILD["框架默认中间件与调用边界"]
-    CHART["异步采购分析子 Agent<br/>独立 SandboxSkillsMiddleware"] --> CHART_SYNC["异步图技能同步"]
+    CHART["异步合规巡检子 Agent<br/>独立 SandboxSkillsMiddleware"] --> CHART_SYNC["异步图技能同步"]
     CHART_SYNC --> CHILD
 ```
 
-以上列的是项目传入列表，不是最终完整 middleware 栈。当前 DeepAgents 源码会装配文件、同步委派、工具调用修补等内置中间件，再按名称替换自定义项；主 Agent 的 `memory=["/AGENTS.md"]` 还会引入 `MemoryMiddleware`，它负责读取沙箱指引，与更新用户 Store 的 `MemoryUpdateMiddleware` 不是同一职责。同步订单的 `interrupt_on` 引入工具执行前的 HITL。
+以上列的是项目传入列表，不是最终完整 middleware 栈。当前 DeepAgents 源码会装配文件、同步委派、工具调用修补等内置中间件，再按名称替换自定义项；主 Agent 的 `memory=["/AGENTS.md"]` 还会引入 `MemoryMiddleware`，它负责读取沙箱指引，与更新用户 Store 的 `MemoryUpdateMiddleware` 不是同一职责。器材台账子 Agent 的 `interrupt_on` 引入工具执行前的 HITL。
 
 **中间件职责与边界**
 
 | 中间件或构建器 | 注册对象 | 主要职责 | 状态、权限与展示边界 |
 | --- | --- | --- | --- |
 | `ContextInjectionMiddleware` | 主 Agent | 从 `ProcurementContext` 读取 `user_id`、`username`，把身份和 `/memories/{user_id}/preferences.md` 注入每次模型调用的系统提示。 | 不修改持久化消息历史；身份来自运行时上下文。 |
-| `build_agent_protection_middleware()` | 主 Agent、同步订单子 Agent、异步采购分析子 Agent | 创建自动摘要和模型/工具调用限制；主 Agent 额外提供 `compact_conversation` 主动压缩工具；计数按 run，而非会话累计。 | 主 Agent 的模型/工具上限为 `50/50`；同步订单子 Agent 为 `50/50`；异步采购分析子 Agent 为 `50/32`；超限以 `end` 结束当前 run。DeepAgents 默认通用子 Agent 使用框架默认调用边界。 |
-| `SandboxSkillsMiddleware` | 主 Agent、同步订单子 Agent、异步采购分析子 Agent | run 前增量同步技能与指引，每次刷新当前会话的元数据和加载错误，再调用框架发现流程。 | 框架名称为 `SkillsMiddleware`，用于替换内置技能中间件；DeepAgents 默认通用子 Agent 不由项目注册该中间件，详细流程见 3.4。 |
+| `build_agent_protection_middleware()` | 主 Agent、同步器材台账子 Agent、异步合规巡检子 Agent | 创建自动摘要和模型/工具调用限制；主 Agent 额外提供 `compact_conversation` 主动压缩工具；计数按 run，而非会话累计。 | 主 Agent 的模型/工具上限为 `50/50`；同步器材台账子 Agent 为 `50/50`；异步合规巡检子 Agent 为 `50/32`；超限以 `end` 结束当前 run。DeepAgents 默认通用子 Agent 使用框架默认调用边界。 |
+| `SandboxSkillsMiddleware` | 主 Agent、同步器材台账子 Agent、异步合规巡检子 Agent | run 前增量同步技能与指引，每次刷新当前会话的元数据和加载错误，再调用框架发现流程。 | 框架名称为 `SkillsMiddleware`，用于替换内置技能中间件；DeepAgents 默认通用子 Agent 不由项目注册该中间件，详细流程见 3.4。 |
 | `SkillManagementVisibilityMiddleware` | 主 Agent | 仅在最近用户消息包含技能管理意图时保留技能管理工具 schema。 | 只控制模型本轮可见性，不替代工具的路径、目标和文件校验。 |
 | `MemoryUpdateMiddleware` | 主 Agent | 在 `after_agent` 阶段筛选 ERP 相关请求，调用摘要模型提取近期查询和明确偏好，并写回用户 Store。 | 写入 `/memories/{user_id}/preferences.md`；摘要异常只记录警告，不阻断主回答；内部过程不展示给用户。 |
 
-主 Agent 的保护中间件共享同一个摘要实例，使自动摘要和 `compact_conversation` 使用相同的摘要状态；子 Agent 不提供主动压缩工具，但仍使用自动摘要及两类调用限制。异步采购分析子 Agent 在 `src/agent/subagents/async_entry.py` 中按运行时 `sandbox_id` 独立构建，使用共享沙箱 backend，不连接主会话 Store 或 Checkpointer。
+主 Agent 的保护中间件共享同一个摘要实例，使自动摘要和 `compact_conversation` 使用相同的摘要状态；子 Agent 不提供主动压缩工具，但仍使用自动摘要及两类调用限制。异步合规巡检子 Agent 在 `src/agent/subagents/async_entry.py` 中按运行时 `sandbox_id` 独立构建，使用共享沙箱 backend，不连接主会话 Store 或 Checkpointer。
 
 ## 5. 记忆与状态管理
 
@@ -1087,15 +996,15 @@ flowchart LR
     MEMORY -. 同一用户共享 .-> THREAD2
 ```
 
-当前前端入口由登录会话保护，但部分聊天、历史和异步任务接口仍兼容请求中的 `user_id`；严格的生产级隔离应统一从认证上下文取得用户 ID，而不是信任客户端任意提交的值。
+API 从认证会话取得用户 ID，并据此隔离用户记忆、会话与任务。
 
 ### 5.2 子 Agent 的状态与交互记录
 
-子 Agent 的记录策略取决于执行方式：同步采购订单子 Agent 使用主 Agent 的执行图和 checkpoint；异步采购分析子 Agent 使用独立 Agent Protocol 任务运行，终态结果再写回主会话。两者都不单独创建面向用户的消息表。
+子 Agent 的记录策略取决于执行方式：同步器材台账子 Agent 使用主 Agent 的执行图和 checkpoint；异步合规巡检子 Agent 使用独立 Agent Protocol 任务运行，终态结果再写回主会话。两者都不单独创建面向用户的消息表。
 
 **同步子 Agent：随主会话保存**
 
-同步采购订单子 Agent 通过主 Agent 的 `task` 工具启动，运行状态属于父线程：
+同步器材台账子 Agent 通过主 Agent 的 `task` 工具启动，运行状态属于父线程：
 
 ```text
 主 Agent checkpoint（thread_id）
@@ -1105,14 +1014,14 @@ flowchart LR
     └─ 子 Agent 最终 ToolMessage
 ```
 
-- 缺少订单信息时，`request_additional_info` 使用 `interrupt()` 保存当前状态。
+- 缺少业务信息时，`request_additional_info` 使用 `interrupt()` 保存当前状态。
 - 人工补充信息或审批决定通过 `Command(resume=...)` 恢复同一个 checkpoint。
 - 子 Agent 的内部文本和工具过程可以存在于执行状态中，但不作为普通用户消息实时展示。
 - 历史恢复时，`history.py` 将 `task` 序列化为 `role=delegation`，只显示任务摘要；同步子 Agent 的最终 `ToolMessage` 作为任务结果展示。
 
 **异步子 Agent：独立运行，结果回写**
 
-异步采购分析子 Agent 不连接主会话的 Store 或 Checkpointer。提交任务时，主 Agent 只返回任务 ID；FastAPI 将任务归属写入 Store 的 `("async_tasks",)` 命名空间：
+异步合规巡检子 Agent 不连接主会话的 Store 或 Checkpointer。提交任务时，主 Agent 只返回任务 ID；FastAPI 将任务归属写入 Store 的 `("async_tasks",)` 命名空间：
 
 ```text
 async_tasks namespace
@@ -1176,7 +1085,7 @@ sequenceDiagram
 
 **隔离边界**
 
-- 业务子 Agent 不自动继承主 Agent 的完整对话上下文或技能发现目录；这不等于 backend 权限隔离。同步订单子 Agent 复用主 backend，异步图则没有主会话 Store 路由，文件共享边界见第 3 章。
+- 业务子 Agent 不自动继承主 Agent 的完整对话上下文或技能发现目录；这不等于 backend 权限隔离。同步器材台账子 Agent 复用主 backend，异步图则没有主会话 Store 路由，文件共享边界见第 3 章。
 - 同步子 Agent 使用父会话 checkpoint 支持中断和恢复，但不因此成为独立用户会话。
 - 异步子 Agent 的完整运行状态留在 Agent Protocol 任务中，主会话只接收终态交付。
 - 业务对话和任务展示统一通过主会话 checkpoint 恢复，不额外创建子 Agent 消息表。
@@ -1186,7 +1095,7 @@ sequenceDiagram
 
 ### 6.1 工具配置与分配
 
-项目中的工具按来源和执行边界分为三类：公共 MCP 工具、采购业务工具和图表工具；此外还有直接写在项目中的本地工具与框架委派工具。工具不是全部注入主 Agent，而是根据职责分配给主 Agent、同步子 Agent 或异步子 Agent。
+项目中的工具按来源和执行边界分为三类：公共 MCP 工具、消防业务工具和图表工具；此外还有直接写在项目中的本地工具与框架委派工具。工具不是全部注入主 Agent，而是根据职责分配给主 Agent、同步子 Agent 或异步子 Agent。
 
 **工具接入流程**
 
@@ -1194,9 +1103,9 @@ MCP 工具由 `src/agent/tools/mcp_client.py` 统一发现。不同业务使用�
 
 | 工具组 | 配置常量 | 当前服务 | 默认接收者 |
 | --- | --- | --- | --- |
-| 公共工具 | `MCP_SERVER_CONFIG_COMMON` | 公共 / 搜索 MCP | 主 Agent |
-| 采购工具 | `MCP_SERVER_CONFIG_ORDER` | `http://127.0.0.1:18081/mcp` | `procurement_order` 子 Agent |
-| 图表工具 | `MCP_SERVER_CONFIG_CHART` | 图表 MCP | `procurement_analyst` 异步子 Agent |
+| 公共工具 | 管理员连接设置或搜索 MCP 环境变量 | 公共 / 搜索 MCP | 主 Agent |
+| 消防业务工具 | `MCP_SERVER_CONFIG_ORDER` | `http://127.0.0.1:18081/mcp` | `equipment_ledger` 子 Agent |
+| 图表工具 | 管理员连接设置或图表 MCP 环境变量 | 图表 MCP | `compliance_inspector` 异步子 Agent |
 
 `MultiServerMCPClient` 通过 Streamable HTTP 连接 MCP Server 并异步发现工具。加载失败时记录服务名称并抛出 `RuntimeError`，不会静默创建工具不完整的 Agent。
 
@@ -1206,7 +1115,7 @@ flowchart LR
     B --> C["异步发现 StructuredTool"]
     C --> D{"按业务分组"}
     D --> E["common_tools<br/>主 Agent"]
-    D --> F["order_tools<br/>同步采购订单子 Agent"]
+    D --> F["erp_tools<br/>同步器材台账子 Agent"]
     D --> G["chart_tools<br/>图表适配器"]
 ```
 
@@ -1215,10 +1124,10 @@ flowchart LR
 主 Agent 创建时，`create_main_agent()` 执行以下分配：
 
 ```python
-common_tools, order_tools = await load_mcp_tools()
-procurement_order_subagent = load_subagent(
-    PROCUREMENT_ORDER_CONFIG_PATH,
-    order_tools,
+common_tools, erp_tools = await load_mcp_tools()
+equipment_ledger_subagent = load_subagent(
+    EQUIPMENT_LEDGER_CONFIG_PATH,
+    erp_tools,
     local_tools=[request_additional_info],
 )
 async_subagents = get_async_subagent_specs(ASYNC_AGENT_PROTOCOL_URL)
@@ -1227,8 +1136,8 @@ async_subagents = get_async_subagent_specs(ASYNC_AGENT_PROTOCOL_URL)
 最终边界如下：
 
 - `common_tools`、异步任务提交工具和本地补充信息工具进入 `main_tools`，供主 Agent 使用；DeepAgents 默认通用能力不作为项目显式配置单独装配，但按框架行为使用 `main_tools`。
-- `order_tools` 不直接传入主 Agent，而是与 `common_tools` 一起按 YAML 工具列表绑定到同步采购订单子 Agent。
-- `request_additional_info` 同时作为主 Agent 的本地工具和订单子 Agent 的 `local_tools` 注入；它只负责触发信息补充中断，不提供订单写入权限。
+- `erp_tools` 不直接传入主 Agent，而是与 `common_tools` 一起按 YAML 工具列表绑定到同步器材台账子 Agent。
+- `request_additional_info` 同时作为主 Agent 的本地工具和器材台账子 Agent 的 `local_tools` 注入；它只负责触发信息补充中断，不提供业务写入权限。
 - 图表 MCP 不进入主 Agent 或同步子 Agent；异步入口独立发现后，经过 `chart_tools.py` 压缩为两个稳定工具。
 - `task` 是框架提供的同步委派入口；`start_async_task` 由项目 `create_async_sandbox_tools()` 创建，通过 LangGraph SDK 提交携带 `sandbox_id` 的异步任务。主 Agent 根据任务类型选择。
 - 技能管理工具虽然注册在主 Agent 图中，但由中间件根据用户消息动态控制是否向模型暴露。
@@ -1237,18 +1146,18 @@ async_subagents = get_async_subagent_specs(ASYNC_AGENT_PROTOCOL_URL)
 flowchart TD
     MAIN["主 Agent"]
     COMMON["common_tools"]
-    ORDER["order_tools"]
+    ORDER["erp_tools"]
     LOCAL["request_additional_info"]
     CHART["图表 MCP"]
     DELEGATE["task / start_async_task"]
     SKILL["技能管理工具"]
 
     COMMON --> MAIN
-    ORDER --> ORDER_AGENT["procurement_order 子 Agent"]
+    ORDER --> ORDER_AGENT["equipment_ledger 子 Agent"]
     LOCAL --> MAIN
     LOCAL --> ORDER_AGENT
     MAIN_TOOLS["main_tools<br/>公共 MCP / 补充 / 异步启动"] --> GENERAL["DeepAgents 默认通用子 Agent"]
-    CHART --> CHART_AGENT["procurement_analyst 异步子 Agent"]
+    CHART --> CHART_AGENT["compliance_inspector 异步子 Agent"]
     MAIN --> DELEGATE
     SKILL --> FILTER["SkillManagementVisibilityMiddleware"] --> MAIN
 ```
@@ -1277,8 +1186,8 @@ DeepAgents 的文件工具经 `CompositeBackend` 路由：主 backend 的 `/memo
 
 | 工具 | 用途 | 执行方式 |
 | --- | --- | --- |
-| `task` | 委派同步子 Agent，例如 `procurement_order` | 在主 Agent 执行图中运行，等待子任务完成或进入中断。 |
-| `start_async_task` | 提交异步子 Agent，例如 `procurement_analyst` | 项目封装通过 Agent Protocol 创建线程/run，传入 `context.sandbox_id`，返回 `task_id` 提交回执。 |
+| `task` | 委派同步子 Agent，例如 `equipment_ledger` | 在主 Agent 执行图中运行，等待子任务完成或进入中断。 |
+| `start_async_task` | 提交异步子 Agent，例如 `compliance_inspector` | 项目封装通过 Agent Protocol 创建线程/run，传入 `context.sandbox_id`，返回 `task_id` 提交回执。 |
 
 这两个工具是主 Agent 与子 Agent 的边界。主 Agent 不直接拼接子 Agent 的内部工具调用，而是根据子 Agent 的名称、描述和系统提示词选择合适的委派方式。
 
@@ -1291,26 +1200,26 @@ flowchart LR
     ASYNC --> RESULT2["task_id，后台结果"]
 ```
 
-**`request_additional_info`：订单信息补充工具**
+**`request_additional_info`：业务信息补充工具**
 
-`request_additional_info` 位于 `src/agent/tools/hitl_tools.py`，显式注册到主 Agent 和同步采购订单子 Agent，并按 DeepAgents 默认行为对通用子 Agent 可用。它不是 MCP 工具；订单字段补充流程主要由采购订单子 Agent 触发：
+`request_additional_info` 位于 `src/agent/tools/hitl_tools.py`，显式注册到主 Agent 和同步器材台账子 Agent，并按 DeepAgents 默认行为对通用子 Agent 可用。器材台账任务中的字段补充由子 Agent 按需触发。
 
 ```python
 request_additional_info(information_needed, context="")
 ```
 
-当订单创建或修改所需的信息不完整或不明确时，它会：
+操作所需的信息不完整或存在歧义时，工具会触发以下流程。
 
 1. 接收需要用户补充、确认或选择的内容；
 2. 可选地接收当前已知上下文；
 3. 调用 LangGraph `interrupt()` 保存当前执行状态；
 4. 让后端向前端发送 `information_request` 中断事件；
 5. 等待用户以自由文本补充信息；
-6. 后端通过 `Command(resume=...)` 恢复原来的执行点，并将补充结果返回给订单子 Agent。
+6. 后端通过 `Command(resume=...)` 恢复原来的执行点，并将补充结果返回给器材台账子 Agent。
 
 ```mermaid
 sequenceDiagram
-    participant ORDER as 采购订单子 Agent
+    participant ORDER as 器材台账子 Agent
     participant TOOL as request_additional_info
     participant GRAPH as LangGraph checkpoint
     participant WEB as 前端
@@ -1323,7 +1232,7 @@ sequenceDiagram
     TOOL-->>ORDER: JSON 编码的补充结果
 ```
 
-`request_additional_info` 只负责暂停和接收补充信息，不负责查询供应商、零部件或写入订单；实际业务查询和订单操作仍由采购 MCP 工具完成。
+`request_additional_info` 暂停流程并接收补充信息。台账查询和业务写入由对应的 ERP MCP 工具执行。
 
 **技能管理工具**
 
@@ -1354,7 +1263,7 @@ flowchart TD
     A --> B --> C --> D --> E
 ```
 
-`load_mcp_tools()` 分别返回 `common_tools` 和 `order_tools`；`load_chart_mcp_tools()` 专门为异步采购分析子 Agent 加载图表 MCP。工具发现是异步网络操作，连接失败时记录服务名并抛出 `RuntimeError`，由启动或 Agent 构建流程报告错误。
+`load_mcp_tools()` 分别返回 `common_tools` 和 `erp_tools`；`load_chart_mcp_tools()` 专门为异步合规巡检子 Agent 加载图表 MCP。工具发现是异步网络操作，连接失败时记录服务名并抛出 `RuntimeError`，由启动或 Agent 构建流程报告错误。
 
 采用魔搭托管时，将服务页面生成的完整 Streamable HTTP 地址填入 `MODELSCOPE_BING_SEARCH_MCP_URL` 和
 `MODELSCOPE_CHARTS_MCP_URL`。对应地址留空时，读取原有 `*_MCP_TOKEN` 服务标识并使用原端点格式。
@@ -1379,10 +1288,13 @@ http://127.0.0.1:18080/api
 
 | 工具组 | 主要能力 |
 | --- | --- |
-| `suppliers_tools.py` | 供应商查询 |
-| `parts_tools.py` | 零部件查询 |
-| `inventory_tools.py` | 库存查询 |
-| `order_tools.py` | 采购订单创建、修改和查询 |
+| `equipment_tools.py` | 器材台账、履历、可用台数和生命周期操作 |
+| `reference_tools.py` | 型号、点位和供应商查询 |
+| `inspection_tools.py` | 巡检提交与历史 |
+| `purchase_tools.py` | 采购申请、转单、明细与到货入库 |
+| `todo_tools.py` | 到期与超期待办 |
+| `compliance_tools.py` | 风险、整改、配备缺口、趋势及设施停用查询 |
+| `regulation_tools.py` | 消防法规与标准检索 |
 
 MCP 服务通过 `mcp_lifespan` 创建共享 HTTP 客户端，并在服务关闭时释放连接。工具函数从 lifespan context 获取该客户端，再调用 Java ERP REST API。
 
@@ -1398,7 +1310,7 @@ sequenceDiagram
     MCP-->>AGENT: 工具结果
 ```
 
-MCP 服务注册的全部工具不等于 Agent 实际可调用的全部工具：`procurement_order` 通过 YAML 绑定三个订单 MCP 工具，同时接收公共 `common_tools`；供应商、零部件和库存工具虽然由服务注册，目前没有直接分配给主 Agent、DeepAgents 默认通用子 Agent 或订单子 Agent。图表 MCP 仅由异步采购分析子 Agent 独立加载，主 Agent 通过 `task` 委派订单任务。
+Agent 可使用的 ERP 工具由各自 YAML 配置决定。主 Agent 通过 `task` 委派器材台账事务，通过 `start_async_task` 启动只读合规巡检。图表 MCP 由异步入口独立加载。
 
 `request_erp()` 使用共享 `httpx.AsyncClient`（15 秒超时）统一解包响应：HTTP 请求成功且 JSON 对象的业务 `code == 200` 才返回 `data`；业务失败、无效 JSON、HTTP 错误和连接失败通过 `ToolError` 返回，空查询数据与错误区分。写请求超时不会在 HTTP 层自动重试，需先查询确认结果，避免重复创建订单。
 
@@ -1408,21 +1320,21 @@ MCP 服务注册的全部工具不等于 Agent 实际可调用的全部工具：
 
 公共搜索和图表 ModelScope MCP 的服务标识分别从 `MODELSCOPE_BING_SEARCH_MCP_TOKEN` 与 `MODELSCOPE_CHARTS_MCP_TOKEN` 读取，实际部署时应写入根目录 `.env`；代码不保存具体服务标识。
 
-公共工具不属于采购订单子 Agent 的工具列表；订单子 Agent 只使用 YAML 声明的 Java ERP 工具和 `request_additional_info`。
+器材台账子 Agent 按 YAML 选用公共搜索、ERP 工具和本地补充信息工具。
 
 **工具分配边界**
 
 | MCP 来源 | 加载函数 | 接收 Agent | 是否直接进入主 Agent |
 | --- | --- | --- | --- |
 | 公共 / 搜索 MCP | `load_mcp_tools()` | 主 Agent | 是 |
-| Java ERP MCP | `load_mcp_tools()` | `procurement_order` | 否 |
-| 图表 MCP | `load_chart_mcp_tools()` | `procurement_analyst` | 否 |
+| Java ERP MCP | `load_mcp_tools()` | `equipment_ledger` 及按配置使用只读工具的 `compliance_inspector` | 否 |
+| 图表 MCP | `load_chart_mcp_tools()` | `compliance_inspector` | 否 |
 
 图表 MCP 的工具适配和渐进式 Schema 暴露属于 `6.4 图表工具`，本节只说明 MCP Server 的连接、发现和业务工具分配。
 
 ### 6.4 图表工具
 
-图表工具只提供给 `procurement_analyst` 异步子 Agent，不直接注入主 Agent。它们位于 `src/agent/tools/chart_tools.py`，作用是把图表 MCP 的多个底层 `generate_*` 工具压缩为两个稳定入口，并把完整 HTML 隔离在运行时 artifact 目录。采购分析任务按需生成图表，不要求每次任务都生成报告。
+图表工具只提供给 `compliance_inspector` 异步子 Agent，不直接注入主 Agent。它们位于 `src/agent/tools/chart_tools.py`，作用是把图表 MCP 的多个底层 `generate_*` 工具压缩为两个稳定入口，并把完整 HTML 隔离在运行时 artifact 目录。合规分析任务按需生成图表，不要求每次任务都生成报告。
 
 **工具渐进式披露**
 
@@ -1518,9 +1430,9 @@ sequenceDiagram
 历史 PNG 等图片资源仍可由消息转换逻辑兼容展示，但当前新图表统一保存为 HTML artifact。资源路由只按 artifact ID 查文件，目前没有用户归属校验；随机 ID 不是授权机制。HTML 下载后的本地打开也不继承服务器响应的 CSP。Agent Protocol 写文件与 FastAPI 提供文件依赖同一宿主 artifact 目录，拆分部署时需另行提供共享存储。
 
 
-### 6.5 Markdown 消息渲染与采购分析报告
+### 6.5 Markdown 消息渲染与合规分析报告
 
-聊天消息的 Markdown 渲染和采购分析报告生成是两条独立流程。
+聊天消息的 Markdown 渲染和合规分析报告生成是两条独立流程。
 
 **聊天消息渲染**
 
@@ -1540,7 +1452,7 @@ flowchart LR
 
 **Markdown 报告生成**
 
-只有用户明确要求报告、报表、分析报告或 Markdown 报告时，`procurement_analyst` 才生成报告文件。报告写入当前用户共享沙箱：
+只有用户明确要求报告、报表、分析报告或 Markdown 报告时，`compliance_inspector` 才生成报告文件。报告写入当前用户共享沙箱：
 
 ```text
 /analysis/report_YYYYMMDD_HHMMSS.md
@@ -1552,8 +1464,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    REQUEST[采购分析请求]
-    ANALYSIS[procurement_analyst 分析]
+    REQUEST[合规分析请求]
+    ANALYSIS[compliance_inspector 分析]
     CHART_DECISION{需要图表？}
     REPORT_DECISION{明确要求报告？}
     CHART_TOOL[get_chart_spec / generate_visualization]
@@ -1596,8 +1508,8 @@ src/agent/skills/
 
 沙箱工作与发现目录：
 /skills/main/{skill}/
-/skills/subagents/procurement_order/{skill}/
-/skills/subagents/procurement_analyst/{skill}/
+/skills/subagents/equipment_ledger/{skill}/
+/skills/subagents/compliance_inspector/{skill}/
 ```
 
 子 Agent 路径来自 YAML，是分配后的技能发现目标，不代表当前工作树已有业务技能。持久化后的技能包含 `SKILL.md` 和 `metadata.json`：前者的 YAML frontmatter 需要非空 `name`、`description`，后者必须是合法 JSON 对象且对应字段一致。下载或分配自建技能时，可以根据 frontmatter 补齐缺失的 `metadata.json`。
@@ -1608,8 +1520,8 @@ src/agent/skills/
 | --- | --- | --- |
 | 主 Agent | `/skills/main/` | `SandboxSkillsMiddleware` |
 | DeepAgents 默认通用子 Agent | 由框架默认行为决定 | 由框架运行时管理 |
-| `procurement_order` | YAML 中的 `/skills/subagents/procurement_order/` | `SandboxSkillsMiddleware` |
-| `procurement_analyst` | YAML 中的 `/skills/subagents/procurement_analyst/` | 异步图独立执行 `SandboxSkillsMiddleware` |
+| `equipment_ledger` | YAML 中的 `/skills/subagents/equipment_ledger/` | `SandboxSkillsMiddleware` |
+| `compliance_inspector` | YAML 中的 `/skills/subagents/compliance_inspector/` | 异步图独立执行 `SandboxSkillsMiddleware` |
 
 业务子 Agent 不自动继承主 Agent 的发现目录；DeepAgents 默认通用能力的技能发现范围由框架运行时决定，项目不将其作为独立技能管理目标。默认通用能力不接收项目注册的五个技能管理工具，仅能使用运行时提供的技能说明。发现目录不构成文件权限隔离，运行前同步和元数据刷新详见 3.4。
 
@@ -1617,8 +1529,8 @@ src/agent/skills/
 flowchart TD
     ROOT["SKILLS_ROOT<br/>宿主持久来源"] --> SYNC["run 前增量同步"]
     SYNC --> MAIN["/skills/main/<br/>主 Agent 发现"]
-    SYNC --> ORDER["/skills/subagents/procurement_order/"]
-    SYNC --> CHART["/skills/subagents/procurement_analyst/<br/>异步图使用已同步副本"]
+    SYNC --> ORDER["/skills/subagents/equipment_ledger/"]
+    SYNC --> CHART["/skills/subagents/compliance_inspector/<br/>异步图使用已同步副本"]
     STAGING["沙箱创建或下载的暂存技能"] --> ASSIGN["assign_skill<br/>校验、分配和持久化"]
     ASSIGN --> ROOT
 ```
@@ -1674,7 +1586,7 @@ flowchart LR
 | `delete_subagent_skill(skill_name, subagent_name)` | 删除指定业务子 Agent 技能和宿主持久副本，失败时尝试恢复。 |
 | `update_subagent_skill(skill_url, subagent_name)` | 在沙箱用同名新版本替换已分配技能，并同步宿主持久副本；失败时尝试两端回滚。 |
 
-当前可分配目标为 `main`、`procurement_order`、`procurement_analyst`；通用子 Agent 不在技能管理目标集合内。没有单独的 `create_skill` 工具，但可以使用 `execute` 创建技能，再走同一分配流程。`skill-management` 名称不区分大小写地受保护，不能通过这些生命周期工具改动自身。
+当前可分配目标为 `main`、`equipment_ledger`、`compliance_inspector`；通用子 Agent 不在技能管理目标集合内。没有单独的 `create_skill` 工具，但可以使用 `execute` 创建技能，再走同一分配流程。`skill-management` 名称不区分大小写地受保护，不能通过这些生命周期工具改动自身。
 
 **下载与元数据校验**
 
@@ -1752,11 +1664,11 @@ sequenceDiagram
 
 ### 8.1 SSE 流式请求与中断恢复
 
-前端发送消息后，FastAPI 通过 SSE 持续返回主 Agent 的文本、工具状态和中断信息。用户需要补充订单信息或确认订单操作时，当前请求会暂停；前端提交补充内容或审批决定后，后端从原会话继续执行。
+前端发送消息后，FastAPI 通过 SSE 持续返回主 Agent 的文本、工具状态和中断信息。用户需要补充业务信息或确认写操作时，当前请求会暂停；前端提交补充内容或审批决定后，后端从原会话继续执行。
 
 **请求入口**
 
-前端接口位于 `frontend/src/api/chat.js`，后端路由位于 `src/api/chat.py`：
+前端接口位于 `frontend/apps/agent/src/api/chat.ts`，后端路由位于 `src/api/chat.py`：
 
 | 接口 | 用途 |
 | --- | --- |
@@ -1806,7 +1718,7 @@ API 会过滤子 Agent 的内部文本和工具过程，只向前端发送主 Ag
 
 **SSE 事件**
 
-后端将每个事件编码为 `data: JSON`，前端在 `frontend/src/api/chat.js` 中读取并按 `type` 分发：
+后端将每个事件编码为 `data: JSON`，前端在 `frontend/apps/agent/src/api/chat.ts` 中读取并按 `type` 分发：
 
 | 事件 | 作用 |
 | --- | --- |
@@ -1829,14 +1741,14 @@ SSE 读取器缓冲跨网络分片内容，兼容 CRLF、多行 `data:` 及结�
 
 | 中断类型 | 触发场景 | 前端操作 |
 | --- | --- | --- |
-| `information_request` | 订单信息不完整或不明确，需要用户补充、确认或选择。 | 在 `InterruptPanel.vue` 中提交补充信息。 |
-| `hitl_approval` | 创建或修改订单前需要人工确认。 | 对本次所有待审批 action 选择全部批准或全部拒绝。 |
+| `information_request` | 业务信息不完整或不明确，需要用户补充、确认或选择。 | 在 `InterruptPanel.vue` 中提交补充信息。 |
+| `hitl_approval` | 配置要求此写操作经人工确认。 | 对本次所有待审批 action 选择全部批准或全部拒绝。 |
 
 中断发生时，后端先收集事件并按 `interrupt_id` 去重，继续耗尽 Agent 流，等待子图中断冒泡到父图且 checkpoint 完成保存，才发出 `interrupt` 和 `done(interrupted=true)`。不能在收到第一个子图中断时提前关闭流，否则页面刷新可能找不到对应暂停状态。面板在本轮 SSE 或恢复请求仍进行时禁止提交。
 
 ```mermaid
 sequenceDiagram
-    participant AGENT as 主 Agent / 订单子 Agent
+    participant AGENT as 主 Agent / 器材台账子 Agent
     participant API as FastAPI
     participant WEB as Vue 前端
     participant CP as Checkpointer
@@ -1854,7 +1766,7 @@ sequenceDiagram
     API-->>WEB: token、tool_*、下一次中断或 done
 ```
 
-恢复请求使用 `Command(resume=...)`，不会重新创建一轮普通消息。面板生成信息补充 payload `{"information":"..."}` 或审批 payload `{"decisions":[{"type":"approve"}, ...]}`（也可为 `reject`），决策数量与 action 列表顺序一致。`App.vue` 在有 `interrupt_id` 时封装为 `resume={"<interrupt_id>": payload}`，只恢复当前显示的中断，避免误答另一个并行任务；旧事件没有 ID 时才直接提交 payload。补充信息会返回订单子 Agent 并重新校验；审批拒绝时不会执行真实订单写入。恢复后如果仍缺少信息，流程可以再次发送中断事件。
+恢复请求使用 `Command(resume=...)`，不会重新创建一轮普通消息。面板生成信息补充 payload `{"information":"..."}` 或审批 payload `{"decisions":[{"type":"approve"}, ...]}`（也可为 `reject`），决策数量与 action 列表顺序一致。`App.vue` 在有 `interrupt_id` 时封装为 `resume={"<interrupt_id>": payload}`，只恢复当前显示的中断，避免误答另一个并行任务；旧事件没有 ID 时才直接提交 payload。补充信息会返回器材台账子 Agent 并重新校验；审批拒绝时不会执行对应写入。恢复后如果仍缺少信息，流程可以再次发送中断事件。
 
 **前端状态与错误处理**
 
@@ -1870,7 +1782,7 @@ sequenceDiagram
 
 ### 8.2 异步任务状态与结果投递
 
-异步采购分析任务由主 Agent 立即提交到 Agent Protocol 服务。提交回执只表示任务已经创建，最终结果还需要经过远程执行和父会话投递两个阶段。
+异步合规巡检任务由主 Agent 立即提交到 Agent Protocol 服务。提交回执只表示任务已经创建，最终结果还需要经过远程执行和父会话投递两个阶段。
 
 ```mermaid
 sequenceDiagram
@@ -1881,13 +1793,13 @@ sequenceDiagram
     participant STORE as PostgreSQL Store
     participant PARENT as 父会话 Checkpointer
 
-    WEB->>MAIN: 提交采购分析请求
-    MAIN->>TOOL: start_async_task(description, procurement_analyst)
+    WEB->>MAIN: 提交合规分析请求
+    MAIN->>TOOL: start_async_task(description, compliance_inspector)
     TOOL->>AP: 创建 thread/run
     TOOL->>STORE: 保存 user_id、thread_id 和任务归属
     TOOL-->>WEB: 返回 task_id
     WEB->>AP: 轮询任务状态
-    AP->>AP: 执行采购查询、搜索、分析和产物生成
+    AP->>AP: 执行只读业务查询、合规分析和产物生成
     AP-->>WEB: done=true，返回终态结果
     AP->>PARENT: 尝试写入固定消息 ID
     PARENT-->>AP: 可写或暂缓投递
@@ -2038,7 +1950,7 @@ sequenceDiagram
 - 异步任务进入终态后，后端以 `source=main` 的助手消息写回主会话，再由前端补充委派卡片结果。
 - 图表 artifact 转换为前端可以打开或下载的资源信息。
 
-恢复后的消息顺序与实时 SSE 展示保持一致。异步采购分析任务的终态结果写回主会话后，重新打开会话时也会通过同一接口恢复。
+恢复后的消息顺序与实时 SSE 展示保持一致。异步合规巡检任务的终态结果写回主会话后，重新打开会话时也会通过同一接口恢复。
 
 **前端处理**
 
@@ -2080,7 +1992,7 @@ sequenceDiagram
 - 已有明确标题的会话不会因为后续消息反复改名；
 - 每次保存都会更新 `updated_at`，历史列表按该字段倒序排列。
 
-流式普通请求开始前、非流式请求开始前及成功完成后都会保存会话索引；恢复请求不直接更新时间。异步采购分析任务完成并以 `source=main` 写回主会话后，也会调用 `save_session(..., "新对话")` 更新对应会话的 `updated_at`。如果会话已有明确标题，保存逻辑只更新时间，不会重新覆盖标题。
+流式普通请求开始前、非流式请求开始前及成功完成后都会保存会话索引；恢复请求不直接更新时间。异步合规巡检任务完成并以 `source=main` 写回主会话后，也会调用 `save_session(..., "新对话")` 更新对应会话的 `updated_at`。如果会话已有明确标题，保存逻辑只更新时间，不会重新覆盖标题。
 
 **删除会话**
 
@@ -2114,7 +2026,7 @@ flowchart LR
 
 ## 10. 前端状态与消息展示
 
-前端使用 Vue 3 管理当前会话、消息列表、流式请求、人工中断和异步任务。主要状态集中在 `frontend/src/App.vue`，展示组件只负责渲染已经转换好的消息数据。
+前端使用 Vue 3 管理当前会话、消息列表、流式请求、人工中断和异步任务。主要状态集中在 `frontend/apps/agent/src/App.vue`，展示组件只负责渲染已经转换好的消息数据。
 
 ### 10.1 页面状态与会话操作
 
@@ -2159,7 +2071,7 @@ flowchart TD
 
 ### 10.2 消息接收与展示
 
-`frontend/src/api/chat.js` 负责读取 SSE，将事件按 `type` 分发给 `App.vue` 的处理器。`App.vue` 再将事件转换为统一的前端消息对象：
+`frontend/apps/agent/src/api/chat.ts` 负责读取 SSE，将事件按 `type` 分发给 `App.vue` 的处理器。`App.vue` 再将事件转换为统一的前端消息对象：
 
 - `token` 追加到对应的助手消息；
 - `tool_start` 创建工具或委派占位消息；
@@ -2181,7 +2093,7 @@ flowchart TD
 | `tool` | 显示工具状态；展开后查看参数和结果。 |
 | `delegation` | 显示子 Agent 任务摘要和状态；展开后查看最终报告和图表。 |
 
-子 Agent 的内部文本不直接进入用户界面。同步任务只展示任务摘要和最终 `ToolMessage` 报告；异步采购分析任务记录提交 ID 并保持运行状态，不把提交回执当成最终报告，终态后再补充报告和图表入口。
+子 Agent 的内部文本不直接进入用户界面。同步任务只展示任务摘要和最终 `ToolMessage` 报告；异步合规巡检任务记录提交 ID 并保持运行状态，不把提交回执当成最终报告，终态后再补充报告和图表入口。
 
 Markdown 经 `marked` 解析后使用 DOMPurify 白名单清洗；图表链接只允许 HTTP(S)（含相对地址解析），图片另兼容严格 Base64 的 PNG/JPEG/GIF/WebP，不接受 SVG data URL 或可执行协议。图表 HTML 通过独立资源入口打开，不直接插入聊天 DOM。
 
@@ -2227,8 +2139,8 @@ flowchart TD
     CHAT --> LOADER["AgentLoader"]
     LOADER --> MAIN["主 Agent"]
     MAIN --> GENERAL["DeepAgents 默认通用子 Agent"]
-    MAIN --> ORDER["同步采购订单子 Agent"]
-    MAIN --> CHART["异步采购分析子 Agent"]
+    MAIN --> ORDER["同步器材台账子 Agent"]
+    MAIN --> CHART["异步合规巡检子 Agent"]
     MAIN --> STORE["PostgreSQL Store"]
     MAIN --> CHECKPOINT["PostgreSQL Checkpointer"]
     LOADER --> MANAGER["SandboxManager"]
@@ -2256,8 +2168,8 @@ flowchart TD
 | `SandboxBackendProxy` / `OpenSandboxBackend` | 保持图中 backend 引用稳定，转发文件传输与命令执行到远端实例。 |
 | 主 Agent | 处理用户请求，调用公共工具并委派同步或异步子 Agent。 |
 | DeepAgents 默认通用子 Agent | 由 DeepAgents 默认行为处理通用委派，不包含项目注册的技能管理工具。 |
-| 同步订单子 Agent | 执行订单查询、创建和修改，处理信息补充与人工审批。 |
-| 异步采购分析子 Agent | 在独立 Agent Protocol 图中执行采购分析，按需生成图表和 Markdown 报告，并返回异步任务结果。 |
+| 同步器材台账子 Agent | 查询与维护器材台账，处理采购链路、信息补充与人工确认。 |
+| 异步合规巡检子 Agent | 在独立 Agent Protocol 图中执行合规风险与设施状态分析，按需生成图表和 Markdown 报告，并返回异步任务结果。 |
 | PostgreSQL Store | 保存用户记忆、会话索引、异步任务归属、沙箱 ID 绑定和报告元数据。 |
 | PostgreSQL Checkpointer | 保存会话消息、工具执行状态和中断恢复状态。 |
 | `ThreadHistoryReader` | 用 `aget_state()` 重建消息，补读 pending writes 中断，不调用模型或沙箱。 |
