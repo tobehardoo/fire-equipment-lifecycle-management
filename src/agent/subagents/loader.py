@@ -14,17 +14,19 @@ OPTIONAL_SUBAGENT_KEYS = {"model", "skills", "middleware", "interrupt_on", "perm
 
 def load_subagent(
     config_path: str | Path,
-    available_tools: Iterable[Any],
+    available_tools: Iterable[Any] | None,
     *,
     local_tools: Iterable[Any] = (),
+    optional_tools: Iterable[str] = (),
 ) -> dict[str, Any]:
     """
     同步读取一个 YAML 子 Agent 配置，并绑定配置中声明的工具。
 
     Args:
         config_path: 子 Agent YAML 配置路径。
-        available_tools: 当前运行时可提供的 MCP 或其他工具。
+        available_tools: 当前运行时可提供的 MCP 或其他工具。仅恢复图状态时可传 None，避免连接工具服务。
         local_tools: 不来自 MCP、但允许由配置声明的本地工具。
+        optional_tools: 当前部署暂未配置时，允许省略的工具名称。
 
     Returns:
         可直接传给 ``create_deep_agent(subagents=...)`` 的配置字典。
@@ -48,7 +50,7 @@ def load_subagent(
         raise ValueError(f"子 Agent 工具配置重复: {path}")
 
     tool_map: dict[str, Any] = {}
-    for tool in [*available_tools, *local_tools]:
+    for tool in [*(available_tools or ()), *local_tools]:
         tool_name = str(getattr(tool, "name", ""))
         if not tool_name:
             continue
@@ -56,8 +58,8 @@ def load_subagent(
             raise ValueError(f"子 Agent 工具名称重复: {tool_name}")
         tool_map[tool_name] = tool
 
-    missing_tools = set(configured_names) - set(tool_map)
-    if missing_tools:
+    missing_tools = set(configured_names) - tool_map.keys() - set(optional_tools)
+    if available_tools is not None and missing_tools:
         names = ", ".join(sorted(missing_tools))
         raise ValueError(f"子 Agent 缺少配置工具: {names}")
 
@@ -65,7 +67,7 @@ def load_subagent(
         "name": config["name"],
         "description": config["description"],
         "system_prompt": config["system_prompt"],
-        "tools": [tool_map[name] for name in configured_names],
+        "tools": [tool_map[name] for name in configured_names if name in tool_map],
     }
     for key in OPTIONAL_SUBAGENT_KEYS:
         if key in config and config[key] is not None:

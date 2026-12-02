@@ -27,16 +27,17 @@ from agent.backends.skill_sync import SandboxSkillSynchronizer
 from agent.memory.prompts import system_prompt
 from agent.config import (
     AGENTS_MD_FILENAME,
-    MAIN_MODEL,
     MAIN_SKILLS_PATH,
     MAIN_AGENT_MODEL_RUN_LIMIT,
     MAIN_AGENT_TOOL_RUN_LIMIT,
     SKILLS_ROOT,
-    SUMMARY_MODEL,
     SUBAGENT_MODEL_RUN_LIMIT,
     SUBAGENT_TOOL_RUN_LIMIT,
+    build_chat_model,
 )
+from agent.connection_settings import AgentConnectionSettings, read_agent_settings
 from agent.middlewares.agent_protection import build_agent_protection_middleware
+from agent.middlewares.async_task_status_visibility import AsyncTaskStatusVisibilityMiddleware
 from agent.middlewares.context_injection import ContextInjectionMiddleware
 from agent.schema import ProcurementContext
 from agent.subagents.loader import load_subagent
@@ -76,6 +77,7 @@ async def create_main_agent(
     store,
     checkpointer,
     sandbox_backend: SandboxBackendProxy,
+    settings: AgentConnectionSettings | None = None,
 ):
     """创建绑定用户身份、持久化资源和共享沙箱的主 Agent 图。
 
@@ -84,6 +86,7 @@ async def create_main_agent(
         store: PostgreSQL 长期记忆与会话索引使用的 Store。
         checkpointer: 按 ``thread_id`` 保存和恢复 LangGraph 执行状态的组件。
         sandbox_backend: 用户级稳定沙箱代理。底层沙箱失效时管理器替换其内部实现，已缓存的 Agent 图无需重建。
+        settings: 本次运行捕获的连接快照。
 
     Returns:
         已配置主工具、同步子 Agent、中间件和持久化后端的 DeepAgents 图。
@@ -93,6 +96,9 @@ async def create_main_agent(
     """
     configurable = config.get("configurable", {})
     user_id = str(configurable.get("user_id", "anonymous"))
+    settings = settings or read_agent_settings()
+    model = build_chat_model(settings)
+    summary_model = build_chat_model(settings, summary=True)
 
     # 文件路径决定存储位置：普通文件和命令执行进入 OpenSandbox；
     # 只有 /memories/ 下的文件写入 PostgreSQL。
@@ -115,7 +121,7 @@ async def create_main_agent(
 
     # 公共 MCP 当前提供 web_search；订单 MCP 提供三个订单接口。订单子 Agent
     # 显式选择两组中的所需工具，主 Agent 只保留公共搜索和异步任务提交能力。
-    common_tools, erp_tools = await load_mcp_tools()
+    common_tools, erp_tools = await load_mcp_tools(settings=settings)
 
     # 配置文件决定订单 Agent 的提示词、技能目录、订单工具和 interrupt_on 规则；
     # request_additional_info 是本地工具，用于必填信息不足时暂停原图等待用户补充。
@@ -123,6 +129,7 @@ async def create_main_agent(
         EQUIPMENT_LEDGER_CONFIG_PATH,
         [*erp_tools, *common_tools],
         local_tools=[request_additional_info],
+        optional_tools=("web_search",),
     )
     equipment_ledger_subagent["middleware"] = [
         # 子 Agent 在执行前同步自身技能，不能读取上一个线程遗留的沙箱技能状态。
@@ -134,7 +141,7 @@ async def create_main_agent(
         # 子 Agent 独立限制模型和工具调用次数；其预算不消耗主 Agent 的本次 run 配额。
         *build_agent_protection_middleware(
             backend=backend,
-            summary_model=SUMMARY_MODEL,
+            summary_model=summary_model,
             model_run_limit=SUBAGENT_MODEL_RUN_LIMIT,
             tool_run_limit=SUBAGENT_TOOL_RUN_LIMIT,
         ),
@@ -171,7 +178,7 @@ async def create_main_agent(
     # 中间件顺序具有语义：before_* 按声明顺序运行，after_* 反序运行，wrap_model_call 按洋葱模型嵌套；
     # 因此先准备身份和技能，再施加调用保护，最后按当前请求决定是否暴露内部技能管理工具。
     return create_deep_agent(
-        model=MAIN_MODEL,
+        model=model,
         system_prompt=f"{system_prompt}\n{get_async_subagent_instructions()}",
         memory=[AGENTS_MD_FILENAME],
         tools=main_tools,
@@ -191,15 +198,16 @@ async def create_main_agent(
             # 主动压缩与自动摘要共享同一状态，避免两套摘要上下文产生偏差。
             *build_agent_protection_middleware(
                 backend=backend,
-                summary_model=SUMMARY_MODEL,
+                summary_model=summary_model,
                 model_run_limit=MAIN_AGENT_MODEL_RUN_LIMIT,
                 tool_run_limit=MAIN_AGENT_TOOL_RUN_LIMIT,
                 enable_compaction_tool=True,
             ),
             # 普通台账对话隐藏技能维护工具；仅技能相关请求临时获得这些工具 schema。
             SkillManagementVisibilityMiddleware(skill_management_tools),
+            AsyncTaskStatusVisibilityMiddleware(),
             # after_agent 阶段先执行，用最终对话结果更新用户长期偏好和近期查询。
-            MemoryUpdateMiddleware(SUMMARY_MODEL),
+            MemoryUpdateMiddleware(summary_model),
         ],
         # 主图只发现主技能目录；每个子 Agent 从自己的配置读取独立技能目录。
         skills=[MAIN_SKILLS_PATH],

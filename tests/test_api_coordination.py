@@ -37,8 +37,8 @@ class ThreadCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.loader.get_thread_state = AsyncMock(
             return_value=SimpleNamespace(values={"messages": []}, next=(), interrupts=())
         )
-        self.agent = SimpleNamespace(aupdate_state=AsyncMock())
-        self.loader.get_agent_for_user = AsyncMock(return_value=self.agent)
+        self.append_result = AsyncMock()
+        self.loader._history_reader = SimpleNamespace(append_result=self.append_result)
         self.loader.save_session = AsyncMock()
 
     async def test_busy_thread_defers_publish_and_rejects_delete(self) -> None:
@@ -47,7 +47,7 @@ class ThreadCoordinationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as raised:
                 await self.loader.delete_session("u1", "thread")
             self.assertEqual(raised.exception.status_code, 409)
-        self.agent.aupdate_state.assert_not_awaited()
+        self.append_result.assert_not_awaited()
         self.loader._checkpointer.adelete_thread.assert_not_awaited()
         self.assertTrue(await self.loader.publish_async_task_result("task", content="report", artifact=None))
 
@@ -55,7 +55,7 @@ class ThreadCoordinationTests(unittest.IsolatedAsyncioTestCase):
         await self.loader.delete_session("u1", "thread")
         self.loader.get_session.return_value = None
         self.assertFalse(await self.loader.publish_async_task_result("task", content="report", artifact=None))
-        self.agent.aupdate_state.assert_not_awaited()
+        self.append_result.assert_not_awaited()
         self.loader.save_session.assert_not_awaited()
 
     async def test_paused_parent_defers_publish(self) -> None:
@@ -64,17 +64,17 @@ class ThreadCoordinationTests(unittest.IsolatedAsyncioTestCase):
                 values={"messages": []}, next=next_nodes, interrupts=interrupts,
             )
             self.assertFalse(await self.loader.publish_async_task_result("task", content="report", artifact=None))
-        self.agent.aupdate_state.assert_not_awaited()
+        self.append_result.assert_not_awaited()
 
     async def test_concurrent_publish_is_deferred_then_idempotent(self) -> None:
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def update(*args, **kwargs):
+        async def update(thread_id, message):
             entered.set()
             await release.wait()
-            self.loader.get_thread_state.return_value.values["messages"] = args[1]["messages"]
+            self.loader.get_thread_state.return_value.values["messages"] = [message]
 
-        self.agent.aupdate_state.side_effect = update
+        self.append_result.side_effect = update
         first = asyncio.create_task(self.loader.publish_async_task_result("task", content="report", artifact=None))
         try:
             await asyncio.wait_for(entered.wait(), 2)
@@ -83,7 +83,7 @@ class ThreadCoordinationTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await first
         self.assertTrue(await self.loader.publish_async_task_result("task", content="report", artifact=None))
-        self.agent.aupdate_state.assert_awaited_once()
+        self.append_result.assert_awaited_once()
 
     async def test_cancelled_operation_releases_guard(self) -> None:
         entered = asyncio.Event()

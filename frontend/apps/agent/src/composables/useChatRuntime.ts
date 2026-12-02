@@ -47,14 +47,15 @@ export function normalize(raw: Record<string, unknown>): ChatMessage {
  */
 export function useChatRuntime() {
   const store = useChatStore();
-  const currentUser = ref<{ userId: string; username: string } | null>(null);
+  const currentUser = ref<{ userId: string; username: string; role?: string | null } | null>(null);
   const threadId = ref<string | null>(null);
   const sessions = ref<api.Session[]>([]);
   const isChecking = ref(true);
   const isSending = ref(false);
   const isOpening = ref(false);
+  const isManagingSession = ref(false);
   const hasActiveChat = computed(() => isSending.value || store.isResuming);
-  const isBusy = computed(() => isChecking.value || isOpening.value || hasActiveChat.value);
+  const isBusy = computed(() => isChecking.value || isOpening.value || isManagingSession.value || hasActiveChat.value);
   const controller = new AbortController();
   const pollers = new Map<string, PollHandle>();
   let navigationRequest = 0;
@@ -141,7 +142,7 @@ export function useChatRuntime() {
         if (!active()) return;
         const message = store.completeTool(event);
         if (message?.toolName !== "start_async_task" || message.toolStatus === "failed") return;
-        const taskId = extractAsyncTaskId(event.text);
+        const taskId = extractAsyncTaskId(event.async_task_id) ?? extractAsyncTaskId(event.text);
         if (taskId) {
           message.asyncTaskId = taskId;
           message.deliveryStatus = "pending";
@@ -163,8 +164,8 @@ export function useChatRuntime() {
       onError: (error) => {
         if (active()) store.fail(error.message);
       },
-      onProtocolError: (message, raw) => {
-        console.warn("[sse] 忽略坏帧:", message, raw);
+      onProtocolError: (message) => {
+        console.warn("[sse] 忽略坏帧:", message);
       },
     };
   }
@@ -187,7 +188,27 @@ export function useChatRuntime() {
   }
 
   function restoreHistory(response: api.SessionMessages) {
-    store.restore(response.messages.map(normalize), response.interrupt);
+    const history = response.messages.map(normalize);
+    const taskCards = new Map<string, ChatMessage>();
+    for (const message of history) {
+      if (message.role === "delegation" && message.asyncTaskId) {
+        taskCards.set(message.asyncTaskId, message);
+      }
+    }
+    const restored = history.filter((message) => {
+      const taskId = message.asyncTaskId;
+      if (!taskId || message.role !== "assistant" || message.id !== `async-task-result:${taskId}`) return true;
+      const task = taskCards.get(taskId);
+      if (!task) return true;
+      // 后端以独立消息持久化投递，前台还原为轮询完成时的任务卡片。
+      task.deliveryStatus = "delivered";
+      task.toolStatus = task.toolStatus === "failed" ? "failed" : "done";
+      task.result = message.content;
+      task.visualization = message.visualization;
+      task.report = message.report;
+      return false;
+    });
+    store.restore(restored, response.interrupt);
     for (const message of store.messages) {
       if (message.asyncTaskId && message.deliveryStatus === "pending") {
         startPolling(message.asyncTaskId, message);
@@ -200,7 +221,7 @@ export function useChatRuntime() {
     try {
       const user = await api.getCurrentUser(controller.signal);
       if (controller.signal.aborted) return;
-      currentUser.value = { userId: user.user_id, username: user.username };
+      currentUser.value = { userId: user.user_id, username: user.username, role: user.role };
       await refreshSessions();
       if (controller.signal.aborted) return;
       const saved = localStorage.getItem(THREAD_KEY);
@@ -311,12 +332,62 @@ export function useChatRuntime() {
   }
 
   async function selectSession(id: string) {
-    if (isChecking.value || hasActiveChat.value) return;
+    if (isChecking.value || isManagingSession.value || hasActiveChat.value) return;
     if (id !== threadId.value || isOpening.value) await openSession(id);
   }
 
   async function newSession() {
     if (!isBusy.value) await openSession();
+  }
+
+  async function renameSession(id: string, title: string): Promise<boolean> {
+    const user = currentUser.value;
+    const cleaned = title.trim();
+    if (!user || isBusy.value || !cleaned || Array.from(cleaned).length > 80) return false;
+    isManagingSession.value = true;
+    store.error = "";
+    try {
+      const updated = await api.renameSession(id, cleaned, controller.signal);
+      if (currentUser.value !== user || controller.signal.aborted) return false;
+      listRequest += 1;
+      sessions.value = sessions.value.map((session) => session.threadId === id ? updated : session);
+      return true;
+    } catch (error) {
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法重命名会话。";
+      }
+      return false;
+    } finally {
+      isManagingSession.value = false;
+    }
+  }
+
+  async function deleteSession(id: string): Promise<boolean> {
+    const user = currentUser.value;
+    if (!user || isBusy.value) return false;
+    isManagingSession.value = true;
+    store.error = "";
+    try {
+      await api.deleteSession(id, controller.signal);
+      if (currentUser.value !== user || controller.signal.aborted) return false;
+      listRequest += 1;
+      sessions.value = sessions.value.filter((session) => session.threadId !== id);
+      if (threadId.value === id) {
+        stopPolling();
+        threadId.value = null;
+        localStorage.removeItem(THREAD_KEY);
+        store.reset();
+        if (sessions.value.length) await openSession(sessions.value[0].threadId);
+      }
+      return true;
+    } catch (error) {
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法删除会话。";
+      }
+      return false;
+    } finally {
+      isManagingSession.value = false;
+    }
   }
 
   /** 轮询放弃后用户可点卡片重试，不再是一条没有出口的错误提示。 */
@@ -340,6 +411,8 @@ export function useChatRuntime() {
     resume,
     selectSession,
     newSession,
+    renameSession,
+    deleteSession,
     retryTask,
   };
 }

@@ -17,18 +17,19 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from api.auth import request_dependency, resolve_request_user_id
+from api.auth import is_admin_user, request_dependency, require_http_user, resolve_request_user_id
 
 from agent.schema import (
     DeleteSessionResponse,
     Message,
+    RenameSessionRequest,
     ReportArtifact,
     Session,
     SessionListResponse,
     SessionMessagesResponse,
     Visualization,
 )
-from api.agent_loader import agent_loader
+from api.agent_loader import ASYNC_TASK_MESSAGE_PREFIX, agent_loader
 from api.async_tasks import extract_async_task_id
 from api.message_utils import (
     content_to_text,
@@ -36,6 +37,7 @@ from api.message_utils import (
     extract_visualization,
     serialize_interrupt,
 )
+from api.tool_details import redact_tool_detail
 
 
 router = APIRouter(prefix="/history", tags=["history"])
@@ -98,7 +100,9 @@ def _report_for_user(content: Any, user_id: str) -> ReportArtifact | None:
     )
 
 
-def serialize_messages(messages: list[Any], user_id: str = "u1") -> list[Message]:
+def serialize_messages(
+    messages: list[Any], user_id: str = "u1", *, include_tool_details: bool = True,
+) -> list[Message]:
     """
     将 checkpoint 消息转换为与 SSE 流式过程一致的前端展示消息。
 
@@ -108,11 +112,13 @@ def serialize_messages(messages: list[Any], user_id: str = "u1") -> list[Message
     serialized: list[Message] = []
     tool_messages: dict[str, Message] = {}
     now = datetime.now(timezone.utc)
-    completed_tasks = {
-        str(_message_value(message, "id", "")).removeprefix("async-task-result:")
-        for message in messages
-        if str(_message_value(message, "id", "")).startswith("async-task-result:")
-    }
+    completed_tasks: dict[str, str] = {}
+    for message in messages:
+        message_id = str(_message_value(message, "id", ""))
+        if message_id.startswith(ASYNC_TASK_MESSAGE_PREFIX):
+            metadata = _message_value(message, "additional_kwargs", {}) or {}
+            task_id = message_id.removeprefix(ASYNC_TASK_MESSAGE_PREFIX)
+            completed_tasks[task_id] = "error" if metadata.get("async_task_failed") is True else "done"
 
     for index, message in enumerate(messages):
         role = _message_role(message)
@@ -153,8 +159,8 @@ def serialize_messages(messages: list[Any], user_id: str = "u1") -> list[Message
                     role="delegation" if is_delegation else "tool",
                     tool_name=tool_name,
                     # 子任务仅暴露面向用户的任务摘要；普通工具仍保留实际参数。
-                    content=_task_description(call.get("args")) if is_delegation else "",
-                    args="" if is_delegation else str(call.get("args", "")),
+                    content=redact_tool_detail(_task_description(call.get("args"))) if is_delegation else "",
+                    args=redact_tool_detail(call.get("args", "")) if include_tool_details else "",
                     text="",
                     tool_status="calling",
                     source=subagent_name or ("subagent" if is_delegation else "main"),
@@ -168,12 +174,13 @@ def serialize_messages(messages: list[Any], user_id: str = "u1") -> list[Message
             tool_message = tool_messages.get(call_id)
             tool_status = "error" if _message_value(message, "status") == "error" else "done"
             visualization = extract_visualization(_message_value(message, "content", ""))
+            detail = redact_tool_detail(content) if include_tool_details else ""
             if tool_message is None:
                 tool_message = Message(
                     id=call_id or f"message-{index}",
                     role="tool",
                     tool_name=str(_message_value(message, "name", "MCP 工具")),
-                    text=content,
+                    text=detail,
                     tool_status=tool_status,
                     source="main",
                     visualization=visualization,
@@ -190,18 +197,11 @@ def serialize_messages(messages: list[Any], user_id: str = "u1") -> list[Message
                     task_id = extract_async_task_id(message_content)
                     tool_message.async_task_id = task_id
                     if task_id in completed_tasks:
-                        tool_message.tool_status = "done"
+                        tool_message.tool_status = completed_tasks[task_id]
                     continue
                 tool_message.tool_status = tool_status
-                if tool_status == "error":
-                    tool_message.text = content
-                if tool_message.role == "delegation" and tool_message.tool_name == "task":
-                    # 同步子 Agent 只回传最终报告；异步任务的最终交付由
-                    # 主会话中的 source=main 消息承载。
-                    tool_message.text = content
-                    tool_message.visualization = Visualization(**visualization) if visualization else None
-                elif tool_message.role != "delegation":
-                    tool_message.text = content
+                if tool_status == "error" or tool_message.tool_name == "task" or tool_message.role != "delegation":
+                    tool_message.text = detail
                     tool_message.visualization = Visualization(**visualization) if visualization else None
         elif role == "user":
             additional_kwargs = _message_value(message, "additional_kwargs", {}) or {}
@@ -244,6 +244,7 @@ async def create_session(
 async def list_sessions(
     user_id: str = Query("u1", min_length=1),
     http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+    include_message_counts: Annotated[bool, Query()] = True,
 ) -> SessionListResponse:
     """
     获取当前用户已登记的会话列表。
@@ -251,12 +252,15 @@ async def list_sessions(
     user_id = await resolve_request_user_id(http_request, user_id)
     indexed_sessions = await agent_loader.list_sessions(user_id)
 
+    if not include_message_counts:
+        return SessionListResponse(sessions=[_session_from_index(item, message_count=0) for item in indexed_sessions])
+
     # 索引只保存列表元数据；消息数由 DeepAgents 重建的框架状态决定。
     # 空会话也必须返回，否则首次打开时刚创建的“新对话”会被错误隐藏。
     sessions: list[Session] = []
     for item in indexed_sessions:
         messages = await agent_loader.get_thread_messages(item["thread_id"])
-        sessions.append(_session_from_index(item, message_count=len(serialize_messages(messages))))
+        sessions.append(_session_from_index(item, message_count=len(serialize_messages(messages, include_tool_details=False))))
     return SessionListResponse(sessions=sessions)
 
 
@@ -269,7 +273,9 @@ async def get_session_messages(
     """
     恢复当前用户指定会话的全部可展示消息。
     """
-    user_id = await resolve_request_user_id(http_request, user_id)
+    user = await require_http_user(http_request) if http_request is not None else None
+    if user is not None:
+        user_id = user["user_id"]
     # 先检查会话索引，避免仅凭 thread_id 读取到其他用户的 checkpoint。
     if await agent_loader.get_session(user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权访问")
@@ -277,7 +283,10 @@ async def get_session_messages(
     interrupts = state.interrupts
     return SessionMessagesResponse(
         thread_id=thread_id,
-        messages=serialize_messages(list(state.values.get("messages", [])), user_id=user_id),
+        messages=serialize_messages(
+            list(state.values.get("messages", [])), user_id=user_id,
+            include_tool_details=user is None or await is_admin_user(user),
+        ),
         interrupt=serialize_interrupt(interrupts[0], thread_id) if interrupts else None,
     )
 
@@ -297,3 +306,16 @@ async def delete_session(
         raise HTTPException(status_code=404, detail="会话不存在或无权访问")
     await agent_loader.delete_session(user_id, thread_id)
     return DeleteSessionResponse(success=True)
+
+
+@router.patch("/{thread_id}", response_model=Session)
+async def rename_session(
+    thread_id: str,
+    request: RenameSessionRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> Session:
+    """重命名当前用户的会话并保留原有会话顺序。"""
+    user_id = await resolve_request_user_id(http_request, None)
+    session = await agent_loader.rename_session(user_id, thread_id, request.title)
+    messages = await agent_loader.get_thread_messages(thread_id)
+    return _session_from_index(session, message_count=len(serialize_messages(messages, include_tool_details=False)))

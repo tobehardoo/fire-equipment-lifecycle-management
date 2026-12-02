@@ -24,6 +24,7 @@ export default defineConfig({
       "/auth": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/chat": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/history": { target: FASTAPI_ORIGIN, changeOrigin: true },
+      "/agent-settings": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/async-tasks": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/visualizations": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/analysis": { target: FASTAPI_ORIGIN, changeOrigin: true },

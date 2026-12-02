@@ -7,10 +7,12 @@ import importlib.util
 import inspect
 import unittest
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from agent.backends.sandbox_proxy import SandboxBackendProxy
+from agent.connection_settings import environment_settings
 from agent.memory.prompts import system_prompt
 from agent.subagents.async_registry import get_async_subagent_instructions
 from langchain_core.tools import tool
@@ -139,7 +141,18 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
             patch.object(module, "CompositeBackend", return_value=MagicMock()) as backend_factory,
             patch.object(module, "create_deep_agent", return_value=MagicMock()) as graph_factory,
         ):
-            module.build_async_subagent_graph("compliance_inspector", SandboxBackendProxy())
+            settings = replace(environment_settings(), deepseek_key="offline-test")
+            with (
+                patch("agent.subagents.async_registry.load_chart_mcp_tools", new=AsyncMock(return_value=[chart_tool])),
+                patch("agent.subagents.async_registry.load_mcp_tools", new=AsyncMock(return_value=(
+                    [_configured_tool("web_search")],
+                    _erp_tools(),
+                ))),
+            ):
+                config = asyncio.run(module._load_subagent_config("compliance_inspector", settings))
+            module.build_async_subagent_graph(
+                "compliance_inspector", SandboxBackendProxy(), settings=settings, subagent_config=config,
+            )
 
         self.assertEqual(backend_factory.call_args.kwargs["routes"], {})
         self.assertEqual(
@@ -197,19 +210,32 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
 
         async def verify():
             sandbox = MagicMock(id="sandbox")
+            first_settings = replace(environment_settings(), deepseek_key="first-offline-key")
+            next_settings = replace(first_settings, deepseek_key="second-offline-key")
             with (
                 patch.object(module, "OPEN_SANDBOX_API_KEY", "test"),
                 patch.object(module, "OPEN_SANDBOX_USE_SERVER_PROXY", True),
+                patch.object(module, "read_agent_settings", side_effect=(first_settings, next_settings)) as read_settings,
                 patch.object(module.SandboxSync, "connect", return_value=sandbox) as connect,
+                patch("agent.subagents.async_registry.load_chart_mcp_tools", new=AsyncMock(return_value=[chart_tool])) as charts,
+                patch("agent.subagents.async_registry.load_mcp_tools", new=AsyncMock(return_value=(
+                    [_configured_tool("web_search")],
+                    _erp_tools(),
+                ))) as mcp,
             ):
                 async with module.compliance_inspector_agent(
                     _ReadRuntime(access_context="threads.read", store=None),
                 ) as readonly:
                     connect.assert_not_called()
+                    charts.assert_not_awaited()
+                    mcp.assert_not_awaited()
+                    read_settings.assert_not_called()
                     async with module.compliance_inspector_agent(_ExecutionRuntime(
                         access_context="threads.create_run", store=None, context={"sandbox_id": "sandbox"},
                     )) as execution:
                         self.assertTrue(connect.call_args.kwargs["connection_config"].use_server_proxy)
+                        self.assertIs(charts.await_args.kwargs["settings"], first_settings)
+                        self.assertIs(mcp.await_args.kwargs["settings"], first_settings)
                         self.assertEqual(set(readonly.nodes), set(execution.nodes))
                         self.assertEqual(readonly.get_graph().edges, execution.get_graph().edges)
                         self.assertEqual(readonly.get_input_jsonschema(), execution.get_input_jsonschema())
@@ -225,5 +251,7 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
                         )):
                             pass
                 sandbox.close.assert_called_once()
+                self.assertIs(charts.await_args.kwargs["settings"], next_settings)
+                self.assertIs(mcp.await_args.kwargs["settings"], next_settings)
 
         asyncio.run(verify())

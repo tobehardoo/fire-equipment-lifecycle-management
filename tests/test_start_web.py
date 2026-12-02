@@ -6,12 +6,15 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
 from start_web import (
+    _detect_python,
     async_agent_protocol_command,
     build_python_env,
     ensure_port_available,
@@ -19,6 +22,21 @@ from start_web import (
     terminate_processes,
     wait_for_http,
 )
+
+
+class PythonDetectionTests(unittest.TestCase):
+    def test_ignores_old_virtualenv_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project_root = Path(directory)
+            legacy_python = project_root / "myagent" / "Scripts" / "python.exe"
+            legacy_python.parent.mkdir(parents=True)
+            legacy_python.touch()
+            with patch.dict(os.environ, {"PYWEB_PYTHON": ""}), patch(
+                "start_web.PROJECT_ROOT", project_root
+            ):
+                self.assertEqual(
+                    _detect_python(), project_root / ".venv" / "Scripts" / "python.exe"
+                )
 
 
 class EnsurePortAvailableTests(unittest.TestCase):

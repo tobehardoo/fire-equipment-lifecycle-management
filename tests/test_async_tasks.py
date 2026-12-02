@@ -20,9 +20,14 @@ from api.async_tasks import (
     get_async_task_status,
 )
 from agent.backends.sandbox_proxy import SandboxBackendProxy
+from agent.history_reader import ThreadHistoryReader
 from agent.memory.prompts import system_prompt
 from agent.subagents.async_registry import get_async_subagent_instructions
+from api.history import get_session_messages
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.memory import InMemoryStore
 from langgraph_sdk.runtime import _ExecutionRuntime, _ReadRuntime
 
 
@@ -104,6 +109,7 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.visualization.artifact_id, artifact_id)
         self.assertEqual(response.visualization.mime_type, "text/html")
         self.assertEqual(response.report.report_id, "b" * 32)
+        self.assertEqual(response.result, "分析完成。")
         register.assert_awaited_once_with("task-1", REPORT_PATH)
         self.assertEqual(publish.await_args.kwargs["report"]["report_id"], "b" * 32)
 
@@ -131,6 +137,31 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(response.report)
         self.assertEqual(response.result, "图表已生成。")
         self.assertIsNone(publish.await_args.kwargs["report"])
+
+    async def test_chart_delivery_keeps_the_overdue_location_conclusion(self) -> None:
+        """任务卡和刷新后的历史应保留图表与超期最多点位的结论。"""
+        artifact_id = "e" * 32
+        conclusion = "当前超期器材最多的点位是教学楼一层，共 4 台。"
+        client = SimpleNamespace(
+            runs=SimpleNamespace(list=AsyncMock(return_value=[{"status": "success"}])),
+            threads=SimpleNamespace(get_state=AsyncMock(return_value={"values": {"messages": [
+                {"role": "user", "content": "各点位超期器材有多少？生成柱状图并告诉我哪个点位最多。"},
+                {"role": "tool", "content": json.dumps({
+                    "type": "chart_artifact", "artifact_id": artifact_id, "mime_type": "text/html",
+                })},
+                {"role": "assistant", "content": f"{conclusion}\n**资源 ID**：{artifact_id}"},
+            ]}})),
+        )
+        with (
+            patch("api.async_tasks.get_client", return_value=client),
+            patch("api.async_tasks.agent_loader.publish_async_task_result", new=AsyncMock(return_value=True)) as publish,
+        ):
+            response = await get_async_task_status("task-1", user_id="u1")
+
+        self.assertEqual(response.result, conclusion)
+        self.assertEqual(response.visualization.artifact_id, artifact_id)
+        self.assertEqual(publish.await_args.kwargs["content"], conclusion)
+        self.assertEqual(publish.await_args.kwargs["artifact"]["artifact_id"], artifact_id)
 
     async def test_report_request_without_report_path_remains_an_error(self) -> None:
         """明确要求报告但子 Agent 未写入文件时，不能伪装成成功。"""
@@ -226,6 +257,44 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
 class AsyncTaskDeliveryTests(unittest.IsolatedAsyncioTestCase):
     """验证 AgentLoader 向主 checkpoint 投递异步结果的边界。"""
 
+    async def test_background_failure_stays_failed_in_history_without_upstream_details(self) -> None:
+        task_id = "12fd2b03-f2c1-4b80-a8ca-9cb91bc43ccd"
+        loader = AgentLoader()
+        loader._initialized = True
+        loader._store = InMemoryStore()
+        loader._checkpointer = InMemorySaver()
+        loader._history_reader = ThreadHistoryReader(checkpointer=loader._checkpointer)
+        await loader._history_reader._state_graph.aupdate_state(
+            loader.create_config("thread-1", "u1", "张三"),
+            {"messages": [
+                AIMessage(content="", tool_calls=[{"id": "call", "name": "start_async_task", "args": {}}]),
+                ToolMessage(content=f"task_id: {task_id}", tool_call_id="call", name="start_async_task"),
+                AIMessage(content="已提交后台分析。"),
+            ]},
+            as_node="model",
+        )
+        await loader.save_session("u1", "thread-1", "分析")
+        await loader.bind_async_task(task_id, user_id="u1", username="张三", thread_id="thread-1")
+        client = SimpleNamespace(
+            runs=SimpleNamespace(list=AsyncMock(return_value=[{
+                "status": "error", "metadata": {"error": "Private upstream details"},
+            }])),
+            threads=SimpleNamespace(get_state=AsyncMock(return_value={"values": {"messages": []}})),
+        )
+        with (
+            patch("api.async_tasks.agent_loader", loader),
+            patch("api.async_tasks.get_client", return_value=client),
+            patch("api.history.agent_loader", loader),
+        ):
+            live = await get_async_task_status(task_id, user_id="u1")
+            history = await get_session_messages("thread-1", user_id="u1")
+
+        self.assertTrue(live.delivered)
+        self.assertEqual(live.error, "后台任务未能完成。")
+        self.assertEqual(history.messages[0].async_task_id, task_id)
+        self.assertEqual(history.messages[0].tool_status, "error")
+        self.assertEqual(history.messages[-1].content, live.result)
+
     async def test_publishes_main_message_once_for_repeated_polling(self) -> None:
         """固定消息 ID 应让重复轮询保持幂等。"""
         task_id = "12fd2b03-f2c1-4b80-a8ca-9cb91bc43ccd"
@@ -236,7 +305,6 @@ class AsyncTaskDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         )
-        agent = SimpleNamespace(aupdate_state=AsyncMock())
         loader = AgentLoader()
         loader._initialized = True
         loader._store = store
@@ -246,13 +314,11 @@ class AsyncTaskDeliveryTests(unittest.IsolatedAsyncioTestCase):
                     SimpleNamespace(values={"messages": []}, next=(), interrupts=()),
                     SimpleNamespace(values={"messages": [SimpleNamespace(id=f"async-task-result:{task_id}")]}, next=(), interrupts=()),
                 ]
-            )
+            ),
+            append_result=AsyncMock(),
         )
 
-        with (
-            patch.object(loader, "get_agent_for_user", new=AsyncMock(return_value=agent)),
-            patch.object(loader, "save_session", new=AsyncMock()),
-        ):
+        with patch.object(loader, "save_session", new=AsyncMock()):
             delivered = await loader.publish_async_task_result(
                 task_id,
                 content="图表已生成。",
@@ -268,8 +334,8 @@ class AsyncTaskDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(delivered)
         self.assertTrue(delivered_again)
-        self.assertEqual(agent.aupdate_state.await_count, 1)
-        message = agent.aupdate_state.await_args.args[1]["messages"][0]
+        loader._history_reader.append_result.assert_awaited_once()
+        message = loader._history_reader.append_result.await_args.args[1]
         self.assertEqual(message.id, f"async-task-result:{task_id}")
         self.assertEqual(message.additional_kwargs["source"], "main")
         self.assertEqual(message.content[1]["artifact_id"], "a" * 32)

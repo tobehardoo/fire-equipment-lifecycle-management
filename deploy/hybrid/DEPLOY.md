@@ -101,7 +101,7 @@ ss -lntp | grep 18083          # 应见 0.0.0.0:18083
 
 ```bash
 cd /opt/firesafety
-docker build -t myagent-sandbox:1 sandbox   # 需先上传 sandbox/ 目录
+docker build -t firesafety-sandbox:1 sandbox   # 需先上传 sandbox/ 目录
 ```
 
 ## 5. 本地接线
@@ -196,6 +196,6 @@ ssh root@<IP> 'journalctl -u opensandbox -n 100'
 |---|---|
 | 本地连库超时 | 防火墙来源 IP 是否填了你当前的出口 IP（家庭宽带 IP 会变） |
 | `sslmode=require` 报错 | 确认容器启动参数含 `ssl=on` 且证书挂载正常 |
-| 沙箱创建失败 | `journalctl -u opensandbox`；云上是否有 `myagent-sandbox:1` 镜像 |
+| 沙箱创建失败 | `journalctl -u opensandbox`；云上是否有 `firesafety-sandbox:1` 镜像 |
 | Java 起来但连的是 localhost | `.env` 是否在仓库根目录；start_web.py 是否有 `load_dotenv`（本次已加） |
 | OOM / 卡顿 | `free -m` 看是否吃满；确认预热已关；`docker stats` 找大头 |

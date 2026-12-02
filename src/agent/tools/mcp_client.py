@@ -10,22 +10,40 @@ from urllib.parse import urlsplit
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.sessions import Connection, StreamableHttpConnection
+
+from agent.connection_settings import AgentConnectionSettings, MODELSCOPE_MCP_HOST, read_agent_settings
 from agent.tools.erp_access import apply_erp_access
 
 
 logger = logging.getLogger(__name__)
-_MODELSCOPE_MCP_HOST = "mcp.api-inference.modelscope.net"
 
 
-def _modelscope_mcp_connection(env_prefix: str) -> StreamableHttpConnection:
-    """读取完整地址或旧服务标识，并为魔搭托管端点配置鉴权。"""
-    url = os.getenv(f"{env_prefix}_URL", "").strip()
-    if not url:
-        service_id = os.getenv(f"{env_prefix}_TOKEN", "")
-        url = f"https://{_MODELSCOPE_MCP_HOST}/{service_id}/mcp"
+def _redact_http_access_log(record: logging.LogRecord) -> bool:
+    # MCP 端点的路径或查询参数可能带凭据；也不保留上游提供的响应短语。
+    if record.msg == 'HTTP Request: %s %s "%s %d %s"':
+        record.msg = "HTTP request completed (%s, status %s)"
+        record.args = (record.args[0], record.args[3])
+    return True
 
+
+def _redact_mcp_transport_log(record: logging.LogRecord) -> bool:
+    # SDK 传输日志可能包含会话标识、重定向地址或完整协议消息。
+    if record.levelno < logging.WARNING:
+        return False
+    record.msg = "MCP HTTP transport reported an issue"
+    record.args = ()
+    record.exc_info = None
+    record.exc_text = None
+    return True
+
+
+logging.getLogger("httpx").addFilter(_redact_http_access_log)
+logging.getLogger("mcp.client.streamable_http").addFilter(_redact_mcp_transport_log)
+
+
+def _modelscope_mcp_connection(url: str, access_token: str) -> StreamableHttpConnection:
+    """仅向魔搭托管端点发送魔搭令牌。"""
     connection: StreamableHttpConnection = {"url": url, "transport": "streamable_http"}
-    access_token = os.getenv("MODELSCOPE_MCP_ACCESS_TOKEN", "").strip()
     if not access_token:
         return connection
 
@@ -34,15 +52,11 @@ def _modelscope_mcp_connection(env_prefix: str) -> StreamableHttpConnection:
     except ValueError:
         return connection
     if endpoint.scheme == "https" and endpoint.netloc.lower() in {
-        _MODELSCOPE_MCP_HOST, f"{_MODELSCOPE_MCP_HOST}:443",
+        MODELSCOPE_MCP_HOST, f"{MODELSCOPE_MCP_HOST}:443",
     }:
         connection["headers"] = {"Authorization": f"Bearer {access_token}"}
     return connection
 
-
-MCP_SERVER_CONFIG_COMMON: dict[str, Connection] = {
-    "bing-search": _modelscope_mcp_connection("MODELSCOPE_BING_SEARCH_MCP"),
-}
 
 MCP_SERVER_CONFIG_ORDER: dict[str, Connection] = {
     "erp-api": {
@@ -55,9 +69,10 @@ MCP_SERVER_CONFIG_ORDER: dict[str, Connection] = {
     }
 }
 
-MCP_SERVER_CONFIG_CHART: dict[str, Connection] = {
-    "charts-mcp": _modelscope_mcp_connection("MODELSCOPE_CHARTS_MCP"),
-}
+def _external_config(name: str, url: str, token: str) -> dict[str, Connection]:
+    if not url:
+        return {}
+    return {name: _modelscope_mcp_connection(url, token)}
 
 # 子 Agent 依赖项目定义的工具名，不能直接依赖外部 MCP 的供应商命名。
 # 当前搜索 MCP 提供 bing_search，因此在工具发现边界统一为 web_search。
@@ -113,6 +128,8 @@ async def _load_tools(
     Raises:
         RuntimeError: MCP Server 连接或工具加载失败。
     """
+    if not server_config:
+        return []
     client = (
         MultiServerMCPClient(server_config, tool_interceptors=[apply_erp_access])
         if erp_access else MultiServerMCPClient(server_config)
@@ -124,10 +141,10 @@ async def _load_tools(
             # MCP 连接和工具发现均为网络异步操作。
             server_tools = await client.get_tools(server_name=server_name)
         except Exception as exc:
-            logger.exception("加载 %s MCP Server 工具失败: %s", group_name, server_name)
+            logger.warning("加载 %s MCP Server 工具失败 (%s): %s", group_name, type(exc).__name__, server_name)
             raise RuntimeError(
                 f"无法加载 {group_name} MCP Server 的工具: {server_name}"
-            ) from exc
+            ) from None
 
         tools_in_group.extend(server_tools)
         logger.info(
@@ -143,6 +160,8 @@ async def _load_tools(
 async def load_mcp_tools(
     common_server_config: dict[str, Connection] | None = None,
     order_server_config: dict[str, Connection] | None = None,
+    *,
+    settings: AgentConnectionSettings | None = None,
 ) -> tuple[list[Any], list[Any]]:
     """
     加载公共工具和 Java ERP 工具，并按来源分别返回。
@@ -159,11 +178,10 @@ async def load_mcp_tools(
         RuntimeError: 任一 MCP Server 连接或工具加载失败。
     """
     # 显式允许空配置，便于测试或按部署环境禁用某一类外部工具。
-    common_config = (
-        MCP_SERVER_CONFIG_COMMON
-        if common_server_config is None
-        else common_server_config
-    )
+    common_config = common_server_config
+    if common_config is None:
+        connection = settings or read_agent_settings()
+        common_config = _external_config("bing-search", connection.search_url, connection.modelscope_token)
     order_config = (
         MCP_SERVER_CONFIG_ORDER
         if order_server_config is None
@@ -183,6 +201,8 @@ async def load_mcp_tools(
 
 async def load_chart_mcp_tools(
     chart_server_config: dict[str, Connection] | None = None,
+    *,
+    settings: AgentConnectionSettings | None = None,
 ) -> list[Any]:
     """
     加载图表子 Agent 使用的 ModelScope MCP 工具。
@@ -196,11 +216,10 @@ async def load_chart_mcp_tools(
     Raises:
         RuntimeError: 图表 MCP Server 连接或工具发现失败。
     """
-    config = (
-        MCP_SERVER_CONFIG_CHART
-        if chart_server_config is None
-        else chart_server_config
-    )
+    config = chart_server_config
+    if config is None:
+        connection = settings or read_agent_settings()
+        config = _external_config("charts-mcp", connection.chart_url, connection.modelscope_token)
     chart_tools = await _load_tools(config, "图表")
     logger.info("图表 MCP 工具加载完成: %d 个", len(chart_tools))
     return chart_tools

@@ -22,20 +22,21 @@ from langgraph.types import Command
 from agent.schema import ChatRequest, ChatResponse, ProcurementContext, ResumeChatRequest
 from agent.tools.erp_access import ErpRun, approved_actions, erp_run
 from api.agent_loader import agent_loader
+from api.agent_settings import router as agent_settings_router
 from api.async_tasks import extract_async_task_id, router as async_tasks_router
 from api.auth import (
-    SESSION_COOKIE_NAME, request_dependency, require_http_user, resolve_request_user_id, router as auth_router,
+    SESSION_COOKIE_NAME, is_admin_user, request_dependency, require_http_user, resolve_request_user_id, router as auth_router,
 )
+from api.chart_exports import get_owned_visualization_path, router as chart_exports_router
 from api.history import router as history_router
 from api.inspection_drafts import router as inspection_drafts_router
 from api.message_utils import (
     content_to_text, extract_visualization, make_session_title,
     serialize_interrupt as _serialize_interrupt,
 )
+from api.tool_details import redact_tool_detail
 from services.visualization_artifacts import (
     EXPIRED_VISUALIZATION_SVG,
-    get_visualization_path,
-    get_visualization_task_id,
     run_visualization_cleanup,
 )
 
@@ -103,15 +104,8 @@ async def visualization(
 ) -> FileResponse | Response:
     """登录用户可打开或下载自己会话中的图表。不可访问的图表统一返回占位。"""
     user_id = (await require_http_user(request))["user_id"]
-    path = get_visualization_path(artifact_id)
-    task_id = get_visualization_task_id(path) if path is not None else None
-    binding = await agent_loader.get_async_task_binding(task_id) if task_id is not None else None
-    if (
-        path is None
-        or binding is None
-        or binding.user_id != user_id
-        or await agent_loader.get_session(user_id, binding.thread_id) is None
-    ):
+    path = await get_owned_visualization_path(artifact_id, user_id)
+    if path is None:
         return Response(
             content=EXPIRED_VISUALIZATION_SVG,
             media_type="image/svg+xml",
@@ -395,13 +389,13 @@ async def _run_chat_unlocked(request: ChatRequest, thread_id: str, message_id: s
     )
 
 
-async def _authenticate_chat(request: ChatRequest | ResumeChatRequest, http_request: Request | None) -> str:
+async def _authenticate_chat(request: ChatRequest | ResumeChatRequest, http_request: Request | None) -> tuple[str, bool]:
     if http_request is None:
-        return ""
+        return "", True
     user = await require_http_user(http_request)
     request.user_id = user["user_id"]
     request.username = user["username"]
-    return f"{SESSION_COOKIE_NAME}={http_request.cookies[SESSION_COOKIE_NAME]}"
+    return f"{SESSION_COOKIE_NAME}={http_request.cookies[SESSION_COOKIE_NAME]}", await is_admin_user(user)
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -412,7 +406,7 @@ async def chat(
     """
     接收一条消息并返回完整的 Agent 回答。
     """
-    cookie = await _authenticate_chat(request, http_request)
+    cookie, _ = await _authenticate_chat(request, http_request)
     return await _run_chat(request, cookie)
 
 
@@ -423,6 +417,7 @@ async def _stream_response(
     agent_input: dict[str, Any] | Command,
     is_resume: bool,
     cookie: str = "",
+    include_tool_details: bool = True,
 ) -> AsyncIterator[str]:
     """
     在整个 SSE 生命周期持有会话 guard，取消和异常时也释放。
@@ -439,6 +434,7 @@ async def _stream_response(
             with erp_run(run):
                 async with aclosing(_stream_response_unlocked(
                     request, thread_id=thread_id, agent_input=agent_input, is_resume=is_resume, run=run,
+                    include_tool_details=include_tool_details,
                 )) as response:
                     async for event in response:
                         yield event
@@ -453,6 +449,7 @@ async def _stream_response_unlocked(
     agent_input: dict[str, Any] | Command,
     is_resume: bool,
     run: ErpRun | None = None,
+    include_tool_details: bool = True,
 ) -> AsyncIterator[str]:
     """
     流式发送 Agent 文本、工具和中断事件。
@@ -466,6 +463,7 @@ async def _stream_response_unlocked(
     # 仅用消息与分片索引关联后续不再携带 ID 的参数增量。
     tool_call_ids: dict[str, str] = {}
     tool_subagent_names: dict[str, str] = {}
+    tool_arg_fragments: dict[str, str] = {}
     pending_tool_ids: set[str] = set()
     pending_interrupts: dict[str, dict[str, Any]] = {}
     answer_parts: list[str] = []
@@ -492,11 +490,19 @@ async def _stream_response_unlocked(
                 thread_id,
                 make_session_title(request.message),
             )
-        agent = await agent_loader.get_agent_for_user(
-            user_id=request.user_id,
-            username=username,
-            thread_id=thread_id,
-        )
+        try:
+            agent = await agent_loader.get_agent_for_user(
+                user_id=request.user_id,
+                username=username,
+                thread_id=thread_id,
+            )
+        except HTTPException as error:
+            yield _create_sse_message({
+                "type": "error",
+                "message": redact_tool_detail(str(error.detail)),
+                "status_code": error.status_code,
+            })
+            return
         config = agent_loader.create_config(
             thread_id=thread_id,
             user_id=request.user_id,
@@ -546,8 +552,7 @@ async def _stream_response_unlocked(
 
             for tool_chunk in tool_chunks:
                 assistant_message_id = None
-                # 工具参数可能跨多个 chunk 返回。首次收到工具名称时发送开始事件，
-                # 之后仅增量发送参数，避免前端重复创建工具消息。
+                # 先报告工具开始。参数先合并成完整 JSON，确保被拆分的密钥也能遮罩。
                 tool_call_id = _tool_event_id(tool_chunk, message_id)
                 tool_name = tool_chunk.get("name")
                 args = tool_chunk.get("args")
@@ -566,18 +571,24 @@ async def _stream_response_unlocked(
                     yield _create_sse_message(start_event)
 
                 if args:
-                    args_text = _serialize_tool_args(args)
-                    args_event = {
-                        "type": "tool_args",
-                        "tool_call_id": tool_call_id,
-                        "args": args_text,
-                        "source": source,
-                    }
-                    subagent_name = _get_subagent_name(args)
+                    fragments = tool_arg_fragments.get(tool_call_id, "") + _serialize_tool_args(args)
+                    tool_arg_fragments[tool_call_id] = fragments
+                    try:
+                        parsed_args = json.loads(fragments)
+                    except ValueError:
+                        continue
+                    if not isinstance(parsed_args, (dict, list)):
+                        continue
+                    tool_arg_fragments.pop(tool_call_id)
+                    subagent_name = _get_subagent_name(parsed_args)
                     if subagent_name:
                         tool_subagent_names[tool_call_id] = subagent_name
-                        args_event["subagent_name"] = subagent_name
-                    yield _create_sse_message(args_event)
+                    if include_tool_details:
+                        yield _create_sse_message({
+                            "type": "tool_args", "tool_call_id": tool_call_id,
+                            "args": redact_tool_detail(fragments), "source": source,
+                            **({"subagent_name": subagent_name} if subagent_name else {}),
+                        })
 
             if _is_tool_result(token):
                 assistant_message_id = None
@@ -587,11 +598,14 @@ async def _stream_response_unlocked(
                 tool_call_id = source_id
                 tool_name = str(getattr(token, "name", "MCP 工具"))
                 tool_status = "error" if getattr(token, "status", None) == "error" else "done"
-                result_text = content_to_text(getattr(token, "content", ""))
-                visualization = extract_visualization(getattr(token, "content", ""))
+                tool_content = getattr(token, "content", "")
+                result_text = redact_tool_detail(content_to_text(tool_content)) if include_tool_details else ""
+                visualization = extract_visualization(tool_content)
                 pending_tool_ids.discard(tool_call_id)
+                tool_arg_fragments.pop(tool_call_id, None)
+                task_id = None
                 if tool_name == "start_async_task" and tool_status != "error":
-                    task_id = extract_async_task_id(getattr(token, "content", ""))
+                    task_id = extract_async_task_id(tool_content)
                     if task_id:
                         await agent_loader.bind_async_task(
                             task_id,
@@ -610,6 +624,8 @@ async def _stream_response_unlocked(
                 }
                 if visualization:
                     result_event["visualization"] = visualization
+                if task_id:
+                    result_event["async_task_id"] = task_id
                 subagent_name = tool_subagent_names.get(tool_call_id)
                 if subagent_name:
                     result_event["subagent_name"] = subagent_name
@@ -690,7 +706,7 @@ async def chat_stream(
     以 SSE 格式发送一条消息的流式回答和完成事件。
     """
     # 身份一律从会话派生；请求体里的 user_id 仅为兼容旧契约而保留，不再作为授权依据。
-    cookie = await _authenticate_chat(request, http_request)
+    cookie, include_tool_details = await _authenticate_chat(request, http_request)
     # 禁用代理缓冲，确保 token 和工具状态在生成时立即到达浏览器。
     thread_id = request.thread_id or str(uuid.uuid4())
     if request.thread_id:
@@ -703,6 +719,7 @@ async def chat_stream(
             agent_input=agent_input,
             is_resume=False,
             cookie=cookie,
+            include_tool_details=include_tool_details,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -718,7 +735,7 @@ async def resume_chat(
     """
     向同一会话的暂停图提交补充信息或审批决策，并恢复流式执行。
     """
-    cookie = await _authenticate_chat(request, http_request)
+    cookie, include_tool_details = await _authenticate_chat(request, http_request)
     if await agent_loader.get_session(request.user_id, thread_id) is None:
         raise HTTPException(status_code=404, detail="会话不存在或无权恢复")
     return StreamingResponse(
@@ -728,6 +745,7 @@ async def resume_chat(
             agent_input=Command(resume=request.resume),
             is_resume=True,
             cookie=cookie,
+            include_tool_details=include_tool_details,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -737,5 +755,7 @@ async def resume_chat(
 app.include_router(router)
 app.include_router(history_router)
 app.include_router(async_tasks_router)
+app.include_router(chart_exports_router)
 app.include_router(auth_router)
+app.include_router(agent_settings_router)
 app.include_router(inspection_drafts_router)

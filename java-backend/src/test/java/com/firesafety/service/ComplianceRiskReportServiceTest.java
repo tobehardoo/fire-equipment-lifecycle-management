@@ -48,7 +48,10 @@ class ComplianceRiskReportServiceTest {
                 .containsExactly("FE-003");
         assertThat(report.locations()).hasSize(2);
         assertThat(report.locations().get(0).total()).isEqualTo(10);
+        assertThat(report.locations().get(0).attentionCount()).isEqualTo(8);
+        assertThat(report.locations().get(0).overdueCount()).isEqualTo(1);
         assertThat(report.locations().get(1).locationId()).isNull();
+        assertThat(report.locations().get(1).overdueCount()).isZero();
     }
 
     @Test
@@ -58,6 +61,7 @@ class ComplianceRiskReportServiceTest {
         ComplianceRiskReport report = service.riskReportAt(null, 7L, "over", null, Long.MAX_VALUE, 10, TODAY);
 
         assertThat(report.total()).isEqualTo(2);
+        assertThat(report.locations().get(0).overdueCount()).isEqualTo(1);
         assertThat(report.items().getTotal()).isEqualTo(1);
         assertThat(report.items().getRecords()).isEmpty();
     }

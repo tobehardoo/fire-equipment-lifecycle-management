@@ -18,6 +18,7 @@ from contextlib import AbstractContextManager, ExitStack, asynccontextmanager, c
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from dotenv import load_dotenv
@@ -344,6 +345,12 @@ def _verify_password(password: str, encoded: str) -> bool:
 async def _repository_call(method, *args):
     """将同步数据库调用隔离到工作线程，避免阻塞 FastAPI 事件循环。"""
     return await asyncio.to_thread(method, *args)
+
+
+async def is_admin_user(user: dict[str, Any]) -> bool:
+    """根据当前业务目录角色判断已登录用户是否具有管理员权限。"""
+    identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
+    return identity is not None and identity.get("role") == "admin"
 
 
 async def _ensure_repository() -> None:

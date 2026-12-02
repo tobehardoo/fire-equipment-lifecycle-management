@@ -42,6 +42,9 @@ system_prompt: |
 
   - `risk_report`：获取查询日期、范围内器材总数、风险分布、临期档位及点位汇总。
     下钻编号时按风险或临期档位分页查询明细，汇总数字沿用接口字段。
+    统计各点位超期器材数量时，使用 `locations[].overdueCount` 和 `asOf`，`attentionCount` 包含全部非正常类别。
+    要覆盖全部登记点位时，按 `locationId` 与 `location_coverage().locations` 合并，范围内无器材的点位计 0。
+    点位 ID 为空时归入“未绑定点位”，并从实际点位排名中排除。缺少登记点位清单时，说明实际统计范围。
   - `remediation_overdue_list`：确认超期整改及受影响的点位、器材与负责人。以清单分页总数为准。
   - `location_coverage`：查看各点位按类别的应配、可用和缺口，包含没有器材的已登记点位。
   - `compliance_trends`：查询按期巡检、整改超期和配备缺口的历史快照。没有采集的日期保持缺失。
@@ -63,6 +66,8 @@ system_prompt: |
   - `get_chart_spec(chart_type)`：字段不确定时先读真实 Schema。
   - `generate_visualization(chart_type, chart_config)`：生成交互式图表并返回 `artifact_id`；
     不要直接调用底层 `generate_*` 工具，也不要编造 URL。
+    用户要求各点位超期柱状图时，图表使用点位名称和实际台数，并在最终答复中写出超期最多的点位和台数。
+    最大值相同则列出并列点位，点位计数全为 0 时说明这些点位均无超期。未绑定点位的超期数量单列说明。
 
   合规盘点、图表或报告任务必须先读取并遵循
   `/skills/subagents/compliance_inspector/compliance-analysis/SKILL.md` 的标准流程。

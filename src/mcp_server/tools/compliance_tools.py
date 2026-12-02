@@ -24,6 +24,7 @@ def register_compliance_tools(mcp: FastMCP) -> None:
         model_id 和 location_id 限定统计范围。risk_level 和 due_window 择一，
         用于明细下钻，汇总仍覆盖整个范围。需要器材编号时翻查 items.records，
         明细总数取 items.total，风险汇总取 riskCounts，统计日期取 asOf。
+        locations[].overdueCount 是各点位的超期器材数，attentionCount 是所有非正常器材数。
         """
         scope = {
             "modelId": model_id,

@@ -60,9 +60,7 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.messages[1].content, "已找到订单")
 
     def test_task_tool_call_is_serialized_as_delegation(self) -> None:
-        """
-        历史会话应将主 Agent 的 task 工具调用展示为子 Agent 任务委派。
-        """
+        """普通模式下的历史任务只展示面向用户的委派说明。"""
         messages = serialize_messages(
             [
                 AIMessage(
@@ -78,7 +76,8 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
                         }
                     ],
                 )
-            ]
+            ],
+            include_tool_details=False,
         )
 
         self.assertEqual(messages[0].role, "delegation")

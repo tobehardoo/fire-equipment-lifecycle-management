@@ -1,4 +1,4 @@
-"""从 LangGraph checkpoint 恢复会话展示消息。"""
+"""从 LangGraph checkpoint 恢复会话消息并投递异步产物。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Any
 
 from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
+from langchain_core.messages import AIMessage
 from langgraph._internal._constants import NS_END, NS_SEP
 from langgraph.types import StateSnapshot
 
@@ -17,7 +18,7 @@ INTERRUPT_CHANNEL = "__interrupt__"
 
 class ThreadHistoryReader:
     """
-    通过只读状态图重放指定会话的消息增量。
+    通过最小状态图重放指定会话的消息增量，并追加已完成的异步结果。
 
     DeepAgents 的 ``messages`` 使用 ``DeltaChannel`` 保存增量，消息必须由图重建；
     待处理中断从当前 checkpoint 补全；旧版流取消造成父记录缺失时，补读活动子图。
@@ -29,7 +30,7 @@ class ThreadHistoryReader:
         """
         创建用于恢复状态的最小 DeepAgents 图。
         """
-        # create_deep_agent 当前要求显式模型；本图只调用 aget_state()，不会执行模型。
+        # 图只读取和更新状态，不执行模型。
         self._checkpointer = checkpointer
         self._state_graph = create_deep_agent(
             model=MAIN_MODEL,
@@ -43,6 +44,14 @@ class ThreadHistoryReader:
         """
         state = await self.get_state(thread_id)
         return list(state.values.get("messages", []))
+
+    async def append_result(self, thread_id: str, message: AIMessage) -> None:
+        """向已完成的会话追加无工具调用的结果消息。调用方负责持有会话锁。"""
+        await self._state_graph.aupdate_state(
+            {"configurable": {"thread_id": thread_id}},
+            {"messages": [message]},
+            as_node="model",
+        )
 
     async def get_state(self, thread_id: str) -> StateSnapshot:
         """

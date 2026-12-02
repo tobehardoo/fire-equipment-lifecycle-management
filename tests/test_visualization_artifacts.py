@@ -158,6 +158,37 @@ class VisualizationAccessTests(unittest.TestCase):
             f'attachment; filename="chart-{self.artifact_id}.html"',
         )
 
+    def test_owner_can_export_png_from_the_saved_chart_data(self) -> None:
+        from services.chart_png import chart_export_spec
+
+        self.login_as("owner")
+        spec = chart_export_spec("column", {
+            "title": "各点位超期器材数量",
+            "data": [{"category": "办公室", "value": 0}, {"category": "教学楼一层", "value": 4}],
+        })
+        saved = visualization_artifacts.save_visualization(
+            b"<html><script>throw new Error('HTML must not be rendered for PNG')</script></html>",
+            "text/html", task_id=TASK_ID, png_spec=spec,
+        )
+        artifact_id = saved["artifact_id"]
+        url = f"/visualizations/{artifact_id}"
+
+        self.assertEqual(self.client.get(url).headers["content-security-policy"], "sandbox allow-scripts")
+        response = self.client.get(f"{url}/png")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "image/png")
+        self.assertEqual(response.headers["content-disposition"], f'attachment; filename="chart-{artifact_id}.png"')
+        self.assertTrue(response.content.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertGreater(len(response.content), 1000)
+
+    def test_only_owner_can_access_png_and_legacy_html_stays_available(self) -> None:
+        self.assertEqual(self.client.get(f"{self.url}/png").status_code, 401)
+        self.login_as("owner")
+        self.assertEqual(self.client.get(f"{self.url}/png").status_code, 404)
+        self.assertIn("chart", self.client.get(self.url).text)
+        self.session.return_value = None
+        self.assertEqual(self.client.get(f"{self.url}/png").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

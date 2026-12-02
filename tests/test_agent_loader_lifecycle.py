@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from agent.connection_settings import environment_settings
 from api.agent_loader import AgentLoader
 
 
 class AgentLoaderLifecycleTests(unittest.IsolatedAsyncioTestCase):
     """不连接外部资源，验证生命周期内的所有权和清理边界。"""
+
+    def setUp(self) -> None:
+        self.enterContext(patch(
+            "api.agent_loader.read_agent_settings",
+            return_value=replace(environment_settings(), deepseek_key="offline-test"),
+        ))
 
     async def test_concurrent_initialization_builds_once(self) -> None:
         loader = AgentLoader()

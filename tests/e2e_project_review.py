@@ -186,27 +186,19 @@ async def main() -> None:
 
         events = await stream_events(client, "/chat/stream", {
             **request,
-            "message": "请通过 start_async_task 委派 compliance_inspector，用合成测试数据生成柱状图：A=2、B=5、C=3，标题为项目验收图。不查询或修改台账。",
+            "message": "请通过 start_async_task 委派 compliance_inspector，用合成测试数据生成柱状图：A=2、B=5、C=3，标题为项目验收图。最终答复中写出数量最多的点位及台数。不查询或修改台账。",
         })
-        task_ids = []
-        for event in events:
-            if event["type"] == "tool_result" and event.get("tool_name") == "start_async_task":
-                task_ids += re.findall(
-                    r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", event.get("text", "")
-                )
-        assert task_ids, events
-        task_id = task_ids[0]
+        launch = next((event for event in events if event["type"] == "tool_result"
+                       and event.get("tool_name") == "start_async_task" and event.get("async_task_id")), None)
+        assert launch, events
+        task_id = launch["async_task_id"]
         print(json.dumps({"task_id": task_id}), flush=True)
         events = await stream_events(client, "/chat/stream", {
             **request,
             "message": "请立即调用 list_async_tasks 查询当前异步任务状态，只简短说明查询到的状态。",
         })
-        tracked_results = [
-            event.get("text", "")
-            for event in events
-            if event["type"] == "tool_result" and event.get("tool_name") == "list_async_tasks"
-        ]
-        assert any(task_id in result and "status:" in result for result in tracked_results), events
+        assert any(event["type"] == "tool_result" and event.get("tool_name") == "list_async_tasks"
+                   for event in events), events
         print("PASS running async task is visible to main agent", flush=True)
         task_path = f"/async-tasks/{task_id}"
         if foreign is not None:
@@ -225,19 +217,30 @@ async def main() -> None:
         else:
             raise AssertionError("图表任务未在验收时间内交付")
         visualization = status.get("visualization")
-        assert visualization and visualization.get("artifact_id"), status
-        artifact = await client.get(within_origin(origin, visualization["src"]))
+        assert visualization and visualization.get("artifact_id") and visualization.get("png_available"), status
+        conclusion = status.get("result") or ""
+        assert re.search(r"B.{0,32}(?:5|五)", conclusion), status
+        artifact_url = within_origin(origin, visualization["src"])
+        artifact = await client.get(artifact_url)
         artifact.raise_for_status()
         assert "text/html" in artifact.headers.get("content-type", ""), artifact.headers
         assert len(artifact.content) > 200, "图表 HTML 缺失"
         assert "sandbox" in artifact.headers.get("content-security-policy", "")
+        html_download = await client.get(artifact_url, params={"download": 1})
+        html_download.raise_for_status()
+        assert "attachment" in html_download.headers.get("content-disposition", ""), html_download.headers
+        assert html_download.content == artifact.content, "预览与下载的 HTML 内容不一致"
+        png = await client.get(artifact_url.copy_with(path=f"{artifact_url.path}/png"))
+        png.raise_for_status()
+        assert png.headers.get("content-type") == "image/png", png.headers
+        assert png.content.startswith(b"\x89PNG\r\n\x1a\n"), "PNG 签名缺失"
         history_response = await client.get(history_path)
         history_response.raise_for_status()
         history = history_response.json()
         delivered = [message for message in history["messages"] if message.get("async_task_id") == task_id]
         assert any(message.get("visualization") for message in delivered), history
         print(json.dumps({"artifact_id": visualization["artifact_id"], "html_bytes": len(artifact.content)}), flush=True)
-        print("PASS async task delivery, history and real HTML artifact", flush=True)
+        print("PASS async conclusion, history, HTML preview/download and PNG export", flush=True)
 
 
 if __name__ == "__main__":

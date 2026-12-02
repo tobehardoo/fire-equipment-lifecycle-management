@@ -1,5 +1,6 @@
 import type { AsyncTaskStatus } from "../chat/asyncTask";
 import type { SseHandlers } from "../chat/sse";
+import { reportDownloadUrl, type ReportArtifact } from "../chat/artifacts";
 import { runSseStream } from "../chat/stream";
 import { HttpError, requestJson } from "@shared/src/http";
 
@@ -76,7 +77,7 @@ export function resumeChat(request: ResumeRequest, handlers: SseHandlers & { onS
 }
 
 export async function getCurrentUser(signal?: AbortSignal) {
-  return requestJson<{ user_id: string; username: string }>("/auth/me", { signal });
+  return requestJson<{ user_id: string; username: string; role?: string | null }>("/auth/me", { signal });
 }
 
 /** 后端 Session 是 snake_case；在接口边界一次性转成前端命名，与 admin 的 toCurrentUser 同一模式。 */
@@ -107,7 +108,7 @@ export function normalizeSessionList(body: { sessions?: RawSession[] }): Session
 
 export async function getSessions(userId: string, signal?: AbortSignal): Promise<Session[]> {
   const body = await requestJson<{ sessions?: RawSession[] }>(
-    `/history?user_id=${encodeURIComponent(userId)}`,
+    `/history?user_id=${encodeURIComponent(userId)}&include_message_counts=false`,
     { signal },
   );
   return normalizeSessionList(body);
@@ -119,6 +120,26 @@ export async function createSession(userId: string, signal?: AbortSignal): Promi
     signal,
   });
   return normalizeSession(raw);
+}
+
+export async function renameSession(threadId: string, title: string, signal?: AbortSignal): Promise<Session> {
+  const raw = await requestJson<RawSession>(`/history/${encodeURIComponent(threadId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+    signal,
+  });
+  return normalizeSession(raw);
+}
+
+export async function deleteSession(threadId: string, signal?: AbortSignal): Promise<void> {
+  await requestJson(`/history/${encodeURIComponent(threadId)}`, { method: "DELETE", signal });
+}
+
+export async function getReportText(report: ReportArtifact, userId: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(reportDownloadUrl(report, userId), { credentials: "same-origin", signal });
+  if (!response.ok) throw new HttpError("无法预览此报告。", response.status);
+  return response.text();
 }
 
 export async function requestAsyncTaskStatus(

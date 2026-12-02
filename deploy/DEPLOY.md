@@ -57,10 +57,10 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 然后 `ssh root@<IP> 'vi /opt/firesafety/deploy/.env'` 填入：
 
 - `POSTGRES_PASSWORD`（自行生成，可 `openssl rand -base64 24`）
-- `DEEPSEEK_API_KEY`
 - `FIRESAFETY_MCP_TOKEN`（生成独立随机密钥，只供应用容器内部使用）
 - `OPEN_SANDBOX_API_KEY`（先在 3.4 生成）
-- `MODELSCOPE_*` 两个 token（完整应用启动时会发现搜索和图表工具）
+
+`DEEPSEEK_*` 与 `MODELSCOPE_*` 可用作部署默认值。应用启动后，管理员可登录 Agent，在「API 设置」填写 DeepSeek API Key 和模型名称，并按需配置搜索、图表 MCP 的地址和魔搭令牌。设置页可独立测试连接，读取时只返回凭据是否已配置。部署管理员如果在页面更新配置，请将 `runtime` 卷内的 `agent-connection-settings.json` 与部署 `.env` 一样作为凭据文件保护。
 
 ### 3.3 构建并启动
 
@@ -70,7 +70,7 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 
 脚本构建两个前端和 Java JAR，将应用和 `sandbox/` 打包上传，在远端校验 Compose 配置后构建并等待服务就绪。PostgreSQL 使用 TCP 探针，异步 Agent 等待 MCP 监听，Nginx 等待 FastAPI 探针成功。探针通过后仍需按第 3.5 节验证业务入口。
 
-Nginx 以路径前缀分流：`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009）；`/api` 转到 Java 18080，鉴权/对话等六个前缀转到 FastAPI 18000。
+Nginx 按路径前缀分流。`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009），`/api` 转到 Java 18080，`/auth`、`/chat`、`/agent-settings` 等转到 FastAPI 18000。
 
 异步 Agent 和 FastAPI 通过同一个 `runtime` 卷交付图表。打开或下载图表需要原会话所属账号的登录 Cookie。升级前生成且没有任务归属的图表会显示过期占位，可在原会话中重新生成。
 
@@ -84,7 +84,7 @@ Nginx 以路径前缀分流：`/` 提供 Agent 应用，`/admin/` 提供后台�
 
 ```bash
 cd /opt/firesafety
-docker build -t myagent-sandbox:1 sandbox
+docker build -t firesafety-sandbox:1 sandbox
 ```
 
 镜像基于 `python:3.12` 并安装 Go、无头 JDK、Node.js，约 1.5G，首次构建 5–8 分钟。注意：在别处（例如本地电脑）构建同名镜像不会让这台主机的 Docker 看到它。
@@ -139,7 +139,7 @@ systemctl status opensandbox --no-pager
 
 ```bash
 ss -lntp | grep 18083        # 应只见 127.0.0.1:18083
-docker images | grep myagent-sandbox
+docker images | grep firesafety-sandbox
 ```
 
 然后在页面上发一句需要沙箱的诉求（例如让它列一下工作目录）。若返回"未配置 OPEN_SANDBOX_API_KEY"或连接超时，按第 7.6 节排查。
@@ -306,7 +306,7 @@ curl -N -X POST http://<IP>/chat/stream -H 'Content-Type: application/json' -d '
 ```bash
 systemctl status opensandbox --no-pager
 ss -lntp | grep 18083
-docker images | grep myagent-sandbox
+docker images | grep firesafety-sandbox
 docker compose exec api sh -c 'getent hosts host.docker.internal'
 ```
 

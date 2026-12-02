@@ -14,6 +14,8 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 from langchain_deepseek import ChatDeepSeek
 
+from agent.connection_settings import AgentConnectionSettings, environment_settings
+
 # psycopg 的异步连接不支持 Windows 默认的 ProactorEventLoop。
 # 应用模块在 Uvicorn 创建事件循环前加载本配置，因此在这里统一使用 Selector 策略。
 if sys.platform == "win32":
@@ -21,25 +23,30 @@ if sys.platform == "win32":
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=True)
+MODEL_KEY_REQUIRED_MESSAGE = "尚未配置 DeepSeek API Key，请联系管理员"
 
-# 主 Agent 模型
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
-DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL")
-MAIN_MODEL = ChatDeepSeek(
-    model="deepseek-v4-flash",
-    extra_body={"thinking": {"type": "disabled"}},
-    api_key=DEEPSEEK_API_KEY,
-    base_url=DEEPSEEK_BASE_URL,
-)
 
-# 摘要专用模型
-SUMMARY_MODEL = ChatDeepSeek(
-    model="deepseek-v4-flash",
-    temperature=0.3,
-    extra_body={"thinking": {"type": "disabled"}},
-    api_key=DEEPSEEK_API_KEY,
-    base_url=DEEPSEEK_BASE_URL,
-)
+class AgentModelNotConfigured(RuntimeError):
+    """模型设置尚未填写，配置和只读会话仍可使用。"""
+
+
+def build_chat_model(
+    settings: AgentConnectionSettings, *, summary: bool = False, read_only: bool = False,
+) -> ChatDeepSeek:
+    if not settings.deepseek_key and not read_only:
+        raise AgentModelNotConfigured(MODEL_KEY_REQUIRED_MESSAGE)
+    return ChatDeepSeek(
+        model=settings.deepseek_model,
+        api_key=settings.deepseek_key or "unconfigured-read-only",
+        base_url=settings.deepseek_base_url,
+        temperature=0.3 if summary else None,
+        extra_body={"thinking": {"type": "disabled"}},
+    )
+
+
+# 图结构读取及离线测试需要模型对象，但不会通过该对象连接在线模型。
+MAIN_MODEL = build_chat_model(environment_settings(), read_only=True)
+SUMMARY_MODEL = build_chat_model(environment_settings(), summary=True, read_only=True)
 
 # ============================================================
 # Agent 运行保护
@@ -68,7 +75,7 @@ OPEN_SANDBOX_USE_SERVER_PROXY = os.getenv(
 # 先用 sandbox/Dockerfile 构建本地多语言镜像；默认值仅影响新建沙箱。
 OPEN_SANDBOX_IMAGE = os.getenv(
     "OPEN_SANDBOX_IMAGE",
-    "myagent-sandbox:1",
+    "firesafety-sandbox:1",
 )
 OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS = int(
     os.getenv("OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS", "120")

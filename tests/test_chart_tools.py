@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -12,6 +14,8 @@ from langgraph.graph import MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from agent.tools.chart_tools import create_chart_tools
+from api.message_utils import extract_visualization
+from services import visualization_artifacts
 
 
 TASK_ID = "3f2b8c1e-9a4d-4c6f-8b2a-1d5e7f9a0b3c"
@@ -83,31 +87,29 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_generate_visualization_returns_persistent_artifact_record(self) -> None:
-        """统一入口应保存 HTML 并只把轻量资源记录返回给模型。"""
-        config = {"data": [{"category": "A", "value": 1}]}
+        """真实生成入口保存 HTML 和对应的导出数据，模型只收到资源标识。"""
+        config = {"title": "点位超期器材", "data": [{"category": "教学楼一层", "value": 4}]}
 
-        with patch(
-            "agent.tools.chart_tools.save_visualization",
-            return_value={
-                "artifact_id": "a" * 32,
-                "mime_type": "text/html",
-                "path": "runtime/visualizations/test.html",
-            },
-        ) as save_visualization:
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            visualization_artifacts, "VISUALIZATION_DIR", Path(directory),
+        ):
             result = await self.generate_in_graph(
                 {"chart_type": "bar", "chart_config": config}
             )
+            artifact = json.loads(result)
+            visualization = extract_visualization(result)
+            self.assertTrue(visualization["png_available"])
+            path = visualization_artifacts.get_visualization_path(artifact["artifact_id"])
+            self.assertEqual(path.read_bytes(), b"<html><body><h1>Chart</h1></body></html>")
+            spec = visualization_artifacts.get_chart_export_spec(path)
+            self.assertEqual(spec.title, "点位超期器材")
+            self.assertEqual([(point.label, point.value) for point in spec.points], [("教学楼一层", 4)])
 
-        artifact = json.loads(result)
         self.assertEqual(artifact["type"], "chart_artifact")
-        self.assertEqual(artifact["artifact_id"], "a" * 32)
+        self.assertRegex(artifact["artifact_id"], r"^[0-9a-f]{32}$")
         self.assertNotIn("base64", artifact)
+        self.assertNotIn("data", artifact)
         self.assertEqual(artifact["mime_type"], "text/html")
-        save_visualization.assert_called_once_with(
-            b"<html><body><h1>Chart</h1></body></html>",
-            "text/html",
-            task_id=TASK_ID,
-        )
         self.chart_tool.ainvoke.assert_awaited_once_with(
             {**config, "format": "html"}
         )
@@ -150,6 +152,7 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
             b"<html><body>chart</body></html>",
             "text/html",
             task_id=TASK_ID,
+            png_spec=None,
         )
 
     async def test_unknown_chart_type_returns_error_without_tool_call(self) -> None:

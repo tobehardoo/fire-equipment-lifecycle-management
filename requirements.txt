@@ -1,6 +1,6 @@
 # 消防器材全生命周期管理 Python 运行时与测试依赖。
 # 使用项目根目录的 uv 环境安装：
-# uv pip install --python .\myagent\Scripts\python.exe -r requirements.txt
+# uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
 
 # Agent 编排与 LangGraph 运行时
 deepagents==0.7.13
@@ -19,6 +19,7 @@ fastmcp==3.2.4
 httpx==0.28.1
 uvicorn==0.53.0
 pypdf==7.1.1
+matplotlib==3.11.2
 
 # 数据库、配置和模型
 opensandbox==0.1.16

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from agent.connection_settings import environment_settings
 from agent.main_agent import create_main_agent
 from agent.subagents.loader import load_subagent
 
@@ -107,6 +109,7 @@ class MainAgentSubagentTests(unittest.IsolatedAsyncioTestCase):
                 store=MagicMock(),
                 checkpointer=MagicMock(),
                 sandbox_backend=sandbox_backend,
+                settings=replace(environment_settings(), deepseek_key="offline-test"),
             )
 
         self.assertIs(result, created_agent)
@@ -151,6 +154,7 @@ class MainAgentSubagentTests(unittest.IsolatedAsyncioTestCase):
                 "ModelCallLimitMiddleware",
                 "ToolCallLimitMiddleware",
                 "skill_management_visibility",
+                "async_task_status_visibility",
                 "MemoryUpdateMiddleware",
             ],
         )

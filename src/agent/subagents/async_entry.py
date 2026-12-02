@@ -18,7 +18,9 @@ from agent.subagents.async_registry import get_async_subagent_registration
 from agent.config import (
     ASYNC_SUBAGENT_MODEL_RUN_LIMIT,
     ASYNC_SUBAGENT_TOOL_RUN_LIMIT,
+    AgentModelNotConfigured,
     MAIN_MODEL,
+    MODEL_KEY_REQUIRED_MESSAGE,
     OPEN_SANDBOX_API_KEY,
     OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS,
     OPEN_SANDBOX_HOST,
@@ -26,7 +28,9 @@ from agent.config import (
     OPEN_SANDBOX_USE_SERVER_PROXY,
     SKILLS_ROOT,
     SUMMARY_MODEL,
+    build_chat_model,
 )
+from agent.connection_settings import AgentConnectionSettings, read_agent_settings
 from agent.backends.skill_sync import SandboxSkillSynchronizer
 from agent.middlewares.agent_protection import build_agent_protection_middleware
 from agent.middlewares.skills_sync import SandboxSkillsMiddleware
@@ -36,21 +40,32 @@ from agent.subagents.loader import load_subagent
 from agent.tools.erp_access import ErpRun, erp_run
 
 
-async def _load_subagent_config(name: str) -> dict[str, Any]:
+async def _load_subagent_config(name: str, settings: AgentConnectionSettings) -> dict[str, Any]:
     """加载指定异步子 Agent 的 YAML 配置和独立工具。"""
     registration = get_async_subagent_registration(name)
     return load_subagent(
         registration.config_path,
-        await registration.tool_loader(),
+        await registration.tool_loader(settings),
+        optional_tools=("web_search",),
     )
 
 
-def build_async_subagent_graph(name: str, sandbox_backend: SandboxBackendProxy) -> Any:
+def build_async_subagent_graph(
+    name: str,
+    sandbox_backend: SandboxBackendProxy,
+    *,
+    settings: AgentConnectionSettings | None = None,
+    subagent_config: dict[str, Any] | None = None,
+) -> Any:
     """
     用相同后端类型构建执行和只读图，保持节点、工具及状态拓扑一致。
     """
     registration = get_async_subagent_registration(name)
-    subagent_config = _SUBAGENT_CONFIGS[name]
+    if subagent_config is None:
+        subagent_config = load_subagent(registration.config_path, None)
+
+    model = MAIN_MODEL if settings is None else build_chat_model(settings)
+    summary_model = SUMMARY_MODEL if settings is None else build_chat_model(settings, summary=True)
 
     backend = CompositeBackend(
         default=sandbox_backend,
@@ -61,7 +76,7 @@ def build_async_subagent_graph(name: str, sandbox_backend: SandboxBackendProxy) 
         Path(__file__).parent.parent / "memory" / "AGENTS.md",
     )
     return create_deep_agent(
-        model=MAIN_MODEL,
+        model=model,
         system_prompt=subagent_config["system_prompt"],
         tools=subagent_config["tools"],
         skills=subagent_config.get("skills", []),
@@ -75,7 +90,7 @@ def build_async_subagent_graph(name: str, sandbox_backend: SandboxBackendProxy) 
             ),
             *build_agent_protection_middleware(
                 backend=backend,
-                summary_model=SUMMARY_MODEL,
+                summary_model=summary_model,
                 model_run_limit=ASYNC_SUBAGENT_MODEL_RUN_LIMIT,
                 tool_run_limit=ASYNC_SUBAGENT_TOOL_RUN_LIMIT,
             ),
@@ -93,8 +108,11 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
     只在执行上下文连接沙箱，并在图的生命周期结束后释放客户端。
     """
     proxy = SandboxBackendProxy()
+    name = "compliance_inspector"
     try:
         execution = runtime.execution_runtime
+        settings = None
+        subagent_config = None
         read_grant: str | None = None
         if execution is not None:
             context = execution.context or {}
@@ -106,6 +124,10 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
                 raise RuntimeError("异步任务缺少 sandbox_id 上下文")
             if not OPEN_SANDBOX_API_KEY:
                 raise RuntimeError("未配置 OPEN_SANDBOX_API_KEY，异步子 Agent 无法连接沙箱")
+            settings = read_agent_settings()
+            if not settings.deepseek_key:
+                raise AgentModelNotConfigured(MODEL_KEY_REQUIRED_MESSAGE)
+            subagent_config = await _load_subagent_config(name, settings)
             connection = ConnectionConfigSync(
                 api_key=OPEN_SANDBOX_API_KEY,
                 domain=f"{OPEN_SANDBOX_HOST}:{OPEN_SANDBOX_PORT}",
@@ -132,19 +154,6 @@ async def compliance_inspector_agent(runtime: ServerRuntime) -> AsyncIterator[An
                 raise
             proxy.replace_backend(backend)
         with erp_run(ErpRun("", "", None, read_grant=read_grant)):
-            yield build_async_subagent_graph("compliance_inspector", proxy)
+            yield build_async_subagent_graph(name, proxy, settings=settings, subagent_config=subagent_config)
     finally:
         await asyncio.to_thread(proxy.close)
-
-
-try:
-    # Agent Protocol 在已有事件循环中调用图工厂；MCP 工具必须在模块导入时
-    # 预加载，避免工厂内嵌套 asyncio.run() 使每个后台任务立刻失败。
-    _SUBAGENT_CONFIGS = {
-        "compliance_inspector": asyncio.run(_load_subagent_config("compliance_inspector")),
-    }
-except RuntimeError as exc:
-    raise RuntimeError(
-        "无法加载异步子 Agent compliance_inspector 的工具。"
-        "请确认其依赖的 MCP 服务可访问后再启动 Agent Protocol 服务。"
-    ) from exc

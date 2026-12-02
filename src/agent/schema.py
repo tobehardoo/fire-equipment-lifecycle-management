@@ -3,9 +3,9 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 @dataclass
 class ProcurementContext:
@@ -137,8 +137,8 @@ class Visualization(BaseModel):
     """
     表示工具返回的图片预览或本地 HTML 图表资源入口。
 
-    新图表只保存为本地 HTML 文件，并通过 ``link`` 与 ``download_src``
-    提供打开和下载入口；不在消息中传输或嵌入原始 HTML。
+    新图表通过 ``link`` 与 ``download_src`` 提供打开和下载入口。部分图表
+    使用持久化数据按需导出 PNG。消息正文不传输原始 HTML。
     """
 
     kind: Literal["image", "link"] = Field(..., description="资源类型")
@@ -147,6 +147,7 @@ class Visualization(BaseModel):
     mime_type: Optional[str] = Field(None, description="资源 MIME 类型")
     label: Optional[str] = Field(None, description="资源链接显示文本")
     download_src: Optional[str] = Field(None, description="HTML 图表下载链接")
+    png_available: bool = Field(False, description="是否支持当前图表的 PNG 导出")
 
 
 class ReportArtifact(BaseModel):
@@ -218,7 +219,7 @@ class Session(BaseModel):
     """
 
     thread_id: str = Field(..., description="会话 ID")
-    title: str = Field(..., description="由首条用户消息生成的会话标题")
+    title: str = Field(..., description="会话标题")
     created_at: datetime = Field(..., description="会话创建时间")
     updated_at: datetime = Field(..., description="最后一次消息写入时间")
     message_count: int = Field(0, ge=0, description="会话中的展示消息数")
@@ -230,6 +231,12 @@ class SessionListResponse(BaseModel):
     """
 
     sessions: List[Session] = Field(default_factory=list, description="按更新时间倒序的会话")
+
+
+class RenameSessionRequest(BaseModel):
+    """用户在侧栏设置的会话标题。"""
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class SessionMessagesResponse(BaseModel):

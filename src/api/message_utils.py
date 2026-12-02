@@ -10,13 +10,24 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from services.visualization_artifacts import (
     ARTIFACT_ID_PATTERN as ARTIFACT_ID_VALUE_PATTERN,
+    get_chart_export_spec,
     get_visualization_path,
     visualization_src,
 )
+
+
+class VisualizationData(TypedDict, total=False):
+    kind: Literal["image", "link"]
+    src: str
+    artifact_id: str
+    mime_type: str
+    label: str
+    download_src: str
+    png_available: bool
 
 
 _IMAGE_URL_PATTERN = re.compile(
@@ -70,7 +81,7 @@ def _parse_json_content(content: Any) -> Any:
         return content
 
 
-def _image_source(data: Any, mime_type: Any) -> dict[str, str] | None:
+def _image_source(data: Any, mime_type: Any) -> VisualizationData | None:
     """将 MCP 图片块转换为前端可用的图片资源。"""
     if not isinstance(data, str) or not data.strip():
         return None
@@ -92,7 +103,7 @@ def _image_source(data: Any, mime_type: Any) -> dict[str, str] | None:
 def _artifact_visualization(
     artifact_id: str,
     declared_mime_type: str = "text/html",
-) -> dict[str, str]:
+) -> VisualizationData:
     """
     将持久化资源标识转换为前端资源描述，并优先采用实际文件类型。
 
@@ -114,6 +125,7 @@ def _artifact_visualization(
             "mime_type": mime_type,
             "label": "打开 HTML 图表",
             "download_src": f"{source}?download=1",
+            "png_available": path is not None and get_chart_export_spec(path) is not None,
         }
     return {
         "kind": "image",
@@ -123,7 +135,7 @@ def _artifact_visualization(
     }
 
 
-def _find_visualization(content: Any, depth: int = 0) -> dict[str, str] | None:
+def _find_visualization(content: Any, depth: int = 0) -> VisualizationData | None:
     """递归查找 MCP 文本、图片块或资源块中的可视化内容。"""
     if depth > 5:
         return None
@@ -180,7 +192,7 @@ def _find_visualization(content: Any, depth: int = 0) -> dict[str, str] | None:
     return None
 
 
-def extract_visualization(content: Any) -> dict[str, str] | None:
+def extract_visualization(content: Any) -> VisualizationData | None:
     """
     从 MCP 工具结果中提取安全传输给前端的可视化资源描述。
 

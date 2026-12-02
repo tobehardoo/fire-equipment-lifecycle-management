@@ -25,7 +25,12 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage
 
-from agent.config import close_async_persistence, create_async_persistence
+from agent.config import (
+    MODEL_KEY_REQUIRED_MESSAGE,
+    close_async_persistence,
+    create_async_persistence,
+)
+from agent.connection_settings import AgentConnectionSettings, read_agent_settings
 from agent.backends.sandbox_manager import SandboxManager
 from agent.history_reader import ThreadHistoryReader
 from agent.schema import AsyncTaskBinding, ProcurementContext, UserGroup
@@ -57,6 +62,7 @@ class AgentLoader:
         # 仅当前 Python 进程可见。键为 user_id，值同时保存该用户唯一的
         # Agent 实例和所有已访问过的业务会话 thread_id。
         self._user_groups: dict[str, UserGroup] = {}
+        self._agent_settings: dict[str, AgentConnectionSettings] = {}
         self._lock = asyncio.Lock()
         self._user_locks: dict[str, asyncio.Lock] = {}
         self._active_threads: set[str] = set()
@@ -165,6 +171,13 @@ class AgentLoader:
 
         # 用户级锁防止重复构建；沙箱探测和构图不会阻塞其他用户。
         async with self._user_locks.setdefault(user_id, asyncio.Lock()):
+            try:
+                settings = read_agent_settings()
+            except RuntimeError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from None
+            if not settings.deepseek_key:
+                raise HTTPException(status_code=503, detail=MODEL_KEY_REQUIRED_MESSAGE)
+
             group = self._user_groups.get(user_id)
             if group is None:
                 group = UserGroup(username=username)
@@ -177,7 +190,7 @@ class AgentLoader:
             # 并通过稳定代理让已缓存的 Agent 自动使用新后端。
             sandbox_backend = await self._sandbox_manager.get_backend(user_id)
 
-            if group.agent is None:
+            if group.agent is None or self._agent_settings.get(user_id) != settings:
                 group.agent = await self._agent_factory(
                     self.create_config(
                         thread_id=thread_id,
@@ -187,7 +200,9 @@ class AgentLoader:
                     store=self._store,
                     checkpointer=self._checkpointer,
                     sandbox_backend=sandbox_backend,
+                    settings=settings,
                 )
+                self._agent_settings[user_id] = settings
             return group.agent
 
     async def shutdown(self) -> None:
@@ -199,6 +214,7 @@ class AgentLoader:
         """
         async with self._lock:
             self._user_groups.clear()
+            self._agent_settings.clear()
             self._agent_factory = None
             self._initialized = False
             store = self._store
@@ -231,19 +247,28 @@ class AgentLoader:
         existing = await self._store.aget(namespace, thread_id)
         now = datetime.now(timezone.utc).isoformat()
         value = dict(existing.value) if existing is not None else {}
-        existing_title = value.get("title")
+        if not value.get("manual_title") and value.get("title") in (None, "", "新对话"):
+            value["title"] = title
         value.update(
             {
                 "thread_id": thread_id,
-                # 空会话先使用“新对话”。首条用户消息到达后仅更新这一次，
-                # 后续轮次保留标题，避免侧边栏中会话名称持续跳变。
-                "title": title if not existing_title or existing_title == "新对话" else existing_title,
                 "created_at": value.get("created_at") or now,
                 "updated_at": now,
             }
         )
-        # title 只在首次创建时固定，后续消息只更新时间，避免侧边栏标题跳变。
         await self._store.aput(namespace, thread_id, value, index=False)
+
+    async def rename_session(self, user_id: str, thread_id: str, title: str) -> dict[str, Any]:
+        """在带有归属校验的会话索引上保存用户明确指定的标题。"""
+        await self.require_session(user_id, thread_id)
+        async with self.thread_operation(thread_id):
+            session = await self.get_session(user_id, thread_id)
+            if session is None:
+                raise HTTPException(status_code=404, detail="会话不存在或无权访问")
+            assert self._store is not None
+            session.update(title=title, manual_title=True)
+            await self._store.aput((*SESSION_NAMESPACE_PREFIX, user_id), thread_id, session, index=False)
+            return session
 
     async def list_sessions(self, user_id: str) -> list[dict[str, Any]]:
         """
@@ -371,6 +396,7 @@ class AgentLoader:
         content: str,
         artifact: dict[str, str] | None,
         report: dict[str, str] | None = None,
+        failed: bool = False,
     ) -> bool:
         """将终态异步任务结果作为主 Agent 消息幂等写入主会话。"""
         binding = await self.get_async_task_binding(task_id)
@@ -385,6 +411,7 @@ class AgentLoader:
                 content=content,
                 artifact=artifact,
                 report=report,
+                failed=failed,
             )
 
     async def _publish_bound_result(
@@ -394,6 +421,7 @@ class AgentLoader:
         content: str,
         artifact: dict[str, str] | None,
         report: dict[str, str] | None,
+        failed: bool,
     ) -> bool:
         """在持有会话 guard 后检查幂等性和暂停状态，再写入结果。"""
         task_id = binding.task_id
@@ -411,11 +439,6 @@ class AgentLoader:
         if state.next or state.interrupts:
             return False
 
-        agent = await self.get_agent_for_user(
-            user_id=binding.user_id,
-            username=binding.username,
-            thread_id=binding.thread_id,
-        )
         content_blocks: list[dict[str, str]] = [
             {"type": "text", "text": content},
         ]
@@ -425,21 +448,15 @@ class AgentLoader:
             content_blocks.append({"type": "sandbox_report", **report})
 
         # 使用固定消息 ID 配合 messages reducer，避免多次轮询或重试产生重复消息。
-        await agent.aupdate_state(
-            self.create_config(
-                thread_id=binding.thread_id,
-                user_id=binding.user_id,
-                username=binding.username,
+        # 只写会话状态，投递与当前模型/MCP 连接设置无关。
+        assert self._history_reader is not None
+        await self._history_reader.append_result(
+            binding.thread_id,
+            AIMessage(
+                id=message_id,
+                content=content_blocks,
+                additional_kwargs={"source": "main", "async_task_id": task_id, "async_task_failed": failed},
             ),
-            {
-                "messages": [
-                    AIMessage(
-                        id=message_id,
-                        content=content_blocks,
-                        additional_kwargs={"source": "main", "async_task_id": task_id},
-                    )
-                ]
-            },
         )
         await self.save_session(binding.user_id, binding.thread_id, "新对话")
         return True

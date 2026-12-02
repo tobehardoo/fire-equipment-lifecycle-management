@@ -109,9 +109,11 @@ public class ComplianceRiskReportService {
         String locationName = locationId == null ? "未绑定点位"
                 : Objects.requireNonNullElse(row.getLocationName(), "点位 #" + locationId);
         locations.merge(locationId,
-                new LocationSummary(locationId, locationName, 1, risk == ComplianceRisk.OK ? 0 : 1),
+                new LocationSummary(locationId, locationName, 1, risk == ComplianceRisk.OK ? 0 : 1,
+                        risk == ComplianceRisk.OVER ? 1 : 0),
                 (existing, addition) -> new LocationSummary(locationId, existing.locationName(),
-                        existing.total() + addition.total(), existing.attentionCount() + addition.attentionCount()));
+                        existing.total() + addition.total(), existing.attentionCount() + addition.attentionCount(),
+                        existing.overdueCount() + addition.overdueCount()));
     }
 
     private PageResult<Item> detailPage(List<Item> items, long current, long size) {

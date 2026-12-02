@@ -22,7 +22,8 @@ public record ComplianceRiskReport(
     public record Scope(Long modelId, Long locationId) {
     }
 
-    public record LocationSummary(Long locationId, String locationName, long total, long attentionCount) {
+    public record LocationSummary(Long locationId, String locationName, long total, long attentionCount,
+                                  long overdueCount) {
     }
 
     public record Item(Long id, String equipmentNo, String modelName, Long locationId, String locationName,

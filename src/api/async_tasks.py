@@ -12,7 +12,7 @@ from langgraph_sdk import get_client
 from agent.schema import AsyncTaskStatusResponse
 from api.agent_loader import agent_loader
 from api.auth import request_dependency, resolve_request_user_id
-from api.message_utils import content_to_text, extract_visualization
+from api.message_utils import VisualizationData, content_to_text, extract_visualization
 
 
 router = APIRouter()
@@ -80,7 +80,7 @@ def _message_role(message: Any) -> str:
     return "assistant"
 
 
-def _extract_task_output(values: Any) -> tuple[str, dict[str, str] | None]:
+def _extract_task_output(values: Any) -> tuple[str, VisualizationData | None]:
     """提取最终助手文本及最后一个可展示的图表 artifact。"""
     if not isinstance(values, dict):
         return "", None
@@ -89,13 +89,16 @@ def _extract_task_output(values: Any) -> tuple[str, dict[str, str] | None]:
         return "", None
 
     content = ""
-    visualization: dict[str, str] | None = None
+    visualization: VisualizationData | None = None
     for message in reversed(messages):
         message_content = _get_attr(message, "content", "")
+        message_visualization = extract_visualization(message_content)
         if visualization is None:
-            visualization = extract_visualization(message_content)
+            visualization = message_visualization
         if not content and _message_role(message) == "assistant":
-            content = content_to_text(message_content).strip()
+            candidate = content_to_text(message_content).strip()
+            if not (message_visualization and candidate.startswith("{")):
+                content = candidate
         if content and visualization:
             break
     return content, visualization
@@ -114,20 +117,6 @@ def _task_requests_report(values: Any) -> bool:
         if REPORT_REQUEST_PATTERN.search(content):
             return True
     return False
-
-
-def _extract_error(run: Any, state: Any) -> str | None:
-    """从运行元数据或线程任务中提取可供用户查看的失败原因。"""
-    metadata = _get_attr(run, "metadata", {}) or {}
-    if isinstance(metadata, dict):
-        for key in ("error", "exception", "message"):
-            if metadata.get(key):
-                return str(metadata[key])
-    for task in _get_attr(state, "tasks", []) or []:
-        error = _get_attr(task, "error")
-        if error:
-            return str(error)
-    return None
 
 
 def _run_limit_error(content: str) -> str | None:
@@ -243,16 +232,17 @@ async def get_async_task_status(
                     error = "采购分析报告不可用，请重试。"
                     main_message = f"后台任务未完成：{error}"
                 else:
-                    main_message = "图表和采购分析报告已生成。" if visualization else "采购分析报告已生成。"
+                    main_message = content or ("图表和采购分析报告已生成。" if visualization else "采购分析报告已生成。")
             elif visualization is None and not content:
                 # 通用异步任务允许返回普通文本；只有完全没有正文和交付物时，
                 # 才能判定为远端成功状态下的空结果，避免伪造成功交付。
                 raise HTTPException(status_code=502, detail="异步任务未返回可交付结果，请稍后重试")
             else:
                 # 图表-only 请求不应因为没有报告而失败。
-                main_message = "图表已生成。" if visualization else content
+                main_message = content or "图表已生成。"
         else:
-            error = _extract_error(latest_run, state) or {
+            # 远程线程错误可能包含凭据与运行参数，只交付面向用户的状态说明。
+            error = {
                 "timeout": "后台任务超时。", "cancelled": "后台任务已取消。",
                 "interrupted": "后台任务已中断。",
             }.get(status, "后台任务未能完成。")
@@ -263,6 +253,7 @@ async def get_async_task_status(
                 content=main_message,
                 artifact=artifact,
                 report=report,
+                failed=status != "success",
             )
         except Exception as exc:
             raise HTTPException(

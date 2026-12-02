@@ -9,11 +9,12 @@ from typing import Any
 
 from deepagents import AsyncSubAgent
 
+from agent.connection_settings import AgentConnectionSettings
 from agent.tools.chart_tools import create_chart_tools
 from agent.tools.mcp_client import load_chart_mcp_tools, load_mcp_tools
 
 
-AsyncToolLoader = Callable[[], Awaitable[list[Any]]]
+AsyncToolLoader = Callable[[AgentConnectionSettings], Awaitable[list[Any]]]
 
 
 @dataclass(frozen=True)
@@ -28,10 +29,10 @@ class AsyncSubagentRegistration:
     launch_instruction: str
 
 
-async def _load_compliance_inspector_tools() -> list[Any]:
+async def _load_compliance_inspector_tools(settings: AgentConnectionSettings) -> list[Any]:
     """加载异步合规巡检、图表与报告所需的只读业务工具。"""
-    common_tools, erp_tools = await load_mcp_tools()
-    chart_tools = create_chart_tools(await load_chart_mcp_tools())
+    common_tools, erp_tools = await load_mcp_tools(settings=settings)
+    chart_tools = create_chart_tools(await load_chart_mcp_tools(settings=settings))
     return [*chart_tools, *erp_tools, *common_tools]
 
 
@@ -50,6 +51,7 @@ ASYNC_SUBAGENTS: dict[str, AsyncSubagentRegistration] = {
             "必须使用 `start_async_task` 启动 `compliance_inspector`。不要同步委派；"
             "子 Agent 负责查询、分析、图表和报告；用户要求报告时，必须由它写入沙箱并返回"
             "标准 REPORT_PATH。任务 ID 仅供系统轮询，不得向用户展示。完成后的图表和报告会自动写回当前会话。"
+            "任务提交成功后简短告知已开始并结束本轮，由前台显示进度和产物。不要在本轮轮询或重复提交。"
         ),
     ),
 }

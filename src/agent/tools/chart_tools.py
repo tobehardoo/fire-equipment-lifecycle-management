@@ -10,6 +10,7 @@ import httpx
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 
+from services.chart_png import chart_export_spec
 from services.visualization_artifacts import save_visualization
 
 
@@ -274,7 +275,10 @@ def create_chart_tools(chart_mcp_tools: list[Any]) -> list[Any]:
             raise ValueError("图表缺少后台任务上下文")
         result = await chart_tool.ainvoke(_request_html_config(chart_config))
         html = await _html_from_result(result)
-        artifact = save_visualization(html.encode("utf-8"), "text/html", task_id=task_id)
+        artifact = save_visualization(
+            html.encode("utf-8"), "text/html", task_id=task_id,
+            png_spec=chart_export_spec(chart_type, chart_config),
+        )
         return json.dumps(
             {
                 "type": "chart_artifact",

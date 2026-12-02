@@ -11,6 +11,10 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic import ValidationError
+
+from services.chart_png import ChartExportSpec
+
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 VISUALIZATION_DIR = PROJECT_DIR / "runtime" / "visualizations"
@@ -59,7 +63,9 @@ def _extension_for_mime_type(mime_type: str) -> str:
     return ".png" if normalized == "image/png" else mimetypes.guess_extension(normalized) or ".bin"
 
 
-def save_visualization(data: bytes, mime_type: str, *, task_id: str) -> dict[str, str]:
+def save_visualization(
+    data: bytes, mime_type: str, *, task_id: str, png_spec: ChartExportSpec | None = None,
+) -> dict[str, str]:
     """
     将图表 HTML 或历史兼容图片保存到运行时资源目录，并返回稳定的资源标识。
 
@@ -76,6 +82,11 @@ def save_visualization(data: bytes, mime_type: str, *, task_id: str) -> dict[str
     VISUALIZATION_DIR.mkdir(parents=True, exist_ok=True)
     path = VISUALIZATION_DIR / f"{artifact_id}.{task_id}{extension}"
     path.write_bytes(data)
+    if png_spec is not None and extension == ".html":
+        try:
+            path.with_suffix(".chart.json").write_text(png_spec.model_dump_json(), encoding="utf-8")
+        except OSError:
+            logger.warning("无法保存 PNG 导出数据: %s", artifact_id)
     return {
         "artifact_id": artifact_id,
         "mime_type": normalized_mime,
@@ -87,7 +98,7 @@ def get_visualization_path(artifact_id: str) -> Path | None:
     """按资源标识定位未过期的图表文件，并拒绝路径穿越输入。"""
     if not ARTIFACT_ID_PATTERN.fullmatch(artifact_id):
         return None
-    matches = list(VISUALIZATION_DIR.glob(f"{artifact_id}.*"))
+    matches = [path for path in VISUALIZATION_DIR.glob(f"{artifact_id}.*") if not path.name.endswith(".chart.json")]
     if len(matches) != 1 or not matches[0].is_file() or matches[0].is_symlink():
         return None
     try:
@@ -106,6 +117,19 @@ def get_visualization_task_id(path: Path) -> str | None:
     return None
 
 
+def get_chart_export_spec(path: Path) -> ChartExportSpec | None:
+    """读取与图表绑定的 PNG 数据，旧 HTML 没有导出数据。"""
+    if path.suffix != ".html":
+        return None
+    source = path.with_suffix(".chart.json")
+    try:
+        if source.is_symlink() or source.stat().st_size > 150_000:
+            return None
+        return ChartExportSpec.model_validate_json(source.read_bytes())
+    except (OSError, ValidationError):
+        return None
+
+
 def cleanup_expired_visualizations(now: float | None = None) -> int:
     """删除超过有效期的图表文件，并返回删除数量。"""
     if not VISUALIZATION_DIR.is_dir():
@@ -113,12 +137,13 @@ def cleanup_expired_visualizations(now: float | None = None) -> int:
     cutoff = (time.time() if now is None else now) - visualization_ttl_seconds()
     deleted_count = 0
     for path in VISUALIZATION_DIR.iterdir():
-        if path.suffix.lower() not in _ARTIFACT_SUFFIXES or path.is_symlink() or not path.is_file():
+        is_chart_spec = bool(re.fullmatch(r"[0-9a-f]{32}\.[0-9a-f-]{36}\.chart\.json", path.name))
+        if (path.suffix.lower() not in _ARTIFACT_SUFFIXES and not is_chart_spec) or path.is_symlink() or not path.is_file():
             continue
         try:
             if path.stat().st_mtime <= cutoff:
                 path.unlink()
-                deleted_count += 1
+                deleted_count += not is_chart_spec
         except FileNotFoundError:
             continue
         except OSError:

@@ -2,27 +2,24 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
+import tempfile
 import unittest
-from types import ModuleType, SimpleNamespace
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
-from agent.tools import mcp_client
+import httpx
+
 from agent.tools.mcp_client import load_chart_mcp_tools, load_mcp_tools
-
-
-def _import_client_with_environment(environment: dict[str, str]) -> ModuleType:
-    spec = importlib.util.spec_from_file_location("test_modelscope_client", mcp_client.__file__)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    with patch.dict(os.environ, environment):
-        spec.loader.exec_module(module)
-    return module
 
 
 class McpClientTests(unittest.IsolatedAsyncioTestCase):
     """验证公共工具和 Java ERP 工具保持独立分组。"""
+
+    def setUp(self) -> None:
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"))
 
     async def test_load_mcp_tools_returns_tools_by_server_group(self) -> None:
         """两个 MCP Server 的工具应按调用方指定的组分别返回。"""
@@ -105,17 +102,20 @@ class McpClientTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             with self.subTest(full_urls=bool(configured_search)):
-                module = _import_client_with_environment({
+                environment = {
                     "MODELSCOPE_BING_SEARCH_MCP_URL": configured_search,
                     "MODELSCOPE_CHARTS_MCP_URL": configured_charts,
                     "MODELSCOPE_BING_SEARCH_MCP_TOKEN": "search-test-token",
                     "MODELSCOPE_CHARTS_MCP_TOKEN": "chart-test-token",
                     "MODELSCOPE_MCP_ACCESS_TOKEN": "",
-                })
+                }
                 client = SimpleNamespace(get_tools=AsyncMock(return_value=[]))
-                with patch.object(module, "MultiServerMCPClient", return_value=client) as factory:
-                    await module.load_mcp_tools(order_server_config={})
-                    await module.load_chart_mcp_tools()
+                with (
+                    patch.dict(os.environ, environment),
+                    patch("agent.tools.mcp_client.MultiServerMCPClient", return_value=client) as factory,
+                ):
+                    await load_mcp_tools(order_server_config={})
+                    await load_chart_mcp_tools()
 
                 self.assertEqual(factory.call_args_list[0], call({
                     "bing-search": {"url": expected_search, "transport": "streamable_http"},
@@ -135,16 +135,19 @@ class McpClientTests(unittest.IsolatedAsyncioTestCase):
             ("https://example.com@mcp.api-inference.modelscope.net/charts/mcp", None),
         ):
             with self.subTest(charts_url=charts_url):
-                module = _import_client_with_environment({
+                environment = {
                     "MODELSCOPE_BING_SEARCH_MCP_URL": search_url,
                     "MODELSCOPE_CHARTS_MCP_URL": charts_url,
                     "MODELSCOPE_CHARTS_MCP_TOKEN": "chart-connection-id",
                     "MODELSCOPE_MCP_ACCESS_TOKEN": "test-access-token",
-                })
+                }
                 client = SimpleNamespace(get_tools=AsyncMock(return_value=[]))
-                with patch.object(module, "MultiServerMCPClient", return_value=client) as factory:
-                    await module.load_mcp_tools()
-                    await module.load_chart_mcp_tools()
+                with (
+                    patch.dict(os.environ, environment),
+                    patch("agent.tools.mcp_client.MultiServerMCPClient", return_value=client) as factory,
+                ):
+                    await load_mcp_tools()
+                    await load_chart_mcp_tools()
 
                 common_config, order_config, chart_config = (
                     invocation.args[0] for invocation in factory.call_args_list
@@ -152,3 +155,30 @@ class McpClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(common_config["bing-search"].get("headers"), expected_headers)
                 self.assertNotIn("headers", order_config["erp-api"])
                 self.assertEqual(chart_config["charts-mcp"].get("headers"), expected_chart_headers)
+
+    async def test_rejected_connection_hides_endpoint_and_token_in_errors_and_logs(self) -> None:
+        secret_path = "private-mcp-service-id"
+        secret_query = "private-query-token"
+        secret_bearer = "private-bearer-token"
+
+        def client_factory(**kwargs) -> httpx.AsyncClient:
+            return httpx.AsyncClient(
+                transport=httpx.MockTransport(lambda request: httpx.Response(401, request=request)),
+                **kwargs,
+            )
+
+        with (
+            patch.dict(os.environ, {
+                "MODELSCOPE_BING_SEARCH_MCP_URL": f"https://mcp.api-inference.modelscope.net/{secret_path}/mcp?token={secret_query}",
+                "MODELSCOPE_MCP_ACCESS_TOKEN": secret_bearer,
+            }),
+            patch("langchain_mcp_adapters.sessions.create_mcp_http_client", new=client_factory),
+            self.assertLogs(level="INFO") as logs,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "无法加载 公共 MCP Server 的工具") as raised:
+                await load_mcp_tools(order_server_config={})
+
+        self.assertTrue(raised.exception.__suppress_context__)
+        for secret in (secret_path, secret_query, secret_bearer):
+            self.assertNotIn(secret, str(raised.exception))
+            self.assertNotIn(secret, "\n".join(logs.output))
