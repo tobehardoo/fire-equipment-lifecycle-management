@@ -8,7 +8,9 @@ import {
   replaceAssignments, updateMenu, createDictionaryType, updateDictionaryType, createDictionaryItem,
   updateDictionaryItem, createAuthAccount, bindAuthAccount, resetAuthPassword,
   type ManagementOverview, type GrantSource, type ManagementAudit, type AuthAccount,
+  type AuthAudit,
 } from "../api/systemManagement";
+import { rolePermissionTree, toggleMenuPermissions, toggleRolePermission, type MenuPermissionNode } from "../rolePermissionTree";
 
 type Tab = "users" | "roles" | "departments" | "menus" | "dictionaries" | "api" | "audit";
 const tab = ref<Tab>("users");
@@ -24,7 +26,17 @@ const accountsReady = ref(false);
 const accountError = ref("");
 const sources = ref<GrantSource[]>([]);
 const audits = ref<ManagementAudit[]>([]);
-const accountAudits = ref<Array<{ id: number; actor_user_id: string; action: string; target_account: string; details_json: { fields?: string[] } | null; changed_at: string }>>([]);
+const accountAudits = ref<AuthAudit[]>([]);
+const auditPage = ref(1);
+const auditPages = ref(0);
+const authAuditPage = ref(1);
+const authAuditPages = ref(0);
+const auditBusy = ref(false);
+const authAuditBusy = ref(false);
+const auditError = ref("");
+const authAuditError = ref("");
+const auditFilter = reactive({ actorId: "", action: "", targetType: "", targetKey: "" });
+const authAuditFilter = reactive({ action: "", target_account: "" });
 const busy = ref(false);
 const error = ref("");
 const notice = ref("");
@@ -49,6 +61,20 @@ const selectedMenu = computed(() => data.value?.menus.find((entry) => entry.key 
 const selectedType = computed(() => data.value?.dictionaryTypes.find((entry) => entry.key === typeKey.value));
 const selectedItem = computed(() => data.value?.dictionaryItems.find((entry) => entry.id === itemId.value));
 const accountForUser = computed(() => accounts.value.find((entry) => entry.business_user_id === userId.value));
+const permissionTree = computed(() => rolePermissionTree(data.value?.menus ?? [], data.value?.permissions ?? []));
+
+function toggleMenu(menu: MenuPermissionNode, checked: boolean) {
+  roleDraft.permissions = toggleMenuPermissions(roleDraft.permissions, menu, checked);
+}
+
+function togglePermission(key: string, event: Event) {
+  roleDraft.permissions = toggleRolePermission(roleDraft.permissions, key,
+    (event.target as HTMLInputElement).checked);
+}
+
+function menuSelected(menu: MenuPermissionNode) {
+  return menu.permissions.every((permission) => roleDraft.permissions.includes(permission.key));
+}
 
 async function refresh() {
   data.value = await managementOverview();
@@ -159,11 +185,31 @@ async function saveItem() {
     else itemId.value = await createDictionaryItem({ typeKey: itemDraft.typeKey, key: itemDraft.key, ...payload });
   });
 }
-async function openAudit() {
+async function loadManagementAudit(page = 1) {
+  if (auditBusy.value) return;
+  auditBusy.value = true; auditError.value = "";
   try {
-    const [history, authHistory] = await Promise.all([managementAudit(), managedAccountAudit()]);
-    audits.value = history.records; accountAudits.value = authHistory;
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : "无法加载审计记录"; }
+    const history = await managementAudit({ current: page, size: 20,
+      actorId: auditFilter.actorId ? Number(auditFilter.actorId) : undefined,
+      action: auditFilter.action.trim(), targetType: auditFilter.targetType.trim(),
+      targetKey: auditFilter.targetKey.trim() });
+    audits.value = history.records; auditPage.value = history.current; auditPages.value = history.pages;
+  } catch (cause) { auditError.value = cause instanceof Error ? cause.message : "无法加载系统管理审计"; }
+  finally { auditBusy.value = false; }
+}
+async function loadAuthAudit(page = 1) {
+  if (authAuditBusy.value) return;
+  authAuditBusy.value = true; authAuditError.value = "";
+  try {
+    const history = await managedAccountAudit({ current: page, size: 20,
+      action: authAuditFilter.action.trim(), target_account: authAuditFilter.target_account.trim() });
+    accountAudits.value = history.records; authAuditPage.value = history.current; authAuditPages.value = history.pages;
+  } catch (cause) { authAuditError.value = cause instanceof Error ? cause.message : "无法加载认证审计"; }
+  finally { authAuditBusy.value = false; }
+}
+function openAudit() {
+  void loadManagementAudit();
+  void loadAuthAudit();
 }
 onMounted(async () => { try { await refresh(); } catch (cause) { error.value = cause instanceof Error ? cause.message : "无法加载系统管理数据"; } });
 </script>
@@ -219,7 +265,21 @@ onMounted(async () => { try { await refresh(); } catch (cause) { error.value = c
       <p v-if="selectedRole?.platform">平台管理员角色固定，不能在此编辑。</p>
       <form v-else class="operations-stack" @submit.prevent="saveRole">
         <div class="operations-form"><label>角色编码<input v-model="roleDraft.key" required :disabled="!!roleKey" maxlength="60" /></label><label>角色名称<input v-model="roleDraft.name" required maxlength="100" /></label><label class="operations-choice"><input v-model="roleDraft.enabled" type="checkbox" /> 启用</label></div>
-        <div class="permission-grid"><label v-for="permission in data?.permissions.filter((entry) => !entry.platform)" :key="permission.key" class="operations-choice"><input v-model="roleDraft.permissions" type="checkbox" :value="permission.key" />{{ permission.label }} <small>{{ permission.key }}</small></label></div>
+        <p>按已注册菜单分组配置动作。勾选操作会自动包含页面所需的查看动作；取消查看会同步取消依赖它的操作。菜单显示设置不授予权限。</p>
+        <div class="permission-tree">
+          <section v-for="group in permissionTree" :key="group.label" class="permission-group">
+            <h3>{{ group.label }}</h3>
+            <details v-for="menu in group.menus" :key="menu.key" open class="permission-menu">
+              <summary>{{ menu.label }} <small>{{ menu.key }}</small></summary>
+              <div class="permission-menu-actions">
+                <button type="button" class="operations-button" @click="toggleMenu(menu, !menuSelected(menu))">{{ menuSelected(menu) ? '清空本页' : '全选本页' }}</button>
+                <label v-for="permission in menu.permissions" :key="permission.key" class="operations-choice">
+                  <input type="checkbox" :value="permission.key" :checked="roleDraft.permissions.includes(permission.key)" @change="togglePermission(permission.key, $event)" />{{ permission.label }} <small>{{ permission.key }}</small>
+                </label>
+              </div>
+            </details>
+          </section>
+        </div>
         <button class="operations-button operations-primary" :disabled="busy">保存角色权限</button>
       </form>
     </section>
@@ -243,8 +303,24 @@ onMounted(async () => { try { await refresh(); } catch (cause) { error.value = c
     </section>
     <section v-else-if="tab === 'api'" class="operations-card"><h2>Agent API 连接</h2><AgentSettings /></section>
     <template v-else-if="tab === 'audit'">
-      <section class="operations-card operations-stack"><h2>系统管理审计</h2><button type="button" class="operations-button" @click="openAudit">刷新</button><div class="operations-table-scroll"><table class="operations-table"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th><th>原值</th><th>新值</th></tr></thead><tbody><tr v-for="row in audits" :key="row.id"><td>{{ row.changedAt?.replace('T', ' ') }}</td><td>{{ row.actorName }}</td><td>{{ row.action }}</td><td>{{ row.targetType }} {{ row.targetKey }}</td><td><details><summary>查看</summary><pre>{{ row.beforeJson }}</pre></details></td><td><details><summary>查看</summary><pre>{{ row.afterJson }}</pre></details></td></tr></tbody></table></div></section>
-      <section class="operations-card operations-stack"><h2>认证账号与 Agent 设置审计</h2><div class="operations-table-scroll"><table class="operations-table"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th><th>更改字段</th></tr></thead><tbody><tr v-for="row in accountAudits" :key="row.id"><td>{{ row.changed_at?.replace('T', ' ') }}</td><td>{{ row.actor_user_id }}</td><td>{{ row.action }}</td><td>{{ row.target_account }}</td><td>{{ row.details_json?.fields?.join('、') || '—' }}</td></tr></tbody></table></div></section>
+      <section class="operations-card operations-stack"><h2>系统管理审计</h2>
+        <form class="operations-form" @submit.prevent="loadManagementAudit()">
+          <label>操作人<select v-model="auditFilter.actorId"><option value="">全部</option><option v-for="user in data?.users" :key="user.id" :value="user.id">{{ user.realName }} · {{ user.username }}</option></select></label>
+          <label>操作<input v-model="auditFilter.action" maxlength="60" placeholder="如 update" /></label>
+          <label>对象类型<input v-model="auditFilter.targetType" maxlength="60" placeholder="如 role" /></label>
+          <label>对象编码<input v-model="auditFilter.targetKey" maxlength="100" /></label>
+          <button class="operations-button" :disabled="auditBusy">查询</button>
+        </form>
+        <p v-if="auditError" class="operations-error" role="alert">{{ auditError }}</p>
+        <div class="operations-table-scroll"><table class="operations-table"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th><th>原值</th><th>新值</th></tr></thead><tbody><tr v-for="row in audits" :key="row.id"><td>{{ row.changedAt?.replace('T', ' ') }}</td><td>{{ row.actorName }}</td><td>{{ row.action }}</td><td>{{ row.targetType }} {{ row.targetKey }}</td><td><details><summary>查看</summary><pre>{{ row.beforeJson }}</pre></details></td><td><details><summary>查看</summary><pre>{{ row.afterJson }}</pre></details></td></tr><tr v-if="!audits.length && !auditBusy"><td colspan="6">没有符合条件的记录</td></tr></tbody></table></div>
+        <div v-if="auditPages > 1" class="audit-pages"><button type="button" class="operations-button" :disabled="auditBusy || auditPage <= 1" @click="loadManagementAudit(auditPage - 1)">上一页</button><span>第 {{ auditPage }} / {{ auditPages }} 页</span><button type="button" class="operations-button" :disabled="auditBusy || auditPage >= auditPages" @click="loadManagementAudit(auditPage + 1)">下一页</button></div>
+      </section>
+      <section class="operations-card operations-stack"><h2>认证账号与 Agent 设置审计</h2>
+        <form class="operations-form" @submit.prevent="loadAuthAudit()"><label>操作<input v-model="authAuditFilter.action" maxlength="100" placeholder="如 agent_settings" /></label><label>目标账号<input v-model="authAuditFilter.target_account" maxlength="100" /></label><button class="operations-button" :disabled="authAuditBusy">查询</button></form>
+        <p v-if="authAuditError" class="operations-error" role="alert">{{ authAuditError }}</p>
+        <div class="operations-table-scroll"><table class="operations-table"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th><th>更改字段</th></tr></thead><tbody><tr v-for="row in accountAudits" :key="row.id"><td>{{ row.changed_at?.replace('T', ' ') }}</td><td>{{ row.actor_user_id }}</td><td>{{ row.action }}</td><td>{{ row.target_account }}</td><td>{{ row.details_json?.fields?.join('、') || '—' }}</td></tr><tr v-if="!accountAudits.length && !authAuditBusy"><td colspan="5">没有符合条件的记录</td></tr></tbody></table></div>
+        <div v-if="authAuditPages > 1" class="audit-pages"><button type="button" class="operations-button" :disabled="authAuditBusy || authAuditPage <= 1" @click="loadAuthAudit(authAuditPage - 1)">上一页</button><span>第 {{ authAuditPage }} / {{ authAuditPages }} 页</span><button type="button" class="operations-button" :disabled="authAuditBusy || authAuditPage >= authAuditPages" @click="loadAuthAudit(authAuditPage + 1)">下一页</button></div>
+      </section>
       <BusinessAudit audit-only />
     </template>
   </div>
@@ -255,6 +331,15 @@ onMounted(async () => { try { await refresh(); } catch (cause) { error.value = c
 .management-tabs button { padding: 8px 13px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: white; cursor: pointer; }
 .management-tabs button.active { color: white; background: var(--color-brand); }
 .permission-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.permission-tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; align-items: start; }
+.permission-group { border: 1px solid var(--color-line-strong); border-radius: 6px; padding: 12px; }
+.permission-group h3 { margin: 0 0 10px; }
+.permission-menu { border-top: 1px solid var(--color-line-strong); padding: 8px 0; }
+.permission-menu summary { cursor: pointer; font-weight: 600; }
+.permission-menu-actions { display: grid; gap: 7px; padding: 10px 0 0 12px; }
+.permission-menu-actions button { justify-self: start; }
+.permission-menu small { color: var(--color-text-muted); }
+.audit-pages { display: flex; align-items: center; gap: 12px; }
 .system-management form { align-items: end; }
 .system-management pre { max-width: 350px; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

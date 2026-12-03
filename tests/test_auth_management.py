@@ -43,8 +43,9 @@ class ManagedRepository:
         self.revoked = True
         return True
 
-    def managed_audit(self):
-        return []
+    def managed_audit(self, current, size, action, target_account):
+        return {"current": current, "size": size, "total": 1, "pages": 1,
+                "records": [{"id": 1, "action": action, "target_account": target_account}]}
 
 
 class AuthManagementTests(unittest.IsolatedAsyncioTestCase):
@@ -84,3 +85,16 @@ class AuthManagementTests(unittest.IsolatedAsyncioTestCase):
                                           headers={"Content-Type": "application/json"})
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("secret-leak", response.text)
+
+    async def test_audit_filters_are_paged_and_require_live_admin(self):
+        response = await self.client.get("/auth/admin/audit", params={
+            "current": 2, "size": 10, "action": " agent_settings ", "target_account": " 1234 ",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["current"], 2)
+        self.assertEqual(response.json()["records"][0]["action"], "agent_settings")
+        self.assertEqual(response.json()["records"][0]["target_account"], "1234")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual((await self.client.get("/auth/admin/audit", params={"size": 101})).status_code, 422)
+        self.repository.admin = False
+        self.assertEqual((await self.client.get("/auth/admin/audit")).status_code, 403)

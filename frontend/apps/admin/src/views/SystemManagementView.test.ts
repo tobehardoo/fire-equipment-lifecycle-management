@@ -8,6 +8,7 @@ vi.mock("./BusinessAdministrationView.vue", () => ({ default: { template: "<div>
 vi.mock("../api/systemManagement", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/systemManagement")>();
   return { ...actual, managementOverview: vi.fn(), managedAccounts: vi.fn(), managementSources: vi.fn(),
+    managementAudit: vi.fn(), managedAccountAudit: vi.fn(),
     createRole: vi.fn(), updateRole: vi.fn(), updateMenu: vi.fn(), createAuthAccount: vi.fn() };
 });
 
@@ -29,6 +30,8 @@ beforeEach(() => {
   vi.mocked(api.createRole).mockResolvedValue(undefined);
   vi.mocked(api.updateMenu).mockResolvedValue(undefined);
   vi.mocked(api.createAuthAccount).mockResolvedValue({});
+  vi.mocked(api.managementAudit).mockResolvedValue({ current: 1, size: 20, total: 0, pages: 0, records: [] });
+  vi.mocked(api.managedAccountAudit).mockResolvedValue({ current: 1, size: 20, total: 0, pages: 0, records: [] });
 });
 
 describe("系统管理页面", () => {
@@ -61,6 +64,31 @@ describe("系统管理页面", () => {
     expect(wrapper.text()).toContain("认证账号暂不可用");
     expect(wrapper.find("input[inputmode='numeric']").exists()).toBe(false);
     expect(wrapper.text()).toContain("业务人员与任职");
+    wrapper.unmount();
+  });
+
+  it("审计筛选与分页分别查询 Java 和认证服务", async () => {
+    vi.mocked(api.managementAudit).mockImplementation(async (query) =>
+      ({ current: query.current, size: 20, total: 21, pages: 2, records: [] }));
+    vi.mocked(api.managedAccountAudit).mockResolvedValue({ current: 1, size: 20, total: 21, pages: 2, records: [] });
+    const wrapper = mount(SystemManagementView);
+    await flushPromises();
+    await wrapper.findAll(".management-tabs button")[6].trigger("click");
+    await flushPromises();
+    const sections = wrapper.findAll("section.operations-card");
+    await sections[0]!.find("input[placeholder='如 update']").setValue("update");
+    await sections[0]!.find("input[placeholder='如 role']").setValue("role");
+    await sections[0]!.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.managementAudit).toHaveBeenLastCalledWith({ current: 1, size: 20,
+      actorId: undefined, action: "update", targetType: "role", targetKey: "" });
+    await sections[0]!.findAll(".audit-pages button")[1]!.trigger("click");
+    expect(api.managementAudit).toHaveBeenLastCalledWith({ current: 2, size: 20,
+      actorId: undefined, action: "update", targetType: "role", targetKey: "" });
+    await sections[1]!.find("input[placeholder='如 agent_settings']").setValue("agent_settings");
+    await sections[1]!.get("form").trigger("submit");
+    expect(api.managedAccountAudit).toHaveBeenLastCalledWith({ current: 1, size: 20,
+      action: "agent_settings", target_account: "" });
     wrapper.unmount();
   });
 });

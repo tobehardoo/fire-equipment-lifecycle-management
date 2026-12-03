@@ -41,8 +41,10 @@ public class SystemManagementController {
     @BusinessPermission("system.manage")
     @GetMapping("/management-audit")
     public Result<PageResult<SystemManagementService.ManagementAudit>> audit(
-            @RequestParam(defaultValue = "1") long current, @RequestParam(defaultValue = "20") long size) {
-        return Result.success(management.auditHistory(current, size));
+            @RequestParam(defaultValue = "1") long current, @RequestParam(defaultValue = "20") long size,
+            @RequestParam(required = false) Long actorId, @RequestParam(required = false) String action,
+            @RequestParam(required = false) String targetType, @RequestParam(required = false) String targetKey) {
+        return Result.success(management.auditHistory(current, size, actorId, action, targetType, targetKey));
     }
 
     @BusinessSelfRead

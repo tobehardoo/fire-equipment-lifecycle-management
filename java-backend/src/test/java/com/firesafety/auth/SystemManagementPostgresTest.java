@@ -16,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -101,6 +103,18 @@ class SystemManagementPostgresTest {
 
         mvc.perform(get("/api/system-management/management-audit").header("Cookie", COOKIE))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(8));
+        mvc.perform(get("/api/system-management/management-audit").header("Cookie", COOKIE)
+                        .param("actorId", Long.toString(admin)).param("action", "update")
+                        .param("targetType", "role").param("targetKey", role).param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.pages").value(2))
+                .andExpect(jsonPath("$.data.records.length()").value(1))
+                .andExpect(jsonPath("$.data.records[0].targetKey").value(role));
+        mvc.perform(get("/api/system-management/management-audit").header("Cookie", COOKIE)
+                        .param("actorId", Long.toString(admin)).param("action", "update")
+                        .param("targetType", "role").param("targetKey", role).param("size", "1")
+                        .param("current", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records.length()").value(1));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM system_management_audit WHERE actor_id=?", Long.class, admin))
                 .isEqualTo(8);
     }
@@ -128,6 +142,36 @@ class SystemManagementPostgresTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/system-management/dictionaries/{key}/enabled", "qa_" + suffix).header("Cookie", COOKIE))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].label").value("选项 A"));
+    }
+
+    @Test
+    void modelCategoryDictionaryControlsNewModelSelectionWithoutChangingExistingModels() throws Exception {
+        admin();
+        String suffix = key();
+        write(post("/api/system-management/dictionary-items"),
+                new SystemManagementService.DictionaryItemDraft("model_category", "unsupported", "未知类别", 100, true))
+                .andExpect(jsonPath("$.code").value(400));
+        Map<String, Object> model = Map.of("modelCode", "QA-M-" + suffix, "name", "QA 灭火器",
+                "category", "灭火器", "unit", "具", "purchasePrice", 100,
+                "inspectionCycleDays", 365, "serviceLifeYears", 10, "requiresPressureTest", 0);
+        long modelId = json.readTree(write(post("/api/equipment-models/create"), model)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        Map<String, Object> invalidCycle = new HashMap<>(model);
+        invalidCycle.put("modelCode", "QA-BAD-" + suffix);
+        invalidCycle.put("inspectionCycleDays", -1);
+        write(post("/api/equipment-models/create"), invalidCycle)
+                .andExpect(jsonPath("$.code").value(400));
+        long categoryId = jdbc.queryForObject("SELECT id FROM system_dict_item WHERE type_key='model_category' AND item_key='灭火器'",
+                Long.class);
+        write(put("/api/system-management/dictionary-items/{id}", categoryId),
+                new SystemManagementService.DictionaryItemEdit("灭火器", 10, false)).andExpect(status().isOk());
+        assertThat(management.enabledDictionary("model_category")).noneMatch(item -> item.key().equals("灭火器"));
+        write(post("/api/equipment-models/create"), Map.of("modelCode", "QA-M2-" + suffix,
+                "name", "新型号", "category", "灭火器", "unit", "具", "purchasePrice", 100,
+                "inspectionCycleDays", 365, "serviceLifeYears", 10, "requiresPressureTest", 0))
+                .andExpect(jsonPath("$.code").value(400));
+        write(put("/api/equipment-models/update/{id}", modelId), model)
+                .andExpect(status().isOk());
     }
 
     private long admin() {

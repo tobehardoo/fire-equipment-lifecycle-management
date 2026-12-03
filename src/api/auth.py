@@ -23,7 +23,7 @@ from typing import Any
 
 import psycopg
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
@@ -357,12 +357,27 @@ class AuthRepository:
                     self._audit_managed(connection, actor_user_id, "reset_password", account["account"], business_user_id)
         return True
 
-    def managed_audit(self) -> list[dict]:
+    def managed_audit(self, current: int = 1, size: int = 20, action: str = "",
+                      target_account: str = "") -> dict:
+        filters = []
+        values: list[Any] = []
+        if action:
+            filters.append("action=%s")
+            values.append(action)
+        if target_account:
+            filters.append("POSITION(LOWER(%s) IN LOWER(target_account))>0")
+            values.append(target_account)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
         with self._connect() as connection:
-            return list(connection.execute("""
+            total = connection.execute("SELECT count(*) AS count FROM auth_admin_audit" + where,
+                                       values).fetchone()["count"]
+            rows = list(connection.execute("""
                     SELECT id,actor_user_id,action,target_account,business_user_id,details_json,changed_at
-                    FROM auth_admin_audit ORDER BY id DESC LIMIT 100
-                    """).fetchall())
+                    FROM auth_admin_audit
+                    """ + where + " ORDER BY id DESC LIMIT %s OFFSET %s",
+                    [*values, size, (current - 1) * size]).fetchall())
+            return {"current": current, "size": size, "total": total,
+                    "pages": (total + size - 1) // size, "records": rows}
 
     def record_agent_settings_change(self, actor_user_id: str, business_user_id: int,
                                      fields: list[str]) -> None:
@@ -687,10 +702,14 @@ async def reset_managed_password(business_user_id: int, request: Request) -> dic
 
 
 @router.get("/admin/audit")
-async def managed_account_audit(request: Request, response: Response) -> list[dict]:
+async def managed_account_audit(request: Request, response: Response,
+                                current: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
+                                action: str = Query("", max_length=100),
+                                target_account: str = Query("", max_length=100)) -> dict:
     await _require_management_admin(request)
     response.headers["Cache-Control"] = "no-store"
-    return await _repository_call(_repository.managed_audit)
+    return await _repository_call(_repository.managed_audit, current, size,
+                                  action.strip(), target_account.strip())
 
 
 def request_dependency(request: Request) -> Request:

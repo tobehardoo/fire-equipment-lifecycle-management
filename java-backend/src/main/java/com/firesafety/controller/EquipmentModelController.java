@@ -9,6 +9,7 @@ import com.firesafety.common.Result;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.entity.EquipmentModel;
 import com.firesafety.service.EquipmentModelService;
+import com.firesafety.service.SystemManagementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,7 +19,9 @@ import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 器材型号管理控制器。
@@ -34,6 +37,7 @@ import java.util.List;
 public class EquipmentModelController {
 
     private final EquipmentModelService modelService;
+    private final SystemManagementService management;
 
     @Operation(summary = "分页查询器材型号")
     @BusinessPermission("equipment.view")
@@ -71,8 +75,10 @@ public class EquipmentModelController {
     @PostMapping("/create")
     @BusinessWrite
     public Result<EquipmentModel> create(@Valid @RequestBody EquipmentModel model) {
-        if (!StringUtils.hasText(model.getModelCode())) {
-            return Result.paramError("型号编码不能为空");
+        String error = modelError(model);
+        if (error != null) return Result.paramError(error);
+        if (!management.enabledModelCategory(model.getCategory())) {
+            return Result.paramError("请选择启用的型号类别");
         }
         if (modelService.existsModelCode(model.getModelCode(), null)) {
             return Result.error(ResultCode.DATA_EXISTS);
@@ -91,8 +97,15 @@ public class EquipmentModelController {
     public Result<EquipmentModel> update(
             @Parameter(description = "型号ID") @PathVariable Long id,
             @Valid @RequestBody EquipmentModel model) {
-        if (modelService.getById(id) == null) {
+        String error = modelError(model);
+        if (error != null) return Result.paramError(error);
+        EquipmentModel before = modelService.getById(id);
+        if (before == null) {
             return Result.error(ResultCode.DATA_NOT_EXISTS);
+        }
+        if (!Objects.equals(before.getCategory(), model.getCategory())
+                && !management.enabledModelCategory(model.getCategory())) {
+            return Result.paramError("请选择启用的型号类别");
         }
         if (modelService.existsModelCode(model.getModelCode(), id)) {
             return Result.error(ResultCode.DATA_EXISTS);
@@ -102,5 +115,29 @@ public class EquipmentModelController {
             return Result.error();
         }
         return Result.success(model);
+    }
+
+    private static String modelError(EquipmentModel model) {
+        if (!StringUtils.hasText(model.getModelCode()) || model.getModelCode().length() > 50
+                || !StringUtils.hasText(model.getName()) || model.getName().length() > 100
+                || !StringUtils.hasText(model.getUnit()) || model.getUnit().length() > 20) {
+            return "请填写有效的型号编码、名称和单位";
+        }
+        if (model.getSpecification() != null && model.getSpecification().length() > 200) {
+            return "型号规格过长";
+        }
+        if (model.getPurchasePrice() == null || model.getPurchasePrice().compareTo(BigDecimal.ZERO) < 0
+                || model.getPurchasePrice().compareTo(new BigDecimal("99999999.99")) > 0
+                || model.getInspectionCycleDays() == null || model.getInspectionCycleDays() < 0
+                || model.getInspectionCycleDays() > 36500
+                || model.getMaintenanceCycleDays() != null && (model.getMaintenanceCycleDays() < 1
+                    || model.getMaintenanceCycleDays() > 36500)
+                || model.getServiceLifeYears() == null || model.getServiceLifeYears() < 1
+                || model.getServiceLifeYears() > 100
+                || model.getRequiresPressureTest() == null || model.getRequiresPressureTest() < 0
+                || model.getRequiresPressureTest() > 1) {
+            return "价格、周期、年限或试压配置无效";
+        }
+        return null;
     }
 }

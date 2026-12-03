@@ -27,3 +27,11 @@
 FastAPI 新增 `GET/POST /auth/admin/accounts`、`POST /auth/admin/accounts/bind`、`POST /auth/admin/accounts/{id}/reset-password` 和 `GET /auth/admin/audit`。管理员资格由当前业务任职判断，不再信任旧角色字符串。新建业务人员默认停用；账号建立、任职配置、显式启用三步分别完成。重置密码和绑定已有账号会撤销旧会话。接口不回传密码或密钥，Agent API 设置也在系统管理页展示并记录更改字段。
 
 隔离 PostgreSQL 测试验证新增、角色/部门停用、楼栋范围、管理审计、菜单和字典；浏览器验收验证完整人员建档、认证账号、授权来源、Agent API 设置、普通账号 403 和撤权后旧会话失去业务权限。跨库操作无法原子提交，失败后需查看人员状态与认证绑定后重试。下一轮需补角色权限的菜单树编辑、字典在模型/场景中的实际消费，并扩展审计筛选和分页。
+
+## 第三轮：菜单树、审计检索与器材型号类别
+
+- 角色编辑按注册菜单的分组与页面展示动作权限，页面“全选/清空”可批量调整。选择写动作时会自动包含进入页面所需的查看动作；取消查看动作会一并移除依赖它的操作。平台权限仍不可分配给业务角色。菜单隐藏不会改变权限。
+- Java `GET /api/system-management/management-audit` 接受 `current`、`size`、`actorId`、`action`、`targetType`、`targetKey`；前两项分页，后四项按操作人、操作、对象类型和对象编码筛选。FastAPI `GET /auth/admin/audit` 接受 `current`、`size`、`action`、`target_account`，并返回相同分页字段。两类审计在系统管理页独立查询和翻页，业务操作审计沿用已有页面。
+- 台账导入与巡检设置页增加器材型号列表、查询、新增及编辑。类别下拉调用 `GET /api/system-management/dictionaries/model_category/enabled`；新建或变更型号类别时，Java 后端再次校验该项已启用。类别编码限定为现有六类枚举，避免字典自定义值落入配备缺口统计却无法计算。停用类别不删除旧型号，旧型号保持原类别时仍可编辑其他字段。
+
+`scene_type` 仍等待场景编辑器消费；菜单分组与三维模型资产库也属于后续阶段。部署前仍需预发布环境的账号绑定、权限撤销与数据迁移演练。

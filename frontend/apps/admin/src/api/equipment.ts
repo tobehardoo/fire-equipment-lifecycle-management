@@ -69,6 +69,35 @@ export interface Option {
   name: string;
 }
 
+export interface EquipmentModelRecord extends Option {
+  modelCode: string;
+  category: string | null;
+  specification: string | null;
+  unit: string | null;
+  purchasePrice: number | null;
+  inspectionCycleDays: number;
+  maintenanceCycleDays: number | null;
+  serviceLifeYears: number;
+  requiresPressureTest: number;
+  description: string | null;
+}
+
+export type EquipmentModelDraft = Omit<EquipmentModelRecord, "id">;
+
+export function fetchModelCatalog(current: number, keyword = "") {
+  return requestResult<PageResult<EquipmentModelRecord>>(`/api/equipment-models/page?${toQuery({ current, size: 10, keyword })}`);
+}
+
+export function saveEquipmentModel(draft: EquipmentModelDraft, id?: number) {
+  return requestResult<EquipmentModelRecord>(id ? `/api/equipment-models/update/${id}` : "/api/equipment-models/create", {
+    method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
+  });
+}
+
+export function fetchModelCategories() {
+  return requestResult<Array<{ key: string; label: string }>>("/api/system-management/dictionaries/model_category/enabled");
+}
+
 /**
  * 台账查询。风险筛选与排序都由后端完成，这里不做任何二次过滤，
  * 否则翻页会出现"当前页过滤后只剩两条"的怪现象。

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessPermissionCatalog;
+import com.firesafety.common.enums.EquipmentCategoryEnum;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.exception.BusinessException;
@@ -267,6 +268,9 @@ public class SystemManagementService {
         DictionaryType type = dictionaryType(draft.typeKey());
         if (type == null) throw invalid("字典类型不存在");
         String itemKey = dictionaryKey(draft.key());
+        if ("model_category".equals(type.key()) && !knownModelCategory(itemKey)) {
+            throw invalid("型号类别必须是现有器材规则支持的类别");
+        }
         validOrder(draft.order());
         long id;
         try {
@@ -301,18 +305,50 @@ public class SystemManagementService {
                 row.getString(4), row.getInt(5), row.getBoolean(6)), typeKey);
     }
 
-    public PageResult<ManagementAudit> auditHistory(long current, long size) {
+    public boolean enabledModelCategory(String category) {
+        return knownModelCategory(category)
+                && enabledDictionary("model_category").stream().anyMatch(item -> item.key().equals(category));
+    }
+
+    private static boolean knownModelCategory(String category) {
+        EquipmentCategoryEnum rule = EquipmentCategoryEnum.getByLabel(category);
+        return rule != null && category.equals(rule.getLabel());
+    }
+
+    public PageResult<ManagementAudit> auditHistory(long current, long size, Long actorId,
+                                                    String action, String targetType, String targetKey) {
         long page = Math.max(1, current);
         long limit = Math.max(1, Math.min(size, 100));
-        long total = jdbc.queryForObject("SELECT count(*) FROM system_management_audit", Long.class);
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (actorId != null) {
+            where.append(" AND a.actor_id=?");
+            args.add(actorId);
+        }
+        if (action != null && !action.isBlank()) {
+            where.append(" AND a.action=?");
+            args.add(action.trim());
+        }
+        if (targetType != null && !targetType.isBlank()) {
+            where.append(" AND a.target_type=?");
+            args.add(targetType.trim());
+        }
+        if (targetKey != null && !targetKey.isBlank()) {
+            where.append(" AND POSITION(LOWER(?) IN LOWER(a.target_key))>0");
+            args.add(targetKey.trim());
+        }
+        long total = jdbc.queryForObject("SELECT count(*) FROM system_management_audit a" + where,
+                Long.class, args.toArray());
+        args.add(limit);
+        args.add((page - 1) * limit);
         List<ManagementAudit> rows = jdbc.query("""
                 SELECT a.id,a.actor_id,COALESCE(u.real_name,u.username),a.action,a.target_type,a.target_key,
                        a.before_json::text,a.after_json::text,a.changed_at
                 FROM system_management_audit a JOIN app_user u ON u.id=a.actor_id
-                ORDER BY a.changed_at DESC,a.id DESC LIMIT ? OFFSET ?
-                """, (row, index) -> new ManagementAudit(row.getLong(1), row.getLong(2), row.getString(3),
+                """ + where + " ORDER BY a.changed_at DESC,a.id DESC LIMIT ? OFFSET ?",
+                (row, index) -> new ManagementAudit(row.getLong(1), row.getLong(2), row.getString(3),
                 row.getString(4), row.getString(5), row.getString(6), row.getString(7),
-                row.getString(8), row.getTimestamp(9).toLocalDateTime()), limit, (page - 1) * limit);
+                row.getString(8), row.getTimestamp(9).toLocalDateTime()), args.toArray());
         return new PageResult<>(page, limit, total, (total + limit - 1) / limit, rows);
     }
 
