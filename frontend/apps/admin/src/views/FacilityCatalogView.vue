@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { createFacility, createFacilityLocation, getFacility, listFacilities, replaceFacilityCoverage, saveFacilityArea,
+import { createFacility, createFacilityLocation, getFacility, listFacilities, listFacilityCategories, replaceFacilityCoverage, saveFacilityArea,
   saveFacilityCircuit, updateFacility, type FacilityArea, type FacilityCatalog, type FacilityCircuit,
-  type FacilityDetails, type FacilitySystem } from "../api/facilities";
+  type FacilityCategoryOption, type FacilityDetails, type FacilitySystem } from "../api/facilities";
 import { useRole } from "../hooks/useRole";
 import "../styles/facilityOperations.css";
 
 const { can } = useRole();
 const library = ref<FacilityCatalog>({ systems: [], locations: [] });
+const categories = ref<FacilityCategoryOption[]>([]);
 const building = ref("");
 const selectedSystem = ref<number | null>(null);
 const detail = ref<FacilityDetails | null>(null);
@@ -22,7 +23,8 @@ let detailLoad = 0;
 
 type CatalogType = "system" | "circuit" | "area";
 type CatalogItem = FacilityArea | FacilityCircuit | FacilitySystem;
-type CatalogEditor = { kind: CatalogType; id: number | null; code: string; name: string; floor: string; locationId: number | null };
+type CatalogEditor = { kind: CatalogType; id: number | null; code: string; name: string; category: string;
+  floor: string; locationId: number | null };
 const editor = ref<CatalogEditor | null>(null);
 const coverageCircuit = ref<FacilityCircuit | null>(null);
 const names: Record<CatalogType, string> = { system: "设施系统", circuit: "回路", area: "保护区域" };
@@ -33,6 +35,7 @@ const canEditDraft = computed(() => editor.value?.kind === "system" && editor.va
 const canCreateLocation = computed(() => can("masterdata.manage"));
 const buildings = computed(() => [...new Set(library.value.locations.map((location) => location.building))]);
 const visibleSystems = computed(() => library.value.systems.filter((system) => !building.value || system.building === building.value));
+const categoryLabel = (code: string) => categories.value.find((entry) => entry.code === code)?.label || "其他设施";
 
 async function selectSystem(id: number | null) {
   const request = ++detailLoad;
@@ -80,6 +83,7 @@ function startEditor(kind: CatalogType, item?: CatalogItem) {
   error.value = "";
   editor.value = {
     kind, id: item?.id ?? null, code: item?.code ?? "", name: item?.name ?? "",
+    category: item && "category" in item ? item.category : "other",
     floor: item && "floor" in item ? item.floor ?? "" : "",
     locationId: item && "locationId" in item ? item.locationId : null,
   };
@@ -128,9 +132,9 @@ async function saveItem() {
     let openId = host;
     if (draft.kind === "system") {
       if (draft.id !== null) {
-        openId = (await updateFacility(draft.id, payload)).id;
+        openId = (await updateFacility(draft.id, { ...payload, category: draft.category })).id;
       } else if (draft.locationId !== null) {
-        const created = await createFacility({ ...payload, locationId: draft.locationId });
+        const created = await createFacility({ ...payload, locationId: draft.locationId, category: draft.category });
         building.value = created.building;
         openId = created.id;
       }
@@ -181,7 +185,11 @@ function areaLabels(circuit: FacilityCircuit) {
   return detail.value?.coverage.filter((row) => row.circuitId === circuit.id).map((row) => row.areaName).join("、") || "尚未配置";
 }
 
-onMounted(() => void refresh());
+onMounted(() => {
+  void refresh();
+  void listFacilityCategories().then((result) => { categories.value = result; })
+    .catch((cause: unknown) => { error.value = cause instanceof Error ? cause.message : "无法加载设施类别"; });
+});
 </script>
 
 <template>
@@ -227,9 +235,14 @@ onMounted(() => void refresh());
           <label class="facility-field">{{ names[editor.kind] }}编号<input v-model.trim="editor.code" maxlength="64" required /></label>
           <label class="facility-field">{{ names[editor.kind] }}名称<input v-model.trim="editor.name" maxlength="120" required /></label>
         </div>
+        <label v-if="editor.kind === 'system'" class="facility-field">设施类别
+          <select v-model="editor.category" required :disabled="!categories.length">
+            <option v-for="category in categories" :key="category.code" :value="category.code">{{ category.label }}</option>
+          </select>
+        </label>
         <label v-if="editor.kind === 'area'" class="facility-field">楼层<input v-model.trim="editor.floor" maxlength="40" /></label>
         <div class="facility-inline">
-          <button class="facility-button is-primary" :disabled="saving">保存{{ names[editor.kind] }}</button>
+          <button class="facility-button is-primary" :disabled="saving || (editor.kind === 'system' && !categories.length)">保存{{ names[editor.kind] }}</button>
           <button type="button" class="facility-button" :disabled="saving" @click="editor = null">取消</button>
         </div>
       </form>
@@ -249,7 +262,7 @@ onMounted(() => void refresh());
           <button v-for="system in visibleSystems" :key="system.id" type="button" class="facility-system-pick"
             :aria-pressed="system.id === selectedSystem" :disabled="saving" @click="selectSystem(system.id)">
             <strong>{{ system.name }}</strong>
-            <span>{{ system.building }} · <span class="facility-code">{{ system.code }}</span></span>
+            <span>{{ system.building }} · {{ categoryLabel(system.category) }} · <span class="facility-code">{{ system.code }}</span></span>
           </button>
         </div>
       </aside>
@@ -257,7 +270,7 @@ onMounted(() => void refresh());
       <div v-if="detail" class="facility-stack">
         <section class="facility-pane" aria-label="回路档案">
           <header class="facility-heading">
-            <div><h2>{{ detail.system.name }}</h2><p class="facility-muted">{{ detail.system.building }} · <span class="facility-code">{{ detail.system.code }}</span></p></div>
+            <div><h2>{{ detail.system.name }}</h2><p class="facility-muted">{{ detail.system.building }} · {{ categoryLabel(detail.system.category) }} · <span class="facility-code">{{ detail.system.code }}</span></p></div>
             <button v-if="editable" type="button" class="facility-button" :disabled="saving" @click="startEditor('system', detail.system)">编辑系统</button>
           </header>
           <div class="facility-body facility-heading">

@@ -219,6 +219,7 @@ services:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ../frontend/apps/agent/dist:/usr/share/nginx/apps/agent:ro
       - ../frontend/apps/admin/dist:/usr/share/nginx/apps/admin:ro
+      - ../frontend/apps/display/dist:/usr/share/nginx/apps/display:ro
     networks: [firesafety]
     logging: *default-logging
 

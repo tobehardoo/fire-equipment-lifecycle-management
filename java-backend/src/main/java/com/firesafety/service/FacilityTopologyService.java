@@ -2,6 +2,7 @@ package com.firesafety.service;
 
 import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.common.enums.ResultCode;
+import com.firesafety.common.enums.FacilityCategory;
 import com.firesafety.common.exception.BusinessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.RowMapper;
@@ -22,7 +23,7 @@ import java.util.function.Supplier;
 public class FacilityTopologyService {
     private static final String ACTIVE_LOCATION = "l.deleted = 0 AND NULLIF(BTRIM(l.building), '') IS NOT NULL";
     private static final String SYSTEMS = """
-            SELECT s.id, s.location_id, l.building, s.code, s.name
+            SELECT s.id, s.location_id, l.building, s.code, s.name, s.category
             FROM facility_system s JOIN placement_location l ON l.id = s.location_id
             WHERE
             """ + ACTIVE_LOCATION;
@@ -37,7 +38,8 @@ public class FacilityTopologyService {
     private static final String COVERAGE_ORDER = " ORDER BY c.code, a.code, c.id, a.id";
     private static final int SELECTION_LIMIT = 1_000;
     private static final RowMapper<FacilitySystem> SYSTEM_ROW = (row, ignored) -> new FacilitySystem(row.getLong("id"),
-            row.getLong("location_id"), row.getString("building"), row.getString("code"), row.getString("name"));
+            row.getLong("location_id"), row.getString("building"), row.getString("code"), row.getString("name"),
+            row.getString("category"));
     private static final RowMapper<Circuit> CIRCUIT_ROW = (row, ignored) -> new Circuit(row.getLong("id"),
             row.getString("code"), row.getString("name"), row.getLong("coverage_version"));
     private static final RowMapper<Area> AREA_ROW = (row, ignored) -> new Area(row.getLong("id"),
@@ -117,25 +119,45 @@ public class FacilityTopologyService {
 
     @Transactional
     public FacilitySystem createSystem(long locationId, String code, String name) {
+        return createSystem(locationId, code, name, "other");
+    }
+
+    @Transactional
+    public FacilitySystem createSystem(long locationId, String code, String name, String category) {
         BusinessDataScope.current().requireLocation(locationId);
-        var parameters = label(code, name).addValue("locationId", locationId);
+        var parameters = label(code, name).addValue("locationId", locationId)
+                .addValue("category", validCategory(category));
         var locations = jdbc.queryForList("SELECT l.id FROM placement_location l WHERE "
                 + ACTIVE_LOCATION + " AND l.id = :locationId FOR UPDATE", parameters, Long.class);
         if (locations.isEmpty()) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "请选择标明楼栋的有效点位");
         }
         long id = uniqueCode(() -> jdbc.queryForObject("""
-                INSERT INTO facility_system (location_id, code, name) VALUES (:locationId, :code, :name) RETURNING id
+                INSERT INTO facility_system (location_id, code, name, category)
+                VALUES (:locationId, :code, :name, :category) RETURNING id
                 """, parameters, Long.class));
         return requireSystem(id);
     }
 
     @Transactional
     public FacilitySystem updateSystem(long systemId, String code, String name) {
-        requireSystem(systemId);
-        var parameters = label(code, name).addValue("systemId", systemId);
-        uniqueCode(() -> jdbc.update("UPDATE facility_system SET code = :code, name = :name WHERE id = :systemId", parameters));
+        return updateSystem(systemId, code, name, null);
+    }
+
+    @Transactional
+    public FacilitySystem updateSystem(long systemId, String code, String name, String category) {
+        FacilitySystem before = requireSystem(systemId);
+        var parameters = label(code, name).addValue("systemId", systemId)
+                .addValue("category", validCategory(category == null ? before.category() : category));
+        uniqueCode(() -> jdbc.update("UPDATE facility_system SET code = :code, name = :name, category = :category WHERE id = :systemId", parameters));
         return requireSystem(systemId);
+    }
+
+    private static String validCategory(String category) {
+        if (FacilityCategory.fromCode(category) == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请选择有效的消防设施类别");
+        }
+        return category;
     }
 
     public Circuit createCircuit(long systemId, String code, String name) {
@@ -275,7 +297,7 @@ public class FacilityTopologyService {
     public record Location(long id, String code, String name, String building) {
     }
 
-    public record FacilitySystem(long id, long locationId, String building, String code, String name) {
+    public record FacilitySystem(long id, long locationId, String building, String code, String name, String category) {
     }
 
     public record Circuit(long id, String code, String name, long coverageVersion) {

@@ -45,6 +45,9 @@ public class BusinessAccess implements HandlerInterceptor {
         if (!(handler instanceof HandlerMethod method) || "OPTIONS".equals(request.getMethod())) {
             return true;
         }
+        if (READ_METHODS.contains(request.getMethod()) && method.hasMethodAnnotation(PublicDisplayRead.class)) {
+            return true;
+        }
         boolean mcp = trustedMcp(request.getHeader("X-Firesafety-Mcp"));
         boolean read = READ_METHODS.contains(request.getMethod());
         boolean ownAccess = read && method.hasMethodAnnotation(BusinessSelfRead.class);

@@ -1,6 +1,7 @@
 package com.firesafety.auth;
 
 import org.junit.jupiter.api.Test;
+import com.firesafety.controller.PublicDisplayController;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
@@ -19,6 +20,7 @@ class BusinessPermissionCoverageTest {
         var scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         int protectedRoutes = 0;
+        int publicDisplayRoutes = 0;
         for (var candidate : scanner.findCandidateComponents("com.firesafety.controller")) {
             Class<?> controller = Class.forName(candidate.getBeanClassName());
             for (var method : controller.getDeclaredMethods()) {
@@ -28,6 +30,12 @@ class BusinessPermissionCoverageTest {
                 }
                 if (method.isAnnotationPresent(BusinessSelfRead.class)) {
                     assertThat(mapping.method()).containsOnly(RequestMethod.GET);
+                    continue;
+                }
+                if (method.isAnnotationPresent(PublicDisplayRead.class)) {
+                    assertThat(controller).isEqualTo(PublicDisplayController.class);
+                    assertThat(mapping.method()).containsOnly(RequestMethod.GET);
+                    publicDisplayRoutes++;
                     continue;
                 }
                 var permission = method.getAnnotation(BusinessPermission.class);
@@ -47,5 +55,6 @@ class BusinessPermissionCoverageTest {
             }
         }
         assertThat(protectedRoutes).isGreaterThan(90);
+        assertThat(publicDisplayRoutes).isEqualTo(2);
     }
 }

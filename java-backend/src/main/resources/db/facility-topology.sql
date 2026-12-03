@@ -3,8 +3,11 @@ CREATE TABLE IF NOT EXISTS facility_system (
     location_id bigint NOT NULL REFERENCES placement_location(id),
     code varchar(50) NOT NULL,
     name varchar(100) NOT NULL,
+    category varchar(32) NOT NULL DEFAULT 'other',
     UNIQUE (location_id, code)
 );
+
+ALTER TABLE facility_system ADD COLUMN IF NOT EXISTS category varchar(32) NOT NULL DEFAULT 'other';
 
 CREATE TABLE IF NOT EXISTS facility_circuit (
     id bigserial PRIMARY KEY,

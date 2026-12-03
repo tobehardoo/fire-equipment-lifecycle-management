@@ -4,6 +4,7 @@ import com.firesafety.auth.BusinessPermission;
 
 import com.firesafety.auth.BusinessMemberRead;
 import com.firesafety.auth.BusinessWrite;
+import com.firesafety.common.enums.FacilityCategory;
 import com.firesafety.common.Result;
 import com.firesafety.service.FacilityTopologyService;
 import com.firesafety.service.FacilityTopologyService.Area;
@@ -44,6 +45,12 @@ public class FacilityTopologyController {
     }
 
     @BusinessPermission("facility.view")
+    @GetMapping("/categories")
+    public Result<List<FacilityCategory.Option>> categories() {
+        return Result.success(FacilityCategory.options());
+    }
+
+    @BusinessPermission("facility.view")
     @GetMapping("/{systemId}")
     @BusinessMemberRead
     public Result<SystemDetail> detail(@PathVariable long systemId) {
@@ -61,14 +68,15 @@ public class FacilityTopologyController {
     @PostMapping
     @BusinessWrite
     public Result<FacilitySystem> createSystem(@Valid @RequestBody SystemInput input) {
-        return Result.success(topology.createSystem(input.locationId(), input.code(), input.name()));
+        return Result.success(topology.createSystem(input.locationId(), input.code(), input.name(),
+                input.category() == null ? "other" : input.category()));
     }
 
     @BusinessPermission("facility.catalog.manage")
     @PutMapping("/{systemId}")
     @BusinessWrite
-    public Result<FacilitySystem> updateSystem(@PathVariable long systemId, @RequestBody LabelInput input) {
-        return Result.success(topology.updateSystem(systemId, input.code(), input.name()));
+    public Result<FacilitySystem> updateSystem(@PathVariable long systemId, @RequestBody SystemEditInput input) {
+        return Result.success(topology.updateSystem(systemId, input.code(), input.name(), input.category()));
     }
 
     @BusinessPermission("facility.catalog.manage")
@@ -108,7 +116,10 @@ public class FacilityTopologyController {
         return Result.success(topology.replaceCoverage(systemId, circuitId, input.areaIds(), input.expectedVersion()));
     }
 
-    public record SystemInput(@NotNull @Positive Long locationId, String code, String name) {
+    public record SystemInput(@NotNull @Positive Long locationId, String code, String name, String category) {
+    }
+
+    public record SystemEditInput(String code, String name, String category) {
     }
 
     public record LabelInput(String code, String name) {

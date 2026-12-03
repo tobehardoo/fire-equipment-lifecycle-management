@@ -84,6 +84,17 @@ class FacilityTopologyPostgresTest {
     }
 
     @Test
+    void storesExplicitFacilityCategoryAndRejectsUnknownCategory() {
+        long id = topology.createSystem(point("类别楼"), "FAS", "报警系统", "fire_alarm").id();
+        assertThat(topology.detail(id).system().category()).isEqualTo("fire_alarm");
+        assertThat(topology.updateSystem(id, "FAS", "报警系统", "fire_hydrant").category())
+                .isEqualTo("fire_hydrant");
+        assertThatThrownBy(() -> topology.updateSystem(id, "FAS", "报警系统", "unknown"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("设施类别");
+        assertThat(topology.detail(id).system().category()).isEqualTo("fire_hydrant");
+    }
+
+    @Test
     void keepsSeparateCandidateRowsForOverlappingCoverage() {
         long system = topology.createSystem(point("甲栋"), "FAS", "报警系统").id();
         long r1 = topology.createCircuit(system, "R1", "东侧回路").id();

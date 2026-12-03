@@ -1,6 +1,6 @@
 WITH systems AS (
-    INSERT INTO facility_system (location_id, code, name)
-    SELECT l.id, seed.code, seed.name
+    INSERT INTO facility_system (location_id, code, name, category)
+    SELECT l.id, seed.code, seed.name, 'fire_alarm'
     FROM (VALUES ('A-1F-东', 'FAC-ALARM-A', '1号楼火灾自动报警系统'),
                  ('B-1F-配电室', 'FAC-ALARM-B', '2号楼火灾自动报警系统')) seed(location_code, code, name)
     JOIN placement_location l ON l.location_code = seed.location_code AND l.deleted = 0

@@ -13,7 +13,10 @@ export interface FacilitySystem {
   building: string;
   code: string;
   name: string;
+  category: string;
 }
+
+export interface FacilityCategoryOption { code: string; label: string }
 
 export interface FacilityCircuit {
   id: number;
@@ -63,6 +66,10 @@ export function listFacilities() {
   return requestResult<FacilityCatalog>(root);
 }
 
+export function listFacilityCategories() {
+  return requestResult<FacilityCategoryOption[]>(`${root}/categories`);
+}
+
 export function getFacility(id: number) {
   return requestResult<FacilityDetails>(`${root}/${id}`);
 }
@@ -79,11 +86,11 @@ export function createFacilityLocation(payload: { locationCode: string; name: st
   return facilityRequest<{ id: number; building: string }>("/api/locations/create", "POST", payload);
 }
 
-export function createFacility(payload: FacilityLabel & { locationId: number }) {
+export function createFacility(payload: FacilityLabel & { locationId: number; category: string }) {
   return facilityRequest<FacilitySystem>(root, "POST", payload);
 }
 
-export function updateFacility(id: number, payload: FacilityLabel) {
+export function updateFacility(id: number, payload: FacilityLabel & { category: string }) {
   return facilityRequest<FacilitySystem>(`${root}/${id}`, "PUT", payload);
 }
 

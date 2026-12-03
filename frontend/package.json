@@ -11,15 +11,19 @@
     "dev": "npm run dev:agent",
     "dev:admin": "npm run dev -w @fe/admin",
     "dev:agent": "npm run dev -w @fe/agent",
+    "dev:display": "npm run dev -w @fe/display",
     "prototype:proui": "npm --prefix prototypes/proui run dev",
-    "build": "npm run build:agent && npm run build:admin",
+    "build": "npm run build:agent && npm run build:admin && npm run build:display",
     "build:admin": "npm run build -w @fe/admin",
     "build:agent": "npm run build -w @fe/agent",
-    "test": "npm run test:agent && npm run test:admin",
+    "build:display": "npm run build -w @fe/display",
+    "test": "npm run test:agent && npm run test:admin && npm run test:display",
     "test:agent": "npm run test -w @fe/agent",
     "typecheck:admin": "npm run typecheck -w @fe/admin",
     "typecheck:agent": "npm run typecheck -w @fe/agent",
-    "test:admin": "npm run test -w @fe/admin"
+    "typecheck:display": "npm run typecheck -w @fe/display",
+    "test:admin": "npm run test -w @fe/admin",
+    "test:display": "npm run test -w @fe/display"
   },
   "dependencies": {
     "vue": "^3.4.21"

@@ -1,0 +1,349 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import CampusScene from "./CampusScene.vue";
+import {
+  getMetrics,
+  getScene,
+  type DisplayMetrics,
+  type DisplayScene,
+} from "./api";
+
+const scene = ref<DisplayScene | null>(null);
+const metrics = ref<DisplayMetrics | null>(null);
+const selectedKey = ref<string | null>(null);
+const autoTour = ref(true);
+const loading = ref(true);
+const sceneError = ref("");
+const metricsError = ref("");
+let metricsTimer: number | undefined;
+let sceneTimer: number | undefined;
+let tourTimer: number | undefined;
+let controller: AbortController | undefined;
+
+const selectedScene = computed(() =>
+  scene.value?.buildings.find((item) => item.key === selectedKey.value),
+);
+const selectedMetrics = computed(() =>
+  metrics.value?.buildings.find((item) => item.key === selectedKey.value),
+);
+const inspection = computed(
+  () => selectedMetrics.value?.inspection ?? metrics.value?.campus.inspection,
+);
+const inspectionTotal = computed(
+  () => (inspection.value?.completed ?? 0) + (inspection.value?.pending ?? 0),
+);
+const inspectionPercent = computed(() =>
+  inspectionTotal.value
+    ? Math.round(
+        ((inspection.value?.completed ?? 0) / inspectionTotal.value) * 100,
+      )
+    : 0,
+);
+const updatedAt = computed(() =>
+  metrics.value?.updatedAt
+    ? new Date(metrics.value.updatedAt).toLocaleString("zh-CN", {
+        hour12: false,
+      })
+    : "—",
+);
+const error = computed(() =>
+  [sceneError.value, metricsError.value].filter(Boolean).join("；"),
+);
+
+async function refreshMetrics() {
+  try {
+    metrics.value = await getMetrics(controller?.signal);
+    metricsError.value = "";
+  } catch (cause) {
+    if (controller?.signal.aborted) return;
+    metricsError.value =
+      cause instanceof Error ? cause.message : "数据刷新失败";
+  }
+}
+
+async function refreshScene() {
+  try {
+    const next = await getScene(controller?.signal);
+    scene.value = next;
+    if (
+      selectedKey.value &&
+      !next.buildings.some((item) => item.key === selectedKey.value)
+    )
+      selectedKey.value = null;
+    sceneError.value = "";
+  } catch (cause) {
+    if (controller?.signal.aborted) return;
+    sceneError.value = cause instanceof Error ? cause.message : "场景加载失败";
+  }
+}
+
+async function reload() {
+  loading.value = !metrics.value || !scene.value;
+  try {
+    await Promise.all([refreshScene(), refreshMetrics()]);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function select(key: string) {
+  selectedKey.value = key;
+  autoTour.value = false;
+}
+
+function nextTour() {
+  if (!autoTour.value || !scene.value?.buildings.length) return;
+  const items = scene.value.buildings;
+  const index = items.findIndex((item) => item.key === selectedKey.value);
+  selectedKey.value = items[(index + 1) % items.length].key;
+}
+
+function toggleTour() {
+  autoTour.value = !autoTour.value;
+  if (autoTour.value) nextTour();
+}
+
+onMounted(() => {
+  controller = new AbortController();
+  void reload();
+  metricsTimer = window.setInterval(refreshMetrics, 15_000);
+  sceneTimer = window.setInterval(refreshScene, 60_000);
+  tourTimer = window.setInterval(nextTour, 10_000);
+});
+onBeforeUnmount(() => {
+  controller?.abort();
+  window.clearInterval(metricsTimer);
+  window.clearInterval(sceneTimer);
+  window.clearInterval(tourTimer);
+});
+</script>
+
+<template>
+  <div class="display-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">✳</span>
+        <div>
+          <strong>消防安全态势</strong
+          ><span>FIRE SAFETY · CAMPUS OVERVIEW</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="live-dot"></span><span>公开展示</span
+        ><span class="separator"></span><time>{{ updatedAt }}</time>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="intro">
+        <div>
+          <p class="eyebrow">园区总览 / 实时态势</p>
+          <h1>看见每一栋楼的安全状态<span>.</span></h1>
+          <p class="subtitle">楼栋级消防设施与今日巡检进度 · 三维示意场景</p>
+        </div>
+        <div class="intro-actions">
+          <button type="button" class="ghost-button" @click="reload">
+            ↻ 刷新数据</button
+          ><button
+            type="button"
+            class="accent-button"
+            :aria-pressed="autoTour"
+            @click="toggleTour"
+          >
+            {{ autoTour ? "Ⅱ 暂停轮播" : "▶ 开始轮播" }}
+          </button>
+        </div>
+      </section>
+
+      <div v-if="error" class="notice" role="alert">
+        {{
+          scene && metrics
+            ? "部分数据暂不可用，当前显示上次成功获取的结果。"
+            : "展示数据暂不可用。"
+        }}
+        {{ error }}
+      </div>
+      <div v-if="loading" class="loading">正在读取园区公开数据…</div>
+
+      <template v-if="scene && metrics">
+        <section class="stat-row" aria-label="园区汇总">
+          <article class="stat-card">
+            <span>楼栋总数</span>
+            <div>
+              <strong>{{ metrics.campus.buildingCount }}</strong
+              ><small>栋</small>
+            </div>
+            <p>园区登记楼栋</p>
+          </article>
+          <article class="stat-card">
+            <span>消防设施系统</span>
+            <div>
+              <strong>{{ metrics.campus.facilitySystems }}</strong
+              ><small>套</small>
+            </div>
+            <p>按设施档案统计</p>
+          </article>
+          <article class="stat-card">
+            <span>今日巡检</span>
+            <div>
+              <strong>{{ metrics.campus.inspection.completed }}</strong
+              ><small
+                >/
+                {{
+                  metrics.campus.inspection.completed +
+                  metrics.campus.inspection.pending
+                }}</small
+              >
+            </div>
+            <p>已完成 / 今日应检</p>
+          </article>
+          <article class="stat-card warning">
+            <span>未解除影响区域</span>
+            <div>
+              <strong>{{ metrics.campus.unresolvedAreas }}</strong
+              ><small>处</small>
+            </div>
+            <p>仅展示园区总量</p>
+          </article>
+        </section>
+
+        <div class="content-grid">
+          <section class="scene-panel" aria-labelledby="scene-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">CAMPUS / 01</p>
+                <h2 id="scene-title">园区三维示意</h2>
+              </div>
+              <span class="scene-badge">示例场景</span>
+            </div>
+            <div v-if="scene.buildings.length" class="scene-frame">
+              <CampusScene
+                :buildings="scene.buildings"
+                :selected-key="selectedKey"
+                @select="select"
+              />
+              <div class="scene-caption">
+                点选场景中的楼栋或下方卡片，查看公开信息
+              </div>
+              <button
+                v-if="selectedKey"
+                class="overview-button"
+                type="button"
+                @click="
+                  selectedKey = null;
+                  autoTour = false;
+                "
+              >
+                返回全景 ↗
+              </button>
+            </div>
+            <div v-else class="empty-scene">
+              尚无已登记楼栋。请在后台维护楼栋与设施档案。
+            </div>
+            <div class="scene-footer">
+              <span>SCENE VERSION / {{ scene.version }}</span
+              ><span>数据每 15 秒刷新</span>
+            </div>
+          </section>
+
+          <aside class="detail-panel" aria-label="楼栋与巡检信息">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">BUILDING / 02</p>
+                <h2>{{ selectedScene?.label || "园区概览" }}</h2>
+              </div>
+              <span class="detail-index">{{
+                selectedScene ? "楼栋视角" : "全景视角"
+              }}</span>
+            </div>
+            <p class="detail-intro">
+              {{
+                selectedScene
+                  ? "当前楼栋公开消防数据"
+                  : "选择楼栋，查看设施类别与巡检进度。"
+              }}
+            </p>
+            <div class="progress-block">
+              <div class="progress-title">
+                <span>今日巡检进度</span
+                ><strong>{{ inspectionPercent }}%</strong>
+              </div>
+              <div class="progress-track">
+                <span :style="{ width: `${inspectionPercent}%` }"></span>
+              </div>
+              <p>
+                已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检
+                {{ inspection?.pending ?? 0 }} 项
+              </p>
+            </div>
+            <div class="category-heading">
+              <span>设施类别</span
+              ><strong
+                >{{
+                  selectedMetrics?.facilitySystems ??
+                  metrics.campus.facilitySystems
+                }}
+                <small>套</small></strong
+              >
+            </div>
+            <template v-if="selectedScene">
+              <ul
+                v-if="selectedMetrics?.categories.length"
+                class="category-list"
+              >
+                <li v-for="item in selectedMetrics.categories" :key="item.code">
+                  <span>{{ item.label }}</span
+                  ><strong>{{ item.count }}</strong>
+                </li>
+              </ul>
+              <p v-else class="no-categories">此楼栋暂无设施分类数据。</p>
+            </template>
+            <p v-else class="no-categories">
+              设施分类按楼栋展示。请从场景或下方列表选择楼栋。
+            </p>
+          </aside>
+        </div>
+
+        <section class="building-section">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">DIRECTORY / 03</p>
+              <h2>楼栋索引</h2>
+            </div>
+            <span>点击卡片切换视角</span>
+          </div>
+          <div v-if="scene.buildings.length" class="building-list">
+            <button
+              v-for="(building, index) in scene.buildings"
+              :key="building.key"
+              type="button"
+              :class="[
+                'building-button',
+                { active: selectedKey === building.key },
+              ]"
+              :aria-pressed="selectedKey === building.key"
+              @click="select(building.key)"
+            >
+              <span class="building-number">{{
+                String(index + 1).padStart(2, "0")
+              }}</span
+              ><strong>{{ building.label }}</strong
+              ><small
+                >{{
+                  metrics.buildings.find((item) => item.key === building.key)
+                    ?.facilitySystems ?? 0
+                }}
+                套设施</small
+              ><span class="arrow">↗</span>
+            </button>
+          </div>
+          <p v-else class="no-categories">没有可展示的楼栋。</p>
+        </section>
+      </template>
+    </main>
+    <footer class="footer">
+      <span>消防器材全生命周期管理系统</span
+      ><span>公开数据视图 · 无人员与点位明细</span>
+    </footer>
+  </div>
+</template>
