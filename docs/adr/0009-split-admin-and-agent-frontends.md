@@ -2,7 +2,7 @@
 
 前端的业务视图（器材台账、采购申请、审批、待办、合规看板）与 Agent 对话界面的依赖集几乎不重叠：前者需要 Element Plus 的表格、表单、日期选择器，后者需要 SSE 流式渲染、`marked`、`dompurify` 与一整套消息状态机。我们把它拆成两个独立应用——`apps/admin` 与 `apps/agent`——共享一个契约包 `packages/shared`（API client、类型定义、`Result`/`PageResult` 解包、设计 token），而不是合成一个应用用路由分区。
 
-更重要的理由是与 P0 解耦：`doc/REBUILD_PLAN.md` 的 P0 验收是"登录 → 查器材 → 发起申请 → 审批 → 下单，闭环可点"，这条链路只依赖 admin 与 Java 侧已就绪的 42 个接口，不必等 Agent 侧重写完。ADR 0008 里"重写与 P0 窗口抢时间"的最大风险因此被拆掉了。
+更重要的理由是与 P0 解耦：`docs/REBUILD_PLAN.md` 的 P0 验收是"登录 → 查器材 → 发起申请 → 审批 → 下单，闭环可点"，这条链路只依赖 admin 与 Java 侧已就绪的 42 个接口，不必等 Agent 侧重写完。ADR 0008 里"重写与 P0 窗口抢时间"的最大风险因此被拆掉了。
 
 ## 不引入若依
 

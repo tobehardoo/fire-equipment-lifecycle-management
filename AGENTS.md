@@ -10,7 +10,7 @@
 
 - `CONTEXT.md`：领域词汇表，命名以它为准
 - `docs/adr/`：已生效的架构决策，改这些地方前先看当时的取舍
-- `doc/REBUILD_PLAN.md`：阶段计划与各阶段验收标准
+- `docs/REBUILD_PLAN.md`：阶段计划与各阶段验收标准
 
 ## 开发规范
 
@@ -37,7 +37,7 @@ PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
 # 前端测试与构建（双应用 monorepo）
 cd frontend && npm test && npm run build
 
-# 前端工作区（frontend/ 为 monorepo 根，见 doc/FRONTEND_REBUILD_PLAN.md）
+# 前端工作区（frontend/ 为 monorepo 根，见 docs/FRONTEND_REBUILD_PLAN.md）
 cd frontend && npm run dev:admin      # 后台管理，http://127.0.0.1:4001/admin/
 cd frontend && npm run build:admin    # 构建到 apps/admin/dist
 cd frontend && npm run typecheck:admin

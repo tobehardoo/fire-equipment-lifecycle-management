@@ -6,7 +6,7 @@
 
 ## 消防安全运营平台首版
 
-**产品目标**是让一个园区或校园的内部安全团队看清各楼栋消防设施的现场状态，协调故障和计划停用期间的处置，并能在事后查明影响范围、责任与恢复依据。首版聚焦火灾自动报警系统，以停用与恢复闭环作为主要验收成果，Agent 的辅助效果独立评测。[首版业务范围](../docs/adr/0012-operate-within-one-institution.md)
+**产品目标**是让一个园区或校园的内部安全团队看清各楼栋消防设施的现场状态，协调故障和计划停用期间的处置，并能在事后查明影响范围、责任与恢复依据。首版聚焦火灾自动报警系统，以停用与恢复闭环作为主要验收成果，Agent 的辅助效果独立评测。[首版业务范围](adr/0012-operate-within-one-institution.md)
 
 ### 首版建设范围
 
@@ -19,7 +19,7 @@
 | 证据归档 | 保存本次处置采用的覆盖关系和范围，连同审批、现场处置、复验及附件形成证据包。历史复核和再次导出使用归档版本。 |
 | 管理看板与 Agent | 从楼栋下钻到受影响区域、影响来源、责任人和证据，分别展示现场状态与审批进度。Agent 查询并解释影响和恢复依据。 |
 
-器材台账、扫码巡检、器材整改、楼栋权限和业务审计由已有能力支撑。首版验收区分人员上报与可重放的模拟事件。[现有企业功能](ENTERPRISE_WORKFLOWS.md) · [现场状态与审批](../docs/adr/0013-separate-facility-condition-from-approval.md) · [方案和证据版本](../docs/adr/0014-version-outage-approvals-and-evidence.md)
+器材台账、扫码巡检、器材整改、楼栋权限和业务审计由已有能力支撑。首版验收区分人员上报与可重放的模拟事件。[现有企业功能](ENTERPRISE_WORKFLOWS.md) · [现场状态与审批](adr/0013-separate-facility-condition-from-approval.md) · [方案和证据版本](adr/0014-version-outage-approvals-and-evidence.md)
 
 ### 里程碑
 

@@ -2,9 +2,9 @@
 
 每台器材从采购入库起取得独立编号，记录点位、状态、巡检、维保和报废履历。后台为安全员、采购员和巡检员提供日常操作。Agent 可以查询台账、发起待确认操作，以及在后台生成合规分析产物。
 
-后台同时管理火灾自动报警系统、回路与保护区域。安全团队可处理突发故障、计划停用、分区复验和结案归档，并按楼栋查看影响与审批状态。[消防设施停用与恢复验收](doc/FACILITY_OPERATIONS.md)
+后台同时管理火灾自动报警系统、回路与保护区域。安全团队可处理突发故障、计划停用、分区复验和结案归档，并按楼栋查看影响与审批状态。[消防设施停用与恢复验收](docs/FACILITY_OPERATIONS.md)
 
-合规看板支持按点位、型号和风险下钻到器材。巡检员可在待办中上传 TXT 或含文本层的 PDF，查看有原文依据的草稿并确认提交。 [看板统计口径](doc/COMPLIANCE_DASHBOARD.md)
+合规看板支持按点位、型号和风险下钻到器材。巡检员可在待办中上传 TXT 或含文本层的 PDF，查看有原文依据的草稿并确认提交。 [看板统计口径](docs/COMPLIANCE_DASHBOARD.md)
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m api.bind_business_account 12345678 safety01 --create
 ```
 
-Compose 环境在 `api` 服务内执行同一模块。已有入库记录如果缺可靠的生产日期，应对照设备铭牌人工核验，再用于报废日期判断。 [业务接口及日期规则](doc/ERP_WORKFLOWS.md)
+Compose 环境在 `api` 服务内执行同一模块。已有入库记录如果缺可靠的生产日期，应对照设备铭牌人工核验，再用于报废日期判断。 [业务接口及日期规则](docs/ERP_WORKFLOWS.md)
 
 ## 验证与演示
 
@@ -65,6 +65,6 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-三条演示主线是采购入库、主动巡检和人工审批。联调脚本、演示数据要求与验收步骤见 [验收手册](doc/ACCEPTANCE_RUNBOOK.md)。 [重构验收计划](doc/REBUILD_ACCEPTANCE_PLAN.md) · [业务授权设计](docs/adr/0011-authorize-business-writes.md)
+三条演示主线是采购入库、主动巡检和人工审批。联调脚本、演示数据要求与验收步骤见 [验收手册](docs/ACCEPTANCE_RUNBOOK.md)。 [重构验收计划](docs/REBUILD_ACCEPTANCE_PLAN.md) · [业务授权设计](docs/adr/0011-authorize-business-writes.md)
 
-Java 测试中的 PostgreSQL 用例使用 Testcontainers 创建临时数据库。Docker 引擎不可用时，这些用例会跳过，其余 Maven 测试继续执行。离线 Agent 评测检查样例和评分逻辑，真实模型指标需要单独采集。 [Agent 评测](doc/EVALUATION.md) · [法规资料和出处](docs/REGULATION_SEARCH.md)
+Java 测试中的 PostgreSQL 用例使用 Testcontainers 创建临时数据库。Docker 引擎不可用时，这些用例会跳过，其余 Maven 测试继续执行。离线 Agent 评测检查样例和评分逻辑，真实模型指标需要单独采集。 [Agent 评测](docs/EVALUATION.md) · [法规资料和出处](docs/REGULATION_SEARCH.md)

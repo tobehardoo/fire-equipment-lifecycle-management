@@ -447,7 +447,7 @@ messages    -> Checkpointer -> 由 thread_id 区分的会话状态
 
 `src/agent/subagents/configs/equipment_ledger.yaml` 声明了业务边界。器材台账子 Agent 可以查询器材履历、型号、点位和可用台数，处理启用、调拨、巡检和报废，也可以发起采购申请、将已批准申请转单并登记到货入库。模型、点位等信息不完整时，`request_additional_info` 触发中断，补充后从同一会话继续。业务操作所需字段与验收路径见 [收货、巡检与到期待办](ERP_WORKFLOWS.md)。
 
-调拨、待报废、报废、发起采购申请、转单和收货在工具执行前触发人工确认。用户拒绝后停止对应操作。服务端按会话与业务角色校验写入权限，详见 [业务接口授权 ADR](../docs/adr/0011-authorize-business-writes.md)。
+调拨、待报废、报废、发起采购申请、转单和收货在工具执行前触发人工确认。用户拒绝后停止对应操作。服务端按会话与业务角色校验写入权限，详见 [业务接口授权 ADR](adr/0011-authorize-business-writes.md)。
 
 子 Agent 在运行时使用 `/skills/subagents/equipment_ledger/` 下的技能。技能同步、状态恢复和消息展示边界见第 3、5 和 9 节。
 
