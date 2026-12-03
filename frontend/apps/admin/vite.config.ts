@@ -23,6 +23,7 @@ export default defineConfig({
       "/api": { target: JAVA_ORIGIN, changeOrigin: true },
       "/auth": { target: FASTAPI_ORIGIN, changeOrigin: true },
       "/analysis": { target: FASTAPI_ORIGIN, changeOrigin: true },
+      "/agent-settings": { target: FASTAPI_ORIGIN, changeOrigin: true },
     },
   },
 });

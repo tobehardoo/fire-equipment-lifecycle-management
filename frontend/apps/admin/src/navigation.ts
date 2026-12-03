@@ -21,7 +21,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { to: "/dashboard", label: "合规看板", permissions: ["dashboard.view"] },
   { to: "/trends", label: "合规趋势", permissions: ["dashboard.view"] },
   { to: "/equipment-setup", label: "台账导入与巡检设置", permissions: ["masterdata.manage"] },
-  { to: "/business-administration", label: "权限与审计", permissions: ["system.manage"] },
+  { to: "/business-administration", label: "系统管理", permissions: ["system.manage"] },
 ];
 
 export function canOpenPage(page: AdminPage, allow: (permission: Permission) => boolean): boolean {
@@ -29,10 +29,17 @@ export function canOpenPage(page: AdminPage, allow: (permission: Permission) => 
     && (!page.actions || page.actions.some((permission) => allow(permission)));
 }
 
-export function visiblePages(allow: (permission: Permission) => boolean): AdminPage[] {
-  return ADMIN_PAGES.filter((page) => canOpenPage(page, allow));
+export function visiblePages(allow: (permission: Permission) => boolean,
+  menus?: Array<{ key: string; label: string; order: number }>): AdminPage[] {
+  const allowed = ADMIN_PAGES.filter((page) => canOpenPage(page, allow));
+  if (!menus) return allowed;
+  const config = new Map(menus.map((menu) => [menu.key, menu]));
+  return allowed.filter((page) => config.has(page.to.slice(1)))
+    .map((page) => ({ ...page, label: config.get(page.to.slice(1))!.label }))
+    .sort((a, b) => config.get(a.to.slice(1))!.order - config.get(b.to.slice(1))!.order);
 }
 
-export function landingPath(allow: (permission: Permission) => boolean): string {
-  return visiblePages(allow)[0]?.to ?? "/access";
+export function landingPath(allow: (permission: Permission) => boolean,
+  menus?: Array<{ key: string; label: string; order: number }>): string {
+  return visiblePages(allow, menus)[0]?.to ?? "/access";
 }

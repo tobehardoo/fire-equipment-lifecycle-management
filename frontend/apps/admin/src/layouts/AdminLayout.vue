@@ -29,7 +29,7 @@ onUnmounted(() => {
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
-const visibleNav = computed(() => visiblePages(auth.allow));
+const visibleNav = computed(() => visiblePages(auth.allow, auth.access?.menus));
 
 async function signOut() {
   await auth.signOut();

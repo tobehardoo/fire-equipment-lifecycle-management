@@ -126,4 +126,18 @@ describe("current server permissions", () => {
     auth.access = grants(["request.view", "request.approve"]);
     expect(visiblePages(auth.allow).some((page) => page.to === "/approvals")).toBe(true);
   });
+
+  it("uses registered menu labels and order without granting extra pages", () => {
+    const auth = useAuthStore();
+    auth.user = account;
+    auth.access = grants(["equipment.view", "dashboard.view"]);
+    const menus = [
+      { key: "dashboard", label: "风险总览", order: 1 },
+      { key: "equipment", label: "器材清单", order: 5 },
+      { key: "business-administration", label: "系统管理", order: 0 },
+    ];
+    expect(visiblePages(auth.allow, menus).map((page) => [page.to, page.label])).toEqual([
+      ["/dashboard", "风险总览"], ["/equipment", "器材清单"],
+    ]);
+  });
 });

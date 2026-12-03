@@ -5,6 +5,7 @@ export interface AccessInfo {
   permissions: string[];
   scopes: Record<string, { restricted: boolean; locationIds: number[] }>;
   platformAdmin: boolean;
+  menus?: Array<{ key: string; label: string; group: string; icon: string; order: number }>;
 }
 
 export async function fetchAccess(): Promise<AccessInfo> {
@@ -13,6 +14,9 @@ export async function fetchAccess(): Promise<AccessInfo> {
       || !access.roles.every((role) => role && typeof role.key === "string" && typeof role.name === "string")
       || !access.permissions.every((permission) => typeof permission === "string")
       || !access.scopes || typeof access.scopes !== "object" || typeof access.platformAdmin !== "boolean"
+      || (access.menus !== undefined && (!Array.isArray(access.menus)
+        || !access.menus.every((menu) => menu && typeof menu.key === "string"
+          && typeof menu.label === "string" && typeof menu.order === "number")))
       || !access.permissions.every((permission) => {
         const scope = access.scopes[permission];
         return scope && typeof scope.restricted === "boolean" && Array.isArray(scope.locationIds)

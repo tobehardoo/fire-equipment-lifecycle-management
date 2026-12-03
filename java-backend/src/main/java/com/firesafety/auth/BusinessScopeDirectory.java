@@ -50,7 +50,7 @@ public class BusinessScopeDirectory {
 
     public Access access(BusinessActor actor) {
         if (actor == null || actor.id() == null) {
-            return new Access(List.of(), List.of(), Map.of(), false);
+            return new Access(List.of(), List.of(), Map.of(), false, List.of());
         }
         BusinessAuthority authority = authority(actor);
         List<AssignedRole> assignedRoles = jdbc.query("""
@@ -67,7 +67,12 @@ public class BusinessScopeDirectory {
                 row.getBoolean("platform_administrator")), actor.id());
         return new Access(assignedRoles.stream().map(AssignedRole::role).toList(),
                 authority.permissions(), authority.scopes(),
-                assignedRoles.stream().anyMatch(AssignedRole::platformAdministrator));
+                assignedRoles.stream().anyMatch(AssignedRole::platformAdministrator),
+                jdbc.query("""
+                        SELECT page_key,label,group_key,icon,sort_order FROM system_menu
+                        WHERE enabled ORDER BY sort_order,page_key
+                        """, (row, index) -> new Menu(row.getString(1), row.getString(2), row.getString(3),
+                        row.getString(4), row.getInt(5))));
     }
 
     public List<Assignee> assignees(String permission, Long locationId) {
@@ -151,8 +156,11 @@ public class BusinessScopeDirectory {
     private record AssignedRole(Role role, boolean platformAdministrator) {
     }
 
+    public record Menu(String key, String label, String group, String icon, int order) {
+    }
+
     public record Access(List<Role> roles, List<String> permissions, Map<String, BusinessDataScope> scopes,
-                         boolean platformAdmin) {
+                         boolean platformAdmin, List<Menu> menus) {
     }
 
     public record UserScope(long id, String username, String realName, String role, boolean restricted,

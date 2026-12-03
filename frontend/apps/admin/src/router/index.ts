@@ -109,8 +109,8 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "business-administration",
             name: "business-administration",
-            component: () => import("../views/BusinessAdministrationView.vue"),
-            meta: { title: "权限与审计" },
+            component: () => import("../views/SystemManagementView.vue"),
+            meta: { title: "系统管理" },
           },
         ],
       },
@@ -124,7 +124,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
     else if (auth.isAuthenticated) await auth.refreshAccess();
 
     if (to.name === "login") {
-      return auth.isAuthenticated ? { path: landingPath(auth.allow) } : true;
+      return auth.isAuthenticated ? { path: landingPath(auth.allow, auth.access?.menus) } : true;
     }
     if (!auth.isAuthenticated) {
       const redirect = to.fullPath === "/" ? undefined : to.fullPath;
@@ -134,7 +134,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
     if (to.name === "access") return true;
     const page = ADMIN_PAGES.find((entry) => entry.to === to.path);
     if (!page || !canOpenPage(page, auth.allow)) {
-      return { path: landingPath(auth.allow) };
+      return { path: landingPath(auth.allow, auth.access?.menus) };
     }
     return true;
   });

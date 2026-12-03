@@ -17,3 +17,13 @@
 本轮没有角色、部门、任职的完整编辑页。现有「权限与审计」入口仍是旧版楼栋范围维护，只适用于迁移部门；自定义任职的编辑与授权来源追溯属于下一轮。菜单注册目前在代码中，菜单配置、字典和管理操作审计也属于下一轮。模型库、场景发布、大屏和三个业务工作台尚未纳入本轮交付。
 
 下一轮先完成系统管理 API 与后台页面：角色动作配置、部门与楼栋、人员多任职、停启用、授权来源、菜单与字典、审计；用平台管理员和跨部门账号在真实 PostgreSQL 中完成增删改撤与即时生效验收。完成后再进入模型和大屏建设。
+
+## 第二轮：系统管理编辑与认证收口
+
+新增 `GET /api/system-management/overview` 和角色、部门、人员、任职、菜单、字典的 POST/PUT 接口；所有写入由 `system.manage` 保护。`GET /api/system-management/users/{id}/sources` 返回每个动作的任职、角色、部门与楼栋来源。`GET /api/system-management/management-audit` 查看前后值。旧楼栋范围编辑仍可用于迁移部门，后台将它收在业务审计区；新建和多任职人员由系统管理页面维护。
+
+`/api/access/me` 增加启用菜单列表，前端只对代码注册的路由应用名称、排序和显示设置，权限始终由服务端动作决定。`GET /api/system-management/dictionaries/{key}/enabled` 返回启用字典项。`model_category` 与 `scene_type` 已播种；业务消费尚未切换，不能把字典编辑等同于改变器材类别业务规则。
+
+FastAPI 新增 `GET/POST /auth/admin/accounts`、`POST /auth/admin/accounts/bind`、`POST /auth/admin/accounts/{id}/reset-password` 和 `GET /auth/admin/audit`。管理员资格由当前业务任职判断，不再信任旧角色字符串。新建业务人员默认停用；账号建立、任职配置、显式启用三步分别完成。重置密码和绑定已有账号会撤销旧会话。接口不回传密码或密钥，Agent API 设置也在系统管理页展示并记录更改字段。
+
+隔离 PostgreSQL 测试验证新增、角色/部门停用、楼栋范围、管理审计、菜单和字典；浏览器验收验证完整人员建档、认证账号、授权来源、Agent API 设置、普通账号 403 和撤权后旧会话失去业务权限。跨库操作无法原子提交，失败后需查看人员状态与认证绑定后重试。下一轮需补角色权限的菜单树编辑、字典在模型/场景中的实际消费，并扩展审计筛选和分页。

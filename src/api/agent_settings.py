@@ -6,6 +6,7 @@ import asyncio
 import json
 
 import httpx
+import psycopg
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
@@ -17,7 +18,7 @@ from agent.connection_settings import (
     update_agent_settings,
 )
 from agent.tools.mcp_client import load_chart_mcp_tools, load_mcp_tools
-from api.auth import is_admin_user, require_http_user
+from api.auth import audit_agent_settings_change, is_admin_user, require_http_user
 
 
 router = APIRouter(prefix="/agent-settings", tags=["Agent 设置"])
@@ -56,10 +57,11 @@ def _status(settings: AgentConnectionSettings) -> AgentSettingsStatus:
     )
 
 
-async def _require_admin(request: Request) -> None:
+async def _require_admin(request: Request) -> dict:
     user = await require_http_user(request)
     if not await is_admin_user(user):
         raise HTTPException(status_code=403, detail="仅管理员可以管理 Agent 设置")
+    return user
 
 
 async def _draft(request: Request) -> AgentSettingsPatch:
@@ -132,15 +134,19 @@ async def get_agent_settings(request: Request, response: Response) -> AgentSetti
 
 @router.patch("", response_model=AgentSettingsStatus)
 async def save_agent_settings(request: Request, response: Response) -> AgentSettingsStatus:
-    await _require_admin(request)
+    user = await _require_admin(request)
     patch = await _draft(request)
     response.headers["Cache-Control"] = "no-store"
     try:
-        return _status(await asyncio.to_thread(update_agent_settings, patch))
+        updated = await asyncio.to_thread(update_agent_settings, patch)
+        await audit_agent_settings_change(user, sorted(patch.model_fields_set))
+        return _status(updated)
     except ValueError:
         raise HTTPException(status_code=422, detail="搜索与图表共用同一个魔搭令牌") from None
     except RuntimeError:
         raise HTTPException(status_code=503, detail="暂时无法保存 Agent 连接设置") from None
+    except psycopg.Error:
+        raise HTTPException(status_code=503, detail="设置可能已保存，但审计写入失败；请刷新设置核对") from None
 
 
 @router.post("/test/{service}", response_model=ConnectionCheck)

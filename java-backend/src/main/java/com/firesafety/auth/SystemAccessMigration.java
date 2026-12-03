@@ -52,6 +52,7 @@ public class SystemAccessMigration {
             }
         }
         migrateUsers();
+        seedPresentation();
     }
 
     private void grant(String role, String permission) {
@@ -83,5 +84,48 @@ public class SystemAccessMigration {
                 ON CONFLICT DO NOTHING
                 """);
         jdbc.update("UPDATE app_user SET system_access_migrated = TRUE WHERE NOT system_access_migrated");
+    }
+
+    private void seedPresentation() {
+        String[][] menus = {
+                {"facility-operations", "设施运行与停用", "设施", "", "10"},
+                {"facility-catalog", "消防设施档案", "设施", "", "20"},
+                {"equipment", "器材台账", "器材", "", "30"},
+                {"purchase-requests", "采购申请", "采购", "", "40"},
+                {"approvals", "审批", "采购", "", "50"},
+                {"purchase-orders", "采购单", "采购", "", "60"},
+                {"todos", "待办", "巡检", "", "70"},
+                {"mobile-inspection", "扫码巡检", "巡检", "", "80"},
+                {"remediations", "巡检整改", "巡检", "", "90"},
+                {"coverage", "点位配备", "分析", "", "100"},
+                {"dashboard", "合规看板", "分析", "", "110"},
+                {"trends", "合规趋势", "分析", "", "120"},
+                {"equipment-setup", "台账导入与巡检设置", "系统", "", "130"},
+                {"business-administration", "系统管理", "系统", "", "140"},
+        };
+        for (String[] menu : menus) {
+            jdbc.update("""
+                    INSERT INTO system_menu(page_key,label,group_key,icon,sort_order)
+                    VALUES (?,?,?,?,?) ON CONFLICT (page_key) DO NOTHING
+                    """, menu[0], menu[1], menu[2], menu[3], Integer.parseInt(menu[4]));
+        }
+        jdbc.update("INSERT INTO system_dict_type(type_key,name) VALUES ('model_category','器材型号类别') ON CONFLICT DO NOTHING");
+        jdbc.update("INSERT INTO system_dict_type(type_key,name) VALUES ('scene_type','场景类型') ON CONFLICT DO NOTHING");
+        String[][] categories = {{"灭火器", "灭火器"}, {"消火栓", "消火栓"}, {"火灾探测", "火灾探测"},
+                {"应急照明", "应急照明"}, {"防火门", "防火门"}, {"防烟面罩", "防烟面罩"}};
+        for (int index = 0; index < categories.length; index++) {
+            jdbc.update("""
+                    INSERT INTO system_dict_item(type_key,item_key,label,sort_order)
+                    VALUES ('model_category',?,?,?) ON CONFLICT (type_key,item_key) DO NOTHING
+                    """, categories[index][0], categories[index][1], (index + 1) * 10);
+        }
+        jdbc.update("""
+                INSERT INTO system_dict_item(type_key,item_key,label,sort_order)
+                VALUES ('scene_type','campus','完整园区',10) ON CONFLICT (type_key,item_key) DO NOTHING
+                """);
+        jdbc.update("""
+                INSERT INTO system_dict_item(type_key,item_key,label,sort_order)
+                VALUES ('scene_type','building','单栋建筑',20) ON CONFLICT (type_key,item_key) DO NOTHING
+                """);
     }
 }

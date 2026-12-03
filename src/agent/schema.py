@@ -102,6 +102,7 @@ class AuthResponse(BaseModel):
         default=None,
         description="业务库 app_user.id，用于采购申请、审批与待办留痕；与认证 user_id 不是同一套编号。",
     )
+    platform_admin: bool = Field(default=False, description="当前是否具有有效的平台管理任职和 system.manage 权限")
 
 
 class Message(BaseModel):
