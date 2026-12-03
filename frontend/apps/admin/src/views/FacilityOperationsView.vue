@@ -35,8 +35,12 @@ const pageSize = 20;
 let overviewRequest = 0;
 let detailRequest = 0;
 
-const canOperate = computed(() => can("equipment.dispose"));
-const canReport = computed(() => can("inspection.submit") || canOperate.value);
+const canReport = computed(() => can("facility.report"));
+const canPlan = computed(() => can("facility.plan"));
+const canReplay = computed(() => can("facility.replay"));
+const composerPermission = computed(() => composer.value === "planned" ? "facility.plan"
+  : composer.value === "replay" ? "facility.replay" : "facility.report");
+const composerSystems = computed(() => availableSystems.value.filter((system) => can(composerPermission.value, system.locationId)));
 const buildings = computed(() => [...new Set([...catalog.value.locations.map((location) => location.building), ...areas.value.map((area) => area.building)])]);
 const availableSystems = computed(() => catalog.value.systems.filter((system) => !building.value || system.building === building.value));
 const impactedAreas = computed(() => areas.value.filter((area) => area.status === "AFFECTED"));
@@ -124,7 +128,8 @@ function toggleArea(areaId: number) {
 }
 
 function startCase(entry: FacilityCaseEntry) {
-  if (mutating.value) return;
+  const permission = entry === "planned" ? "facility.plan" : entry === "replay" ? "facility.replay" : "facility.report";
+  if (mutating.value || !can(permission)) return;
   dismissCase();
   composer.value = entry;
 }
@@ -171,12 +176,12 @@ onMounted(() => {
       </div>
       <div class="facility-inline">
         <button v-if="canReport" type="button" class="facility-button is-primary" :disabled="mutating" @click="startCase('faults')">上报故障</button>
-        <button v-if="canOperate" type="button" class="facility-button" :disabled="mutating" @click="startCase('planned')">发起计划停用</button>
-        <button v-if="canOperate" type="button" class="facility-button" :disabled="mutating" @click="startCase('replay')">重放模拟事件</button>
+        <button v-if="canPlan" type="button" class="facility-button" :disabled="mutating" @click="startCase('planned')">发起计划停用</button>
+        <button v-if="canReplay" type="button" class="facility-button" :disabled="mutating" @click="startCase('replay')">重放模拟事件</button>
       </div>
     </div>
 
-    <FacilityCaseCreate v-if="composer" :key="composer" :entry="composer" :systems="availableSystems"
+    <FacilityCaseCreate v-if="composer" :key="composer" :entry="composer" :systems="composerSystems"
       @created="acceptDetail" @cancel="composer = null" @busy="mutating = $event" />
 
     <section class="facility-pane facility-board" aria-label="区域现场状态" :aria-busy="loading">

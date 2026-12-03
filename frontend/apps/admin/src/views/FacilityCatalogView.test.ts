@@ -1,3 +1,4 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ it("维护回路覆盖关系时提交选中的保护区域，并显示服务端�
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u", username: "admin", role: "admin", businessUserId: 1 };
+  grantTestPermissions(["facility.view", "facility.catalog.manage", "masterdata.manage"]);
   const view = mount(FacilityCatalogView, { global: { plugins: [pinia] } });
   try {
     await flushPromises();

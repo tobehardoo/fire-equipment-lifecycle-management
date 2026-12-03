@@ -17,6 +17,7 @@ export interface TodoView {
   equipmentNo?: string | null;
   modelName?: string | null;
   locationName?: string | null;
+  locationId?: number | null;
 }
 
 /** todoType 取值来自 TodoTypeEnum。 */

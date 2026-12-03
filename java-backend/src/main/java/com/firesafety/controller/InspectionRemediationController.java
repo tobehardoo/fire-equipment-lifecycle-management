@@ -1,12 +1,12 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessMemberRead;
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
-import com.firesafety.common.enums.ResultCode;
-import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.InspectionRemediation;
 import com.firesafety.service.InspectionRemediationService;
 import org.springframework.http.CacheControl;
@@ -31,6 +31,7 @@ public class InspectionRemediationController {
         this.service = service;
     }
 
+    @BusinessPermission("remediation.view")
     @GetMapping("/page")
     @BusinessMemberRead
     public Result<PageResult<InspectionRemediation.Summary>> page(
@@ -42,23 +43,21 @@ public class InspectionRemediationController {
         return Result.success(service.page(current, size, open, overdue, itemId));
     }
 
+    @BusinessPermission("remediation.view")
     @GetMapping("/{id}")
     @BusinessMemberRead
     public Result<InspectionRemediation.Detail> detail(@PathVariable long id) {
         return Result.success(service.detail(id));
     }
 
+    @BusinessPermission("remediation.assign")
     @GetMapping("/{id}/assignees")
     @BusinessMemberRead
     public Result<List<InspectionRemediation.Assignee>> assignees(@PathVariable long id) {
-        var actor = BusinessActor.current();
-        if (actor == null || actor.id() == null
-                || !List.of("admin", "safety_officer").contains(actor.role())) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "只有管理员和安全员可以选择整改责任人");
-        }
         return Result.success(service.assignees(id));
     }
 
+    @BusinessPermission("remediation.view")
     @GetMapping("/{id}/evidence/{evidenceId}")
     @BusinessMemberRead
     public ResponseEntity<byte[]> evidence(@PathVariable long id, @PathVariable long evidenceId) {
@@ -70,6 +69,7 @@ public class InspectionRemediationController {
                 .body(evidence.content());
     }
 
+    @BusinessPermission("remediation.assign")
     @PostMapping("/{id}/assign")
     @BusinessWrite("safety_officer")
     public Result<InspectionRemediation.Summary> assign(@PathVariable long id,
@@ -77,6 +77,7 @@ public class InspectionRemediationController {
         return Result.success(service.assign(id, request, BusinessActor.currentId()));
     }
 
+    @BusinessPermission("remediation.work")
     @PostMapping("/{id}/work")
     @BusinessWrite({"safety_officer", "inspector"})
     public Result<InspectionRemediation.Summary> submitWork(@PathVariable long id,
@@ -84,6 +85,7 @@ public class InspectionRemediationController {
         return Result.success(service.submitWork(id, request, BusinessActor.currentId()));
     }
 
+    @BusinessPermission("remediation.review")
     @PostMapping("/{id}/review")
     @BusinessWrite("safety_officer")
     public Result<InspectionRemediation.Summary> review(@PathVariable long id,
@@ -91,6 +93,7 @@ public class InspectionRemediationController {
         return Result.success(service.review(id, request, BusinessActor.currentId()));
     }
 
+    @BusinessPermission("remediation.review")
     @PostMapping("/{id}/refer-scrap")
     @BusinessWrite("safety_officer")
     public Result<InspectionRemediation.Summary> referToScrap(@PathVariable long id,

@@ -19,7 +19,7 @@ import InspectionDraftInput from "../components/InspectionDraftInput.vue";
 import TablePager from "../components/TablePager.vue";
 
 const badge = useTodoBadgeStore();
-const { can } = useRole();
+const { canAt } = useRole();
 const [messageApi, messageHolder] = message.useMessage();
 
 // 默认只看待处理：待办页的第一屏应该是"现在该做什么"
@@ -71,7 +71,7 @@ const inspection = reactive({
   saving: false,
   fromDraft: false,
 });
-const canSubmitInspection = computed(() => can("inspection.submit") && !inspection.saving
+const canSubmitInspection = computed(() => canAt("inspection.submit", inspection.row?.locationId ?? null) && !inspection.saving
   && (inspection.result === 1 || (inspection.result === 2 && inspection.reason.trim().length > 0)));
 
 function showEquipment(itemId: number) {
@@ -80,7 +80,7 @@ function showEquipment(itemId: number) {
 }
 
 function openInspection(row: TodoView) {
-  if (row.status !== 0 || row.todoType !== "INSPECTION" || !can("inspection.submit")) return;
+  if (row.status !== 0 || row.todoType !== "INSPECTION" || !canAt("inspection.submit", row.locationId ?? null)) return;
   Object.assign(inspection, { open: true, row, result: null, reason: "", photo: null, error: "", fromDraft: false });
 }
 
@@ -119,7 +119,7 @@ async function saveInspection() {
 }
 
 async function handle(row: TodoView) {
-  if (handling.id !== null || row.status !== 0 || row.todoType === "INSPECTION" || !can("todo.handle")) return;
+  if (handling.id !== null || row.status !== 0 || row.todoType === "INSPECTION" || !canAt("todo.handle", row.locationId ?? null)) return;
   handling.id = row.id;
   try {
     await handleTodo(row.id);
@@ -183,7 +183,7 @@ function dueText(row: TodoView) {
           </template>
           <template v-else-if="column.key === 'action'">
             <a-button
-              v-if="record.status === 0 && record.todoType === 'INSPECTION' && can('inspection.submit')"
+              v-if="record.status === 0 && record.todoType === 'INSPECTION' && canAt('inspection.submit', record.locationId ?? null)"
               type="link"
               size="small"
               @click="openInspection(record)"
@@ -191,7 +191,7 @@ function dueText(row: TodoView) {
               记录巡检
             </a-button>
             <a-button
-              v-else-if="record.status === 0 && record.todoType !== 'INSPECTION' && can('todo.handle')"
+              v-else-if="record.status === 0 && record.todoType !== 'INSPECTION' && canAt('todo.handle', record.locationId ?? null)"
               type="link"
               size="small"
               :loading="handling.id === record.id"

@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.dto.LocationCoverageReport;
 import com.firesafety.service.LocationCoverageService;
@@ -25,6 +27,7 @@ public class CoverageExportController {
         this.coverage = coverage;
     }
 
+    @BusinessPermission("dashboard.view")
     @GetMapping("/api/compliance/coverage/export")
     public ResponseEntity<byte[]> export(@RequestParam(required = false) Long locationId) throws IOException {
         var scope = BusinessDataScope.current();

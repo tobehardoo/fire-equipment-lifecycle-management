@@ -1,14 +1,16 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import Antd from "ant-design-vue";
 import { createPinia, setActivePinia } from "pinia";
 import type { Component } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Role } from "@shared/src/role";
+import { ROLE_PERMISSIONS, type Role } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
 import EquipmentLedgerView from "./EquipmentLedgerView.vue";
 import PurchaseRequestView from "./PurchaseRequestView.vue";
 import PurchaseOrderView from "./PurchaseOrderView.vue";
 import TodoView from "./TodoView.vue";
+import ApprovalView from "./ApprovalView.vue";
 
 const wrappers: VueWrapper[] = [];
 
@@ -16,6 +18,7 @@ function mountFor(component: Component, role: Role) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u-test", username: role, role, businessUserId: 4 };
+  grantTestPermissions(ROLE_PERMISSIONS[role]);
   const wrapper = mount(component, {
     attachTo: document.body,
     global: { plugins: [pinia, Antd], stubs: { teleport: true } },
@@ -38,6 +41,126 @@ function button(wrapper: VueWrapper, label: string) {
   expect(match, `应显示「${label}」按钮`).toBeDefined();
   return match!;
 }
+
+it("多角色账号的审批与转单按钮分别遵循目标楼栋，撤销后立即收起", async () => {
+  const records = [
+    { id: 1, requestNo: "A-PENDING", status: 10, targetLocationId: 11 },
+    { id: 2, requestNo: "B-PENDING", status: 10, targetLocationId: 22 },
+    { id: 3, requestNo: "A-APPROVED", status: 20, targetLocationId: 11 },
+    { id: 4, requestNo: "B-APPROVED", status: 20, targetLocationId: 22 },
+  ].map((row) => ({ ...row, modelId: 1, modelName: "灭火器", quantity: 1, reason: 2 }));
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.startsWith("/api/purchase-requests/page?")) return apiResponse(page(records));
+    if (url.startsWith("/api/suppliers/page?")) return apiResponse(page([]));
+    throw new Error(`意外请求 ${url}`);
+  }));
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const auth = useAuthStore();
+  auth.user = { userId: "u-test", username: "跨部门账号", role: "inspector", businessUserId: 4 };
+  auth.access = {
+    roles: [{ key: "reviewer", name: "审批人" }, { key: "converter", name: "采购转单人" }],
+    permissions: ["request.view", "request.approve", "request.convert"],
+    scopes: {
+      "request.view": { restricted: true, locationIds: [11, 22] },
+      "request.approve": { restricted: true, locationIds: [22] },
+      "request.convert": { restricted: true, locationIds: [11] },
+    },
+    platformAdmin: false,
+  };
+  const wrapper = mount(ApprovalView, {
+    attachTo: document.body,
+    global: { plugins: [pinia, Antd], stubs: { teleport: true } },
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  const row = (number: string) => wrapper.findAll("tbody tr").find((element) => element.text().includes(number))!;
+  expect(row("A-PENDING").text()).not.toContain("通过");
+  expect(row("B-PENDING").text()).toContain("通过");
+  expect(row("A-APPROVED").text()).toContain("转采购单");
+  expect(row("B-APPROVED").text()).not.toContain("转采购单");
+  auth.access.permissions = ["request.view"];
+  await flushPromises();
+  expect(wrapper.findAll("tbody button")).toHaveLength(0);
+});
+
+it("跨楼栋待办只显示有对应操作权限的行按钮", async () => {
+  const rows = [
+    { id: 1, itemId: 31, equipmentNo: "A-INSPECTION", todoType: "INSPECTION", locationId: 11, status: 0, priority: 2 },
+    { id: 2, itemId: 32, equipmentNo: "B-INSPECTION", todoType: "INSPECTION", locationId: 22, status: 0, priority: 2 },
+    { id: 3, itemId: 33, equipmentNo: "A-MAINTENANCE", todoType: "MAINTENANCE", locationId: 11, status: 0, priority: 2 },
+    { id: 4, itemId: 34, equipmentNo: "B-MAINTENANCE", todoType: "MAINTENANCE", locationId: 22, status: 0, priority: 2 },
+  ];
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.startsWith("/api/todos/page?")) return apiResponse(page(rows));
+    if (url === "/api/todos/count") return apiResponse({ pending: rows.length });
+    throw new Error(`意外请求 ${url}`);
+  }));
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const auth = useAuthStore();
+  auth.user = { userId: "u-test", username: "跨部门账号", role: "inspector", businessUserId: 4 };
+  auth.access = {
+    roles: [{ key: "inspector", name: "巡检员" }],
+    permissions: ["todo.view", "inspection.submit", "todo.handle"],
+    scopes: {
+      "todo.view": { restricted: true, locationIds: [11, 22] },
+      "inspection.submit": { restricted: true, locationIds: [22] },
+      "todo.handle": { restricted: true, locationIds: [11] },
+    },
+    platformAdmin: false,
+  };
+  const wrapper = mount(TodoView, { attachTo: document.body,
+    global: { plugins: [pinia, Antd], stubs: { teleport: true } } });
+  wrappers.push(wrapper);
+  await flushPromises();
+  const row = (number: string) => wrapper.findAll("tbody tr").find((entry) => entry.text().includes(number))!;
+  const action = (number: string) => row(number).findAll("button").map((entry) => entry.text());
+  expect(action("A-INSPECTION")).not.toContain("记录巡检");
+  expect(action("B-INSPECTION")).toContain("记录巡检");
+  expect(action("A-MAINTENANCE")).toContain("处理");
+  expect(action("B-MAINTENANCE")).not.toContain("处理");
+});
+
+it("采购单仅在目标点位获准收货时显示入库表单", async () => {
+  const orders = [
+    { id: 1, orderNumber: "A-ORDER", requestId: 1, targetLocationId: 11, status: 30 },
+    { id: 2, orderNumber: "B-ORDER", requestId: 2, targetLocationId: 22, status: 30 },
+  ];
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.startsWith("/api/purchase-orders/page?")) return apiResponse(page(orders));
+    if (url === "/api/equipment-models/list") return apiResponse([{ id: 1, name: "灭火器" }]);
+    if (url.startsWith("/api/suppliers/page?")) return apiResponse(page([]));
+    if (url.endsWith("/lines")) return apiResponse([{ id: 7, modelId: 1, quantity: 1, inboundQuantity: 0 }]);
+    throw new Error(`意外请求 ${url}`);
+  }));
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const auth = useAuthStore();
+  auth.user = { userId: "u-test", username: "跨部门账号", role: "purchaser", businessUserId: 4 };
+  auth.access = {
+    roles: [{ key: "receiver", name: "收货人" }],
+    permissions: ["order.view", "order.receive"],
+    scopes: {
+      "order.view": { restricted: true, locationIds: [11, 22] },
+      "order.receive": { restricted: true, locationIds: [22] },
+    },
+    platformAdmin: false,
+  };
+  const wrapper = mount(PurchaseOrderView, { attachTo: document.body,
+    global: { plugins: [pinia, Antd], stubs: { teleport: true } } });
+  wrappers.push(wrapper);
+  await flushPromises();
+  const row = (number: string) => wrapper.findAll("tbody tr").find((entry) => entry.text().includes(number))!;
+  await row("A-ORDER").find("button").trigger("click");
+  await flushPromises();
+  expect(wrapper.findAll("button").some((entry) => entry.text() === "确认入库")).toBe(false);
+  await button(wrapper, "关闭").trigger("click");
+  await flushPromises();
+  await row("B-ORDER").find("button").trigger("click");
+  await flushPromises();
+  expect(wrapper.findAll("button").some((entry) => entry.text() === "确认入库")).toBe(true);
+});
 
 afterEach(() => {
   while (wrappers.length) wrappers.pop()?.unmount();

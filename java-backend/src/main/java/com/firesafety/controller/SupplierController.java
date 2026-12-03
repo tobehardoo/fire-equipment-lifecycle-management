@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
@@ -34,6 +36,7 @@ public class SupplierController {
      * 创建供应商
      */
     @Operation(summary = "创建供应商")
+    @BusinessPermission("masterdata.manage")
     @PostMapping("/create")
     @BusinessWrite
     public Result<Supplier> create(@Valid @RequestBody Supplier supplier) {
@@ -52,6 +55,7 @@ public class SupplierController {
      * 更新供应商
      */
     @Operation(summary = "更新供应商")
+    @BusinessPermission("masterdata.manage")
     @PutMapping("/update/{id}")
     @BusinessWrite
     public Result<Supplier> update(
@@ -71,6 +75,7 @@ public class SupplierController {
      * 删除供应商（逻辑删除）
      */
     @Operation(summary = "删除供应商")
+    @BusinessPermission("masterdata.manage")
     @DeleteMapping("/delete/{id}")
     @BusinessWrite
     public Result<Void> delete(@Parameter(description = "供应商ID") @PathVariable Long id) {
@@ -85,6 +90,7 @@ public class SupplierController {
      * 获取单个供应商
      */
     @Operation(summary = "获取单个供应商")
+    @BusinessPermission("equipment.view")
     @GetMapping("/get/{id}")
     public Result<Supplier> getById(@Parameter(description = "供应商ID") @PathVariable Long id) {
         Supplier supplier = supplierService.getById(id);
@@ -98,6 +104,7 @@ public class SupplierController {
      * 分页查询供应商
      */
     @Operation(summary = "分页查询供应商")
+    @BusinessPermission("equipment.view")
     @GetMapping("/page")
     public Result<PageResult<Supplier>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -114,6 +121,7 @@ public class SupplierController {
      * 搜索供应商
      */
     @Operation(summary = "搜索供应商")
+    @BusinessPermission("equipment.view")
     @GetMapping("/search")
     public Result<List<Supplier>> search(
             @Parameter(description = "供应商名称关键字") @RequestParam String name) {
@@ -125,6 +133,7 @@ public class SupplierController {
      * 更新供应商状态
      */
     @Operation(summary = "更新供应商状态")
+    @BusinessPermission("masterdata.manage")
     @PatchMapping("/update-status/{id}")
     @BusinessWrite
     public Result<Void> updateStatus(
@@ -141,6 +150,7 @@ public class SupplierController {
      * 更新信用评级
      */
     @Operation(summary = "更新信用评级")
+    @BusinessPermission("masterdata.manage")
     @PatchMapping("/update-credit-rating/{id}")
     @BusinessWrite
     public Result<Void> updateCreditRating(

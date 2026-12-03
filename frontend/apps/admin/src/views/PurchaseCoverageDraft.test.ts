@@ -1,3 +1,4 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { defineComponent, h } from "vue";
@@ -74,6 +75,7 @@ it("从点位缺口打开采购草稿时重新读取缺口，且只待人工提�
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u-test", username: "safety01", role: "safety_officer", businessUserId: 4 };
+  grantTestPermissions(["request.create"]);
   const wrapper = mount(PurchaseRequestView, {
     attachTo: document.body,
     global: { plugins: [pinia, router], components, directives: { loading: {} }, stubs: { TablePager: true } },

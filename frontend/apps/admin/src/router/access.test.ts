@@ -1,0 +1,55 @@
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createMemoryHistory } from "vue-router";
+import type { AccessInfo } from "../api/access";
+import { fetchAccess } from "../api/access";
+import { useAuthStore } from "../stores/auth";
+import { createAdminRouter } from "./index";
+
+vi.mock("../api/access", () => ({ fetchAccess: vi.fn() }));
+
+function routerForPermissions() {
+  const router = createAdminRouter(createMemoryHistory());
+  // Keep the real route table and guards while isolating authorization from page rendering.
+  for (const route of router.getRoutes()) {
+    if (route.components) route.components.default = { template: "<div />" };
+  }
+  return router;
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.resetAllMocks();
+  const auth = useAuthStore();
+  auth.user = { userId: "u", username: "legacy-admin", role: "admin", businessUserId: 1 };
+  auth.resolved = true;
+});
+
+it("refreshes on navigation and directs a revoked account to the access status page", async () => {
+  let allowed = true;
+  vi.mocked(fetchAccess).mockImplementation(async (): Promise<AccessInfo> => ({
+    roles: [], permissions: allowed ? ["equipment.view", "dashboard.view"] : [],
+    scopes: allowed ? {
+      "equipment.view": { restricted: true, locationIds: [22] },
+      "dashboard.view": { restricted: true, locationIds: [22] },
+    } : {}, platformAdmin: false,
+  }));
+  const router = routerForPermissions();
+  await router.push("/equipment");
+  expect(router.currentRoute.value.path).toBe("/equipment");
+  allowed = false;
+  await router.push("/dashboard");
+  expect(router.currentRoute.value.path).toBe("/access");
+  expect(useAuthStore().allow("equipment.view")).toBe(false);
+  expect(fetchAccess).toHaveBeenCalledTimes(3);
+});
+
+it("uses a permitted landing page when a legacy admin lacks the requested page permission", async () => {
+  vi.mocked(fetchAccess).mockResolvedValue({
+    roles: [{ key: "approver", name: "审批人" }], permissions: ["request.view", "request.approve"],
+    scopes: { "request.view": { restricted: true, locationIds: [22] }, "request.approve": { restricted: true, locationIds: [22] } }, platformAdmin: false,
+  });
+  const router = routerForPermissions();
+  await router.push("/equipment-setup");
+  expect(router.currentRoute.value.path).toBe("/purchase-requests");
+});

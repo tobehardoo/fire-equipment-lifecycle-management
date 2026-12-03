@@ -23,8 +23,9 @@ import { useAuthStore } from "../stores/auth";
 const route = useRoute();
 const auth = useAuthStore();
 const { can } = useRole();
-const canManage = computed(() => can("equipment.dispose"));
-const canDoWork = computed(() => (canManage.value || can("inspection.submit"))
+const canAssign = computed(() => detail.value != null && can("remediation.assign", detail.value.remediation.locationId));
+const canReview = computed(() => detail.value != null && can("remediation.review", detail.value.remediation.locationId));
+const canDoWork = computed(() => detail.value != null && can("remediation.work", detail.value.remediation.locationId)
   && auth.user?.businessUserId != null
   && auth.user.businessUserId === detail.value?.remediation.assigneeId);
 const filters = [
@@ -84,7 +85,7 @@ async function openDetail(id: number) {
     if (seq !== detailSequence) return;
     detail.value = result;
     pane.revision += 1;
-    if (canManage.value && ["REPORTED", "ASSIGNED"].includes(result.remediation.status)) {
+    if (canAssign.value && ["REPORTED", "ASSIGNED"].includes(result.remediation.status)) {
       try {
         const options = await getRemediationAssignees(id);
         if (seq === detailSequence) assignees.value = options;
@@ -106,6 +107,8 @@ async function applyAction(
 ) {
   const id = pane.id;
   if (id == null || pane.saving) return;
+  const allowed = action === "assign" ? canAssign.value : action === "work" ? canDoWork.value : canReview.value;
+  if (!allowed) return;
   Object.assign(pane, { saving: true, saveError: "" });
   try {
     const photoBase64 = await encodeInspectionPhoto(photo);
@@ -204,7 +207,7 @@ function eventSummary(event: RemediationEvent): string[] {
           <div><dt>处置方式</dt><dd>{{ detail.remediation.disposition ? DISPOSITION_LABELS[detail.remediation.disposition] : "待分派" }}</dd></div>
         </dl>
         <p v-if="pane.saveError" class="callout" role="alert">{{ pane.saveError }}</p>
-        <RemediationActions :key="pane.revision" :remediation="detail.remediation" :can-manage="canManage"
+        <RemediationActions :key="pane.revision" :remediation="detail.remediation" :can-assign="canAssign" :can-review="canReview"
           :can-do-work="canDoWork" :assignees="assignees" :assignees-error="pane.assigneesError"
           :busy="pane.saving" @submit="applyAction" />
         <h3 class="history-title">处置记录与证据</h3>

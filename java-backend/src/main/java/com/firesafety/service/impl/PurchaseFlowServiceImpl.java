@@ -237,15 +237,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
     @Override
     public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status) {
         var scope = BusinessDataScope.current();
-        if (scope.restricted()) {
-            return orderMapper.selectScopedPage(page, status, scope.locationIds());
-        }
-        LambdaQueryWrapper<PurchaseOrder> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) {
-            wrapper.eq(PurchaseOrder::getStatus, status);
-        }
-        wrapper.orderByDesc(PurchaseOrder::getOrderTime);
-        return orderMapper.selectPage(page, wrapper);
+        return orderMapper.selectPageWithTarget(page, status, scope.restricted() ? scope.locationIds() : null);
     }
 
     @Override

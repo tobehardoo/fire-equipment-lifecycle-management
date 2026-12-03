@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.Result;
@@ -31,12 +33,14 @@ public class ComplianceOperationsController {
     }
 
     @Operation(summary = "按类别统计点位应配、可用台数和缺口")
+    @BusinessPermission("dashboard.view")
     @GetMapping("/coverage")
     public Result<LocationCoverageReport> coverage(@RequestParam(required = false) Long locationId) {
         return Result.success(coverage.report(locationIds(locationId)));
     }
 
     @Operation(summary = "配置点位器材应配台数")
+    @BusinessPermission("masterdata.manage")
     @PutMapping("/coverage/{locationId}")
     @BusinessWrite
     public Result<Void> replace(@PathVariable Long locationId, @RequestBody List<Requirement> requirements) {
@@ -46,6 +50,7 @@ public class ComplianceOperationsController {
     }
 
     @Operation(summary = "查询合规历史快照")
+    @BusinessPermission("dashboard.view")
     @GetMapping("/trends")
     public Result<ComplianceTrendReport> trends(@RequestParam(required = false) Long locationId,
                                                 @RequestParam(defaultValue = "30") int days) {

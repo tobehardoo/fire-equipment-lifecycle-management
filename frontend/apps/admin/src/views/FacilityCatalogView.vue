@@ -26,7 +26,11 @@ type CatalogEditor = { kind: CatalogType; id: number | null; code: string; name:
 const editor = ref<CatalogEditor | null>(null);
 const coverageCircuit = ref<FacilityCircuit | null>(null);
 const names: Record<CatalogType, string> = { system: "设施系统", circuit: "回路", area: "保护区域" };
-const editable = computed(() => can("masterdata.manage"));
+const canCreateSystem = computed(() => can("facility.catalog.manage"));
+const editable = computed(() => detail.value != null && can("facility.catalog.manage", detail.value.system.locationId));
+const creatableLocations = computed(() => library.value.locations.filter((location) => can("facility.catalog.manage", location.id)));
+const canEditDraft = computed(() => editor.value?.kind === "system" && editor.value.id === null ? canCreateSystem.value : editable.value);
+const canCreateLocation = computed(() => can("masterdata.manage"));
 const buildings = computed(() => [...new Set(library.value.locations.map((location) => location.building))]);
 const visibleSystems = computed(() => library.value.systems.filter((system) => !building.value || system.building === building.value));
 
@@ -69,6 +73,7 @@ function changeBuilding() {
 }
 
 function startEditor(kind: CatalogType, item?: CatalogItem) {
+  if (kind === "system" && !item ? !canCreateSystem.value : !editable.value) return;
   locationEditor.value = false;
   coverageCircuit.value = null;
   feedback.value = "";
@@ -81,6 +86,7 @@ function startEditor(kind: CatalogType, item?: CatalogItem) {
 }
 
 function startLocation() {
+  if (!canCreateLocation.value) return;
   editor.value = null;
   coverageCircuit.value = null;
   feedback.value = "";
@@ -90,7 +96,7 @@ function startLocation() {
 }
 
 async function saveLocation() {
-  if (!locationDraft.building || !locationDraft.locationCode || !locationDraft.name || saving.value) return;
+  if (!canCreateLocation.value || !locationDraft.building || !locationDraft.locationCode || !locationDraft.name || saving.value) return;
   saving.value = true;
   error.value = "";
   try {
@@ -111,10 +117,10 @@ async function saveLocation() {
 
 async function saveItem() {
   const draft = editor.value;
-  if (!draft || saving.value || !draft.code.trim() || !draft.name.trim()) return;
+  if (!draft || !canEditDraft.value || saving.value || !draft.code.trim() || !draft.name.trim()) return;
   const payload = { code: draft.code.trim(), name: draft.name.trim() };
   const host = selectedSystem.value;
-  if (draft.kind === "system" && draft.id === null && draft.locationId === null) return;
+  if (draft.kind === "system" && draft.id === null && (draft.locationId === null || !can("facility.catalog.manage", draft.locationId))) return;
   if (draft.kind !== "system" && host === null) return;
   saving.value = true;
   error.value = "";
@@ -144,6 +150,7 @@ async function saveItem() {
 }
 
 function beginCoverage(circuit: FacilityCircuit) {
+  if (!editable.value) return;
   locationEditor.value = false;
   editor.value = null;
   feedback.value = "";
@@ -153,6 +160,7 @@ function beginCoverage(circuit: FacilityCircuit) {
 }
 
 async function saveCoverage() {
+  if (!editable.value) return;
   const current = selectedSystem.value;
   const circuit = coverageCircuit.value;
   if (current === null || !circuit || saving.value) return;
@@ -182,15 +190,15 @@ onMounted(() => void refresh());
       <p class="facility-muted">回路与保护区域的对应关系用于核实设施故障的影响范围。</p>
       <div class="facility-inline">
         <button type="button" class="facility-button" :disabled="pending || saving" @click="refresh()">刷新档案</button>
-        <button v-if="editable" type="button" class="facility-button" :disabled="saving" @click="startLocation">新增楼栋点位</button>
-        <button v-if="editable" type="button" class="facility-button is-primary" :disabled="saving" @click="startEditor('system')">新增设施系统</button>
+        <button v-if="canCreateLocation" type="button" class="facility-button" :disabled="saving" @click="startLocation">新增楼栋点位</button>
+        <button v-if="canCreateSystem" type="button" class="facility-button is-primary" :disabled="saving" @click="startEditor('system')">新增设施系统</button>
       </div>
     </div>
 
     <p v-if="error" class="facility-message is-error" role="alert">{{ error }}</p>
     <p v-if="feedback" class="facility-message" role="status">{{ feedback }}</p>
 
-    <section v-if="locationEditor && editable" class="facility-pane">
+    <section v-if="locationEditor && canCreateLocation" class="facility-pane">
       <header><h2>新增楼栋点位</h2><p class="facility-muted">登记一个可用于设施归属和楼栋权限的关联点位。</p></header>
       <form class="facility-body facility-form" aria-label="新增楼栋点位" @submit.prevent="saveLocation">
         <label class="facility-field">楼栋名称<input v-model.trim="locationDraft.building" maxlength="50" required /></label>
@@ -205,14 +213,14 @@ onMounted(() => void refresh());
       </form>
     </section>
 
-    <section v-if="editor && editable" class="facility-pane">
+    <section v-if="editor && canEditDraft" class="facility-pane">
       <header><h2>{{ editor.id === null ? '新增' : '编辑' }}{{ names[editor.kind] }}</h2></header>
       <form class="facility-body facility-form" :aria-label="`${editor.id === null ? '新增' : '编辑'}${names[editor.kind]}`" @submit.prevent="saveItem">
         <label v-if="editor.kind === 'system' && editor.id === null" class="facility-field">
           所属楼栋与关联点位
           <select v-model="editor.locationId" required>
             <option :value="null" disabled>请选择点位</option>
-            <option v-for="location in library.locations" :key="location.id" :value="location.id">{{ location.building }} · {{ location.name }} ({{ location.code }})</option>
+            <option v-for="location in creatableLocations" :key="location.id" :value="location.id">{{ location.building }} · {{ location.name }} ({{ location.code }})</option>
           </select>
         </label>
         <div class="facility-fields">

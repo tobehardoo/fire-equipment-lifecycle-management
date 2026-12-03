@@ -1,6 +1,6 @@
 /**
- * 业务角色与能力矩阵。角色取值以 CONTEXT.md「角色」词条为准，不允许扩展
- * warehouse / sales 这类旧域角色（UserRoleEnum 的残留待单独修复）。
+ * 四种既有业务角色及迁移对照矩阵。
+ * 后台当前能力取自 /api/access/me，可由多个部门任职及自定义角色共同提供。
  */
 export const ROLES = ["admin", "safety_officer", "inspector", "purchaser"] as const;
 
@@ -17,14 +17,34 @@ export type Permission =
   | "equipment.view"
   | "equipment.dispose"
   | "equipment.scrap"
+  | "inspection.view"
   | "inspection.submit"
+  | "todo.view"
   | "todo.handle"
+  | "request.view"
   | "request.create"
   | "request.approve"
   | "request.convert"
+  | "order.view"
   | "order.receive"
+  | "remediation.view"
+  | "remediation.assign"
+  | "remediation.work"
+  | "remediation.review"
+  | "facility.view"
+  | "facility.catalog.manage"
+  | "facility.report"
+  | "facility.replay"
+  | "facility.verify"
+  | "facility.plan"
+  | "facility.approve"
+  | "facility.execute"
+  | "facility.work"
+  | "facility.restore"
+  | "facility.close"
   | "dashboard.view"
-  | "masterdata.manage";
+  | "masterdata.manage"
+  | "system.manage";
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: [
@@ -56,8 +76,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 };
 
 /**
- * 角色为 null 表示"业务库未建档或不可用"（ADR 0010），一律降级为只读：
- * 拒绝比猜一个角色安全。
+ * 既有角色矩阵的兼容查询。后台页面使用服务端的当前权限集合。
  */
 export function can(role: Role | null | undefined, permission: Permission): boolean {
   if (!role) return false;
@@ -80,7 +99,7 @@ export function sourceLabel(value: string | null | undefined): string {
   return SOURCE_LABELS[value] ?? value;
 }
 
-/** 认证服务返回的身份；role 为 null 时前端进入只读模式。 */
+/** 认证服务返回的身份；部门任职和有效权限由独立的授权接口提供。 */
 export interface CurrentUser {
   /** 认证库 auth_users.user_id（u-xxx），只用于会话标识。 */
   userId: string;

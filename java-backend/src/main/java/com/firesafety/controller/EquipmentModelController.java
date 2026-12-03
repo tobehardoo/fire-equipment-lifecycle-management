@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.firesafety.common.PageResult;
@@ -34,6 +36,7 @@ public class EquipmentModelController {
     private final EquipmentModelService modelService;
 
     @Operation(summary = "分页查询器材型号")
+    @BusinessPermission("equipment.view")
     @GetMapping("/page")
     public Result<PageResult<EquipmentModel>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -45,6 +48,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "按类别查询型号列表")
+    @BusinessPermission("equipment.view")
     @GetMapping("/list")
     public Result<List<EquipmentModel>> list(
             @Parameter(description = "器材类别，缺省返回全部") @RequestParam(required = false) String category) {
@@ -52,6 +56,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "获取单个器材型号")
+    @BusinessPermission("equipment.view")
     @GetMapping("/get/{id}")
     public Result<EquipmentModel> getById(@Parameter(description = "型号ID") @PathVariable Long id) {
         EquipmentModel model = modelService.getById(id);
@@ -62,6 +67,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "新增器材型号")
+    @BusinessPermission("masterdata.manage")
     @PostMapping("/create")
     @BusinessWrite
     public Result<EquipmentModel> create(@Valid @RequestBody EquipmentModel model) {
@@ -79,6 +85,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "修改器材型号")
+    @BusinessPermission("masterdata.manage")
     @PutMapping("/update/{id}")
     @BusinessWrite
     public Result<EquipmentModel> update(

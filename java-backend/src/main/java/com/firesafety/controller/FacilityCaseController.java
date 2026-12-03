@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessMemberRead;
 import com.firesafety.auth.BusinessWrite;
@@ -34,6 +36,7 @@ public class FacilityCaseController {
         this.cases = cases;
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping
     @BusinessMemberRead
     public Result<PageResult<Summary>> page(@RequestParam(required = false) String building,
@@ -43,6 +46,7 @@ public class FacilityCaseController {
         return Result.success(cases.page(building, kind, current, size));
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/board")
     @BusinessMemberRead
     public Result<List<BoardArea>> board(@RequestParam(required = false) String building,
@@ -50,22 +54,21 @@ public class FacilityCaseController {
         return Result.success(cases.board(building, areaId));
     }
 
+    @BusinessPermission("facility.plan")
     @GetMapping("/assignees")
     @BusinessMemberRead
     public Result<List<Assignee>> assignees(@RequestParam long facilityId) {
-        var actor = BusinessActor.current();
-        if (actor == null || (!"admin".equals(actor.role()) && !"safety_officer".equals(actor.role()))) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "只有管理员和安全员可以选择设施处置责任人");
-        }
         return Result.success(cases.assignees(facilityId));
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/{id}")
     @BusinessMemberRead
     public Result<Detail> detail(@PathVariable long id) {
         return Result.success(cases.detail(id));
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/{id}/attachments/{attachmentId}")
     @BusinessMemberRead
     public ResponseEntity<byte[]> attachment(@PathVariable long id, @PathVariable long attachmentId) {
@@ -78,66 +81,77 @@ public class FacilityCaseController {
                 .body(attachment.content());
     }
 
+    @BusinessPermission("facility.report")
     @PostMapping("/faults")
     @BusinessWrite({"safety_officer", "inspector"})
     public Result<Detail> report(@RequestBody FaultRequest request) {
         return Result.success(cases.report(request, false, actorId()));
     }
 
+    @BusinessPermission("facility.replay")
     @PostMapping("/replay")
     @BusinessWrite("safety_officer")
     public Result<Detail> replay(@RequestBody FaultRequest request) {
         return Result.success(cases.report(request, true, actorId()));
     }
 
+    @BusinessPermission("facility.plan")
     @PostMapping("/planned")
     @BusinessWrite("safety_officer")
     public Result<Detail> planned(@RequestBody PlannedRequest request) {
         return Result.success(cases.planned(request, actorId()));
     }
 
+    @BusinessPermission("facility.verify")
     @PostMapping("/{id}/verify")
     @BusinessWrite("safety_officer")
     public Result<Detail> verify(@PathVariable long id, @RequestBody VerifyRequest request) {
         return Result.success(cases.verify(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.plan")
     @PostMapping("/{id}/plan")
     @BusinessWrite("safety_officer")
     public Result<Detail> plan(@PathVariable long id, @RequestBody PlanRequest request) {
         return Result.success(cases.plan(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.approve")
     @PostMapping("/{id}/approve")
     @BusinessWrite("safety_officer")
     public Result<Detail> approve(@PathVariable long id, @RequestBody DecisionRequest request) {
         return Result.success(cases.approve(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.execute")
     @PostMapping("/{id}/execute")
     @BusinessWrite("safety_officer")
     public Result<Detail> execute(@PathVariable long id, @RequestBody ExecutionRequest request) {
         return Result.success(cases.execute(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.execute")
     @PostMapping("/{id}/cancel")
     @BusinessWrite("safety_officer")
     public Result<Detail> cancel(@PathVariable long id, @RequestBody NoteRequest request) {
         return Result.success(cases.cancel(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.work")
     @PostMapping("/{id}/work")
     @BusinessWrite({"safety_officer", "inspector"})
     public Result<Detail> work(@PathVariable long id, @RequestBody WorkRequest request) {
         return Result.success(cases.work(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.restore")
     @PostMapping("/{id}/restore")
     @BusinessWrite("safety_officer")
     public Result<Detail> restore(@PathVariable long id, @RequestBody RestoreRequest request) {
         return Result.success(cases.restore(id, request, actorId()));
     }
 
+    @BusinessPermission("facility.close")
     @PostMapping("/{id}/close")
     @BusinessWrite("safety_officer")
     public Result<Detail> close(@PathVariable long id, @RequestBody NoteRequest request) {

@@ -84,7 +84,7 @@ function openDecision(row: PurchaseRequestView, mode: "approve" | "reject") {
 
 // 提交函数入口再校验一次权限：按钮隐藏只是体验，函数本身也要有防线。
 async function submitDecision() {
-  if (!drawer.row || !can("request.approve")) return;
+  if (!drawer.row || !can("request.approve", drawer.row.targetLocationId ?? null)) return;
   if (decision.mode === "reject" && !canReject.value) {
     messageApi.warning("驳回必须填写理由");
     return;
@@ -109,13 +109,14 @@ async function submitDecision() {
 }
 
 function openConvert(row: PurchaseRequestView) {
+  if (!can("request.convert", row.targetLocationId ?? null)) return;
   convertDialog.row = row;
   convertDialog.supplierId = null;
   convertDialog.open = true;
 }
 
 async function submitConvert() {
-  if (!convertDialog.row || !can("request.convert") || convertDialog.supplierId == null) return;
+  if (!convertDialog.row || !can("request.convert", convertDialog.row.targetLocationId ?? null) || convertDialog.supplierId == null) return;
   convertDialog.loading = true;
   try {
     const order = await convertRequest(convertDialog.row.id, convertDialog.supplierId);
@@ -163,12 +164,12 @@ function timeText(value?: string | null) {
           </template>
           <template v-else-if="column.key === 'createTime'"><span class="num">{{ timeText(record.createTime) }}</span></template>
           <template v-else-if="column.key === 'action'">
-            <template v-if="record.status === 10 && can('request.approve')">
+            <template v-if="record.status === 10 && can('request.approve', record.targetLocationId ?? null)">
               <a-button type="link" size="small" @click.stop="openDecision(record, 'approve')">通过</a-button>
               <a-button type="link" size="small" danger @click.stop="openDecision(record, 'reject')">驳回</a-button>
             </template>
             <a-button
-              v-else-if="record.status === 20 && can('request.convert')"
+              v-else-if="record.status === 20 && can('request.convert', record.targetLocationId ?? null)"
               type="link"
               size="small"
               @click.stop="openConvert(record)"
@@ -216,12 +217,12 @@ function timeText(value?: string | null) {
         <p v-if="drawer.row.rejectReason" class="reject">驳回理由：{{ drawer.row.rejectReason }}</p>
 
         <div class="drawer-actions">
-          <template v-if="drawer.row.status === 10 && can('request.approve')">
+          <template v-if="drawer.row.status === 10 && can('request.approve', drawer.row.targetLocationId ?? null)">
             <a-button type="primary" @click="openDecision(drawer.row, 'approve')">通过</a-button>
             <a-button danger @click="openDecision(drawer.row, 'reject')">驳回</a-button>
           </template>
           <a-button
-            v-else-if="drawer.row.status === 20 && can('request.convert')"
+            v-else-if="drawer.row.status === 20 && can('request.convert', drawer.row.targetLocationId ?? null)"
             type="primary"
             @click="openConvert(drawer.row)"
           >

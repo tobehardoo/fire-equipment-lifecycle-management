@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.PageResult;
@@ -36,6 +38,7 @@ public class EquipmentItemController {
     private final EquipmentItemService itemService;
 
     @Operation(summary = "分页查询器材台账（含型号名、点位名、风险等级）")
+    @BusinessPermission("equipment.view")
     @GetMapping("/page")
     public Result<PageResult<EquipmentItemView>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -50,12 +53,14 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "获取器材详情与完整履历")
+    @BusinessPermission("equipment.view")
     @GetMapping("/get/{id}")
     public Result<EquipmentDetail> getById(@Parameter(description = "器材ID") @PathVariable Long id) {
         return Result.success(itemService.getDetail(id));
     }
 
     @Operation(summary = "查询可用台数（按型号与点位聚合）")
+    @BusinessPermission("equipment.view")
     @GetMapping("/availability")
     public Result<Map<String, Object>> availability(
             @Parameter(description = "型号ID") @RequestParam Long modelId,
@@ -65,6 +70,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "启用器材（在库 → 在用）")
+    @BusinessPermission("equipment.dispose")
     @PostMapping("/{id}/enable")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> enable(
@@ -74,6 +80,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "调拨器材（变更点位）")
+    @BusinessPermission("equipment.dispose")
     @PostMapping("/{id}/transfer")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> transfer(
@@ -83,6 +90,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "送维保（在用 → 维保中）")
+    @BusinessPermission("equipment.dispose")
     @PostMapping("/{id}/maintenance/start")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> startMaintenance(
@@ -93,6 +101,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "维保完成（维保中 → 在用），可同时登记维保明细")
+    @BusinessPermission("equipment.dispose")
     @PostMapping("/{id}/maintenance/finish")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> finishMaintenance(
@@ -105,6 +114,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "标记待报废")
+    @BusinessPermission("equipment.scrap")
     @PostMapping("/{id}/pending-scrap")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> markPendingScrap(
@@ -115,6 +125,7 @@ public class EquipmentItemController {
     }
 
     @Operation(summary = "报废器材（不可逆）")
+    @BusinessPermission("equipment.scrap")
     @PostMapping("/{id}/scrap")
     @BusinessWrite("safety_officer")
     public Result<EquipmentItem> scrap(

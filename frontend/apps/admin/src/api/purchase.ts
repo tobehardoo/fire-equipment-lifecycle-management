@@ -41,6 +41,7 @@ export interface PurchaseOrder {
   id: number;
   orderNumber: string;
   requestId?: number | null;
+  targetLocationId?: number | null;
   supplierId?: number | null;
   totalAmount?: number | null;
   status?: number | null;

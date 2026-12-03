@@ -8,7 +8,7 @@ import { useRole } from "../hooks/useRole";
 import { useTodoBadgeStore } from "../stores/todoBadge";
 
 const route = useRoute();
-const { can } = useRole();
+const { can, canAt } = useRole();
 const badge = useTodoBadgeStore();
 const number = ref("");
 const lookup = ref<MobileLookup | null>(null);
@@ -23,7 +23,7 @@ const loading = ref(false);
 const submissionKey = ref("");
 let currentLookup = 0;
 
-const eligible = computed(() => can("inspection.submit") && lookup.value?.asset.status === 30
+const eligible = computed(() => canAt("inspection.submit", lookup.value?.asset.locationId ?? null) && lookup.value?.asset.status === 30
   && !lookup.value.asset.inspectionHold);
 const hasFailed = computed(() => answers.value.includes(false));
 const canSubmit = computed(() => answers.value.every((answer) => answer !== null)

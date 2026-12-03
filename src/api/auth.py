@@ -433,12 +433,12 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 
 def _auth_response(user: dict, identity: dict | None) -> AuthResponse:
-    """组装登录响应：认证身份 + 业务身份（未建档时为 None，前端降级只读）。"""
+    """保留经认证绑定的业务编号，由业务服务检查该人员的当前任职和启用状态。"""
     return AuthResponse(
         user_id=user["user_id"],
         username=user.get("account") or user.get("username"),
         role=identity["role"] if identity else None,
-        business_user_id=identity["id"] if identity else None,
+        business_user_id=user.get("business_user_id"),
     )
 
 

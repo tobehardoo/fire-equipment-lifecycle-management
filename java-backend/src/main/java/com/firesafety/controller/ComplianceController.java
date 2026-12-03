@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.common.Result;
 import com.firesafety.dto.ComplianceRiskReport;
 import com.firesafety.service.ComplianceRiskReportService;
@@ -21,6 +23,7 @@ public class ComplianceController {
     }
 
     @Operation(summary = "统计当前台账风险、到期档位及器材明细")
+    @BusinessPermission("dashboard.view")
     @GetMapping("/risk-report")
     public Result<ComplianceRiskReport> riskReport(
             @RequestParam(required = false) Long modelId,

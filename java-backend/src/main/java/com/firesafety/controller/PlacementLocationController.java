@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.auth.BusinessDataScope;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -34,6 +36,7 @@ public class PlacementLocationController {
     private final PlacementLocationService locationService;
 
     @Operation(summary = "分页查询点位")
+    @BusinessPermission("equipment.view")
     @GetMapping("/page")
     public Result<PageResult<PlacementLocation>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -45,12 +48,14 @@ public class PlacementLocationController {
     }
 
     @Operation(summary = "查询全部点位")
+    @BusinessPermission("equipment.view")
     @GetMapping("/list")
     public Result<List<PlacementLocation>> list() {
         return Result.success(locationService.listAll());
     }
 
     @Operation(summary = "获取单个点位")
+    @BusinessPermission("equipment.view")
     @GetMapping("/get/{id}")
     public Result<PlacementLocation> getById(@Parameter(description = "点位ID") @PathVariable Long id) {
         BusinessDataScope.current().requireLocation(id);
@@ -62,6 +67,7 @@ public class PlacementLocationController {
     }
 
     @Operation(summary = "新增点位")
+    @BusinessPermission("masterdata.manage")
     @PostMapping("/create")
     @BusinessWrite
     public Result<PlacementLocation> create(@Valid @RequestBody PlacementLocation location) {
@@ -79,6 +85,7 @@ public class PlacementLocationController {
     }
 
     @Operation(summary = "修改点位")
+    @BusinessPermission("masterdata.manage")
     @PutMapping("/update/{id}")
     @BusinessWrite
     public Result<PlacementLocation> update(

@@ -118,15 +118,24 @@ const needsReason = computed(
     dialog.action === "scrap",
 );
 
-function actionsFor(row: EquipmentItemView) {
-  return (row.allowedActions ?? []).filter((action) => can(ACTION_META[action].permission));
+function permittedAction(row: EquipmentItemView, action: EquipmentAction) {
+  const permission = ACTION_META[action].permission;
+  return action === "enable" && row.locationId == null ? can(permission) : can(permission, row.locationId ?? null);
 }
+
+function actionsFor(row: EquipmentItemView) {
+  return (row.allowedActions ?? []).filter((action) => permittedAction(row, action));
+}
+
+const destinationLocations = computed(() => locations.value.filter((location) =>
+  can(ACTION_META[dialog.action].permission, location.id)));
 
 function commandHandler(row: EquipmentItemView, { key }: { key: string }) {
   openAction(row, key as EquipmentAction);
 }
 
 function openAction(row: EquipmentItemView, action: EquipmentAction) {
+  if (!actionsFor(row).includes(action)) return;
   dialog.row = row;
   dialog.action = action;
   form.locationId = action === "transfer" && transferTargetName.value
@@ -143,9 +152,13 @@ async function submitAction() {
   if (!dialog.row) return;
   const meta = ACTION_META[dialog.action];
   // 按钮隐藏只是体验；提交入口再校验一次，防止只读降级后经非常规触发写入
-  if (!can(meta.permission)) return;
+  if (!permittedAction(dialog.row, dialog.action)) return;
   if (needsLocation.value && form.locationId == null) {
     messageApi.warning("请选择目标点位");
+    return;
+  }
+  if (needsLocation.value && !can(meta.permission, form.locationId)) {
+    messageApi.warning("目标点位超出当前操作权限范围");
     return;
   }
   dialog.loading = true;
@@ -205,7 +218,7 @@ function customRow(record: EquipmentItemView) {
       </a-select>
       <a-select v-model:value="query.locationId" placeholder="点位" allow-clear style="width: 200px"
         @clear="query.locationId = null">
-        <a-select-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
+        <a-select-option v-for="l in destinationLocations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
       </a-select>
       <a-select v-model:value="query.status" placeholder="生命周期阶段" allow-clear style="width: 150px"
         @clear="query.status = null">
@@ -274,7 +287,7 @@ function customRow(record: EquipmentItemView) {
       <a-form layout="vertical">
         <a-form-item v-if="needsLocation" label="目标点位">
           <a-select v-model:value="form.locationId" placeholder="选择点位" style="width: 100%">
-            <a-select-option v-for="l in locations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
+            <a-select-option v-for="l in destinationLocations" :key="l.id" :label="l.name" :value="l.id">{{ l.name }}</a-select-option>
           </a-select>
         </a-form-item>
 

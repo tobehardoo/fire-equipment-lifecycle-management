@@ -1,3 +1,4 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, expect, it, vi } from "vitest";
@@ -140,6 +141,7 @@ function mountAuthorized() {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u", username: "safety", role: "safety_officer", businessUserId: 4 };
+  grantTestPermissions(["facility.report", "facility.plan", "facility.replay", "facility.verify", "facility.work", "facility.restore"]);
   return mount(FacilityOperationsView, { global: { plugins: [pinia] } });
 }
 

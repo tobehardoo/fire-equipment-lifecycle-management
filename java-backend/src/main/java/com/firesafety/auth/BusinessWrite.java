@@ -5,7 +5,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** 管理员与声明的业务角色可调用；未声明角色时只允许管理员。 */
+/** 写入入口标记。动作权限由 BusinessPermission 授权，旧角色映射用于核对迁移。 */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface BusinessWrite {

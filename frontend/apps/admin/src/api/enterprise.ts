@@ -50,6 +50,7 @@ export interface MobileAsset {
   id: number;
   equipmentNo: string;
   modelName: string;
+  locationId: number | null;
   locationName: string | null;
   status: number;
   inspectionHold: boolean;

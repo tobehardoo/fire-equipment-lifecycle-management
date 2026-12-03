@@ -1,5 +1,6 @@
 package com.firesafety.init;
 
+import com.firesafety.auth.SystemAccessMigration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,10 +38,11 @@ public class DatabaseInitializer implements ApplicationRunner {
 
     private static final List<String> SCHEMA_LOCATIONS = List.of("db/schema.sql", "db/enterprise.sql",
             "db/remediation.sql", "db/coverage.sql", "db/purchase-receipt.sql",
-            "db/facility-topology.sql", "db/facility-operations.sql");
+            "db/facility-topology.sql", "db/facility-operations.sql", "db/system-access.sql");
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;
+    private final SystemAccessMigration accessMigration;
 
     @Value("${firesafety.init.enabled:true}")
     private boolean initEnabled;
@@ -48,9 +50,10 @@ public class DatabaseInitializer implements ApplicationRunner {
     @Value("${firesafety.init.insert-sample-data:true}")
     private boolean insertSampleData;
 
-    public DatabaseInitializer(JdbcTemplate jdbcTemplate, DataSource dataSource) {
+    public DatabaseInitializer(JdbcTemplate jdbcTemplate, DataSource dataSource, SystemAccessMigration accessMigration) {
         this.jdbcTemplate = jdbcTemplate;
         this.dataSource = dataSource;
+        this.accessMigration = accessMigration;
     }
 
     @Override
@@ -67,10 +70,11 @@ public class DatabaseInitializer implements ApplicationRunner {
                 seedSampleData();
                 seedFacilityTopology();
             }
+            accessMigration.initialize();
             log.info("========== 数据库初始化完成 ==========");
         } catch (Exception e) {
-            // 初始化失败不应阻止应用启动：表可能已由人工建好，或数据库不可写。
             log.error("数据库初始化失败: {}", e.getMessage(), e);
+            throw new IllegalStateException("数据库和权限迁移未完成，停止启动", e);
         }
     }
 

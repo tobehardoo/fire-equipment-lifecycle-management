@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -40,6 +42,7 @@ public class PurchaseController {
     // ============================================================
 
     @Operation(summary = "创建采购申请")
+    @BusinessPermission("request.create")
     @PostMapping("/purchase-requests/create")
     @BusinessWrite({"safety_officer", "inspector", "purchaser"})
     public Result<PurchaseRequest> createRequest(@RequestBody PurchaseRequestCreateRequest request) {
@@ -48,6 +51,7 @@ public class PurchaseController {
     }
 
     @Operation(summary = "分页查询采购申请")
+    @BusinessPermission("request.view")
     @GetMapping("/purchase-requests/page")
     public Result<PageResult<PurchaseRequestView>> pageRequests(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -59,6 +63,7 @@ public class PurchaseController {
     }
 
     @Operation(summary = "批准采购申请")
+    @BusinessPermission("request.approve")
     @PostMapping("/purchase-requests/{id}/approve")
     @BusinessWrite("safety_officer")
     public Result<PurchaseRequest> approve(
@@ -67,6 +72,7 @@ public class PurchaseController {
     }
 
     @Operation(summary = "驳回采购申请")
+    @BusinessPermission("request.approve")
     @PostMapping("/purchase-requests/{id}/reject")
     @BusinessWrite("safety_officer")
     public Result<PurchaseRequest> reject(
@@ -76,6 +82,7 @@ public class PurchaseController {
     }
 
     @Operation(summary = "已批准的申请转采购单（幂等）")
+    @BusinessPermission("request.convert")
     @PostMapping("/purchase-requests/{id}/convert")
     @BusinessWrite("purchaser")
     public Result<PurchaseOrder> convert(
@@ -89,6 +96,7 @@ public class PurchaseController {
     // ============================================================
 
     @Operation(summary = "分页查询采购单")
+    @BusinessPermission("order.view")
     @GetMapping("/purchase-orders/page")
     public Result<PageResult<PurchaseOrder>> pageOrders(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -99,12 +107,14 @@ public class PurchaseController {
     }
 
     @Operation(summary = "查询采购单明细行")
+    @BusinessPermission("order.view")
     @GetMapping("/purchase-orders/{id}/lines")
     public Result<List<OrderLine>> lines(@Parameter(description = "采购单ID") @PathVariable Long id) {
         return Result.success(purchaseFlowService.lines(id));
     }
 
     @Operation(summary = "分页查询收货记录")
+    @BusinessPermission("order.view")
     @GetMapping("/purchase-orders/{id}/receipts")
     public Result<PageResult<PurchaseReceiptView>> receipts(
             @PathVariable Long id, @RequestParam(defaultValue = "1") long current,
@@ -113,6 +123,7 @@ public class PurchaseController {
     }
 
     @Operation(summary = "登记到货批次并将合格器材逐台入库")
+    @BusinessPermission("order.receive")
     @PostMapping("/purchase-orders/{id}/receive")
     @BusinessWrite("purchaser")
     public Result<Map<String, Object>> receive(

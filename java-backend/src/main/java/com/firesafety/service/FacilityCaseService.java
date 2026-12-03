@@ -1,6 +1,8 @@
 package com.firesafety.service;
 
 import com.firesafety.auth.BusinessActor;
+import com.firesafety.auth.BusinessAuthority;
+import com.firesafety.auth.BusinessScopeDirectory;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
@@ -26,6 +28,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -38,11 +41,14 @@ public class FacilityCaseService {
     private final JdbcTemplate jdbc;
     private final FacilityCaseQueries records;
     private final FacilityTopologyService topology;
+    private final BusinessScopeDirectory scopes;
 
-    public FacilityCaseService(JdbcTemplate jdbc, FacilityCaseQueries records, FacilityTopologyService topology) {
+    public FacilityCaseService(JdbcTemplate jdbc, FacilityCaseQueries records, FacilityTopologyService topology,
+                               BusinessScopeDirectory scopes) {
         this.jdbc = jdbc;
         this.records = records;
         this.topology = topology;
+        this.scopes = scopes;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -400,14 +406,8 @@ public class FacilityCaseService {
     }
 
     private List<Assignee> assigneesAt(long locationId) {
-        return jdbc.query("""
-                SELECT u.id, COALESCE(u.real_name,u.username) AS name, u.role
-                FROM app_user u JOIN placement_location p ON p.id = ? AND p.deleted = 0
-                WHERE u.deleted = 0 AND u.status = 1 AND u.role IN ('admin','safety_officer','inspector')
-                  AND (u.role = 'admin' OR NOT u.limit_to_buildings OR EXISTS (
-                    SELECT 1 FROM business_user_building_scope s WHERE s.user_id = u.id AND s.building = p.building
-                  )) ORDER BY u.id
-                """, (row, index) -> new Assignee(row.getLong("id"), row.getString("name"), row.getString("role")), locationId);
+        return scopes.assignees("facility.work", locationId).stream()
+                .map(user -> new Assignee(user.id(), user.name(), user.role())).toList();
     }
 
     private Version latest(Summary summary) {
@@ -465,14 +465,13 @@ public class FacilityCaseService {
             return List.of();
         }
         var result = new ArrayList<String>();
-        boolean safety = "admin".equals(actor.role()) || "safety_officer".equals(actor.role());
         boolean planned = "PLANNED".equals(summary.kind());
         boolean active = "ACTIVE".equals(summary.status());
         boolean open = "OPEN".equals(summary.status());
-        if (safety && "REPORTED".equals(summary.status())) {
+        if ("REPORTED".equals(summary.status())) {
             result.add("VERIFY");
         }
-        if (safety && (active || open)) {
+        if (active || open) {
             result.add("PLAN");
             if ("PENDING".equals(summary.approvalStatus())) {
                 result.add("APPROVE");
@@ -495,7 +494,9 @@ public class FacilityCaseService {
         if (assignment != null && summary.openImpactCount() > 0 && assignment.assigneeId() == actor.id()) {
             result.add("WORK");
         }
-        return List.copyOf(result);
+        return result.stream().filter(action -> BusinessAuthority.current().allows(
+                "facility." + (action.equals("CANCEL") ? "execute" : action.toLowerCase(Locale.ROOT)),
+                summary.scopeLocationId())).toList();
     }
 
     private void activate(long id, List<Candidate> impacts, LocalDateTime at) {

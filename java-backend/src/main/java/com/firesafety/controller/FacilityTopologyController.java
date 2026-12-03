@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessMemberRead;
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.Result;
@@ -34,42 +36,49 @@ public class FacilityTopologyController {
         this.topology = topology;
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping
     @BusinessMemberRead
     public Result<Catalog> catalog() {
         return Result.success(topology.catalog());
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/{systemId}")
     @BusinessMemberRead
     public Result<SystemDetail> detail(@PathVariable long systemId) {
         return Result.success(topology.detail(systemId));
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/{systemId}/candidates")
     @BusinessMemberRead
     public Result<List<CoverageCandidate>> candidates(@PathVariable long systemId, @RequestParam List<Long> circuitIds) {
         return Result.success(topology.candidates(systemId, circuitIds));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PostMapping
     @BusinessWrite
     public Result<FacilitySystem> createSystem(@Valid @RequestBody SystemInput input) {
         return Result.success(topology.createSystem(input.locationId(), input.code(), input.name()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PutMapping("/{systemId}")
     @BusinessWrite
     public Result<FacilitySystem> updateSystem(@PathVariable long systemId, @RequestBody LabelInput input) {
         return Result.success(topology.updateSystem(systemId, input.code(), input.name()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PostMapping("/{systemId}/circuits")
     @BusinessWrite
     public Result<Circuit> createCircuit(@PathVariable long systemId, @RequestBody LabelInput input) {
         return Result.success(topology.createCircuit(systemId, input.code(), input.name()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PutMapping("/{systemId}/circuits/{circuitId}")
     @BusinessWrite
     public Result<Circuit> updateCircuit(@PathVariable long systemId, @PathVariable long circuitId,
@@ -77,18 +86,21 @@ public class FacilityTopologyController {
         return Result.success(topology.updateCircuit(systemId, circuitId, input.code(), input.name()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PostMapping("/{systemId}/areas")
     @BusinessWrite
     public Result<Area> createArea(@PathVariable long systemId, @RequestBody AreaInput input) {
         return Result.success(topology.createArea(systemId, input.code(), input.name(), input.floor()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PutMapping("/{systemId}/areas/{areaId}")
     @BusinessWrite
     public Result<Area> updateArea(@PathVariable long systemId, @PathVariable long areaId, @RequestBody AreaInput input) {
         return Result.success(topology.updateArea(systemId, areaId, input.code(), input.name(), input.floor()));
     }
 
+    @BusinessPermission("facility.catalog.manage")
     @PutMapping("/{systemId}/circuits/{circuitId}/coverage")
     @BusinessWrite
     public Result<Circuit> replaceCoverage(@PathVariable long systemId, @PathVariable long circuitId,
