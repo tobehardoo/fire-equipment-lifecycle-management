@@ -23,6 +23,8 @@ mybatis-plus:
     map-underscore-to-camel-case: true
 
 firesafety:
+  public-display:
+    sample-enabled: ${PUBLIC_DISPLAY_SAMPLE_ENABLED:false}
   init:
     enabled: true
     insert-sample-data: true

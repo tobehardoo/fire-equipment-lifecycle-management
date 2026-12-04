@@ -86,6 +86,7 @@ services:
       FIRESAFETY_MCP_TOKEN: ${FIRESAFETY_MCP_TOKEN:?FIRESAFETY_MCP_TOKEN 未设置}
       FIRESAFETY_INIT_ENABLED: "true"
       FIRESAFETY_INIT_INSERT_SAMPLE_DATA: ${INSERT_SAMPLE_DATA:-false}
+      PUBLIC_DISPLAY_SAMPLE_ENABLED: ${PUBLIC_DISPLAY_SAMPLE_ENABLED:-false}
       TZ: ${TZ:-Asia/Shanghai}
     networks: [firesafety]
     logging: *default-logging

@@ -87,6 +87,8 @@ def build_python_env() -> dict[str, str]:
     environment = os.environ.copy()
     internal_token = environment.get("FIRESAFETY_MCP_TOKEN") or secrets.token_urlsafe(32)
     environment["FIRESAFETY_MCP_TOKEN"] = internal_token
+    # 本地统一启动器默认展示示例场景；云端 Compose 保持显式关闭。
+    environment.setdefault("PUBLIC_DISPLAY_SAMPLE_ENABLED", "true")
     # Python 和 LangGraph 会再次读取 .env，选择统一启动器已经分发的值。
     environment["FIRESAFETY_LAUNCH_MCP_TOKEN"] = internal_token
     environment["FIRESAFETY_AUTH_ORIGIN"] = f"http://{BACKEND_HOST}:{BACKEND_PORT}"

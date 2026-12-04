@@ -22,7 +22,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Real PostgreSQL projection and anonymous boundary, isolated from business databases. */
 @EnabledIfEnvironmentVariable(named = "PUBLIC_DISPLAY_TEST_URL", matches = ".+")
-@SpringBootTest(properties = {"firesafety.init.enabled=true", "firesafety.init.insert-sample-data=false"})
+@SpringBootTest(properties = {"firesafety.init.enabled=true", "firesafety.init.insert-sample-data=false",
+        "firesafety.public-display.sample-enabled=true"})
 @AutoConfigureMockMvc
 @Transactional
 class PublicDisplayPostgresTest {

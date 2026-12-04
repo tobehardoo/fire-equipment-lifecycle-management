@@ -59,6 +59,7 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 - `POSTGRES_PASSWORD`（自行生成，可 `openssl rand -base64 24`）
 - `FIRESAFETY_MCP_TOKEN`（生成独立随机密钥，只供应用容器内部使用）
 - `OPEN_SANDBOX_API_KEY`（先在 3.4 生成）
+- `PUBLIC_DISPLAY_SAMPLE_ENABLED` 默认 `false`；只有审定全部楼栋名称可公开后才能设为 `true`。模型场景发布功能完成前，不应把示例楼栋列表视作已发布内容。
 
 `DEEPSEEK_*` 与 `MODELSCOPE_*` 可用作部署默认值。应用启动后，管理员可登录 Agent，在「API 设置」填写 DeepSeek API Key 和模型名称，并按需配置搜索、图表 MCP 的地址和魔搭令牌。设置页可独立测试连接，读取时只返回凭据是否已配置。部署管理员如果在页面更新配置，请将 `runtime` 卷内的 `agent-connection-settings.json` 与部署 `.env` 一样作为凭据文件保护。
 
