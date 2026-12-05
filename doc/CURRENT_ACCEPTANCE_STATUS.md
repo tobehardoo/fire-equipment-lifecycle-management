@@ -23,3 +23,4 @@
 | 1 | 后台改为只注册实际使用的 Ant Design Vue 组件。生产入口从 1,558.39 kB 降至 893.23 kB（gzip 485.63 → 282.16 kB）；类型检查、56 项测试、构建及独立 Edge 工作台回归通过。 | `perf(admin): register only used ui components` | 仍有超过 500 kB 的包；下一轮拆分公开大屏的初始三维代码。 |
 | 2 | 大屏把 WebGL 改为有场景才加载，指标与楼栋索引不等待三维模块。生产入口从 734.32 kB 降至 75.28 kB（gzip 197.27 → 30.44 kB）；类型检查、6 项测试、构建及 Edge 四场景（无模型、示例、发布模型、模块失败回退）通过。 | `perf(display): defer 3d rendering modules` | Three.js 的按需包仍超过 500 kB；真实 GLB 和目标 ECS 尚未实测。下一轮验收窄屏扫码入口。 |
 | 3 | Edge 390 像素触屏模拟通过：服务端生成实际二维码 PNG，扫码解码得到正确器材，巡检清单填写并提交，历史包含对应记录；页面无横向溢出。验收脚本可复跑。 | `test(mobile): verify narrow qr inspection workflow` | 不代替实际手机摄像头；下一轮在独立环境实测 GLB 上传大小的边界。 |
+| 4 | 独立 PostgreSQL 实测 16 MiB multipart 上传、下载哈希、超出 4 字节拒绝，以及归档后配额恢复且不能下载。验收脚本可复跑。 | `test(scene): verify multipart capacity boundary` | 样例不验证真实网格或 ECS；下一轮补真实浏览器的 A 楼只读、B 楼可审批及撤权复验。 |
