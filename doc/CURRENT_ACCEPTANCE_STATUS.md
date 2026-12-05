@@ -27,6 +27,7 @@
 | 5 | 真实 Edge 与隔离 PostgreSQL：同账号 A 楼只读且写接口拒绝，B 楼审批成功；撤去 B 楼审批任职后，同一会话立即被拒绝，刷新后保留读取但不显示审批。 | `test(access): verify cross-building roles in browser` | 立即启动最近五轮严格审核；指定预发布仍需独立复演。 |
 | 6 | Ubuntu WSL 使用 `edd7a88` 的干净仓库快照与 `requirements.txt` 锁定依赖，在 Linux 原生临时目录验证两个真实符号链接用例 2/2；全量 Python 305 例中 304 通过，唯一跳过的 Windows 进程树清理在 Windows 专项通过（`test_start_web` 10/10）。运行未连接原库或外部 Agent，临时目录已清理。 | `docs: verify Linux symlink acceptance` | 平台互补验证结束。继续检查独立刷新时的公开大屏数据归属。 |
 | 7 | 修复大屏在场景与指标暂不同步时把园区总数当楼栋数据，以及旧响应覆盖新响应的问题。大屏 8/8、类型检查及生产构建通过；Edge 用生产包与合成接口验证自动轮播、刷新恢复、旧数据提示和返回全景。 | `fix(display): preserve snapshot scope and refresh order` | 浏览器测试不替代真实园区、手机真机、预发布及 ECS 验收；按原计划进入外部证据阶段。 |
+| 8 | 使用全新 PostgreSQL 16.13 与实际 Java、认证和 Edge，上传合成双节点园区 GLB；拒绝重复节点，保存后公开场景未变，刷新仍保留两栋绑定，发布 `release-1` 后匿名文件 SHA-256 一致，大屏可选楼。临时库和服务已清理。 | `test(scene): verify campus publishing in browser` | 仍需真实园区模型、实际楼栋映射与目标 ECS；下一轮检查预发布权限迁移的可复验边界。 |
 
 ### 第 5 轮后的严格审核
 

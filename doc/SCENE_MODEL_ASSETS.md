@@ -51,3 +51,7 @@
 对本机回环入口后面的独立演示库，复用验收手册的 `FIRESAFETY_QA_BASE_URL`、演示管理员变量并显式设置 `FIRESAFETY_QA_ALLOW_WRITES=isolated-demo-db`，运行 `python -B tests/e2e_scene_model_capacity.py`。脚本只清理自己新建的测试资产，不发布场景。
 
 2026-12-05：16 MiB 的自包含 GLB 通过 multipart 上传，下载的 SHA-256 一致；16 MiB + 4 字节被拒且没有增加使用量；停用并归档测试文件后，使用量回到基线且二进制无法再下载。样本是填充的三角形，不能代替真实园区的网格、纹理和 ECS 测试。
+
+### 园区双节点浏览器复验
+
+在全新一次性 PostgreSQL 演示库中播种两栋楼，启用示例场景并确保没有发布版本。设置 `FIRESAFETY_QA_ALLOW_WRITES=isolated-demo-db`、管理员账号/密码及浏览器工具路径，同源后台入口用 `FIRESAFETY_QA_BASE_URL`，公开大屏入口用 `FIRESAFETY_QA_DISPLAY_URL`，两者为不同的回环端口并连接同一演示业务库。运行 `node tests/e2e_campus_scene_browser.cjs`。脚本会真实发布新库的首个版本，测试后销毁该临时库；绝不能指向日常库。合成双节点模型不替代真实外观、空间位置或 ECS 性能验收。
