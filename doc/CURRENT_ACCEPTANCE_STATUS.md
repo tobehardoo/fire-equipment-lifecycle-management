@@ -25,6 +25,7 @@
 | 3 | Edge 390 像素触屏模拟通过：服务端生成实际二维码 PNG，扫码解码得到正确器材，巡检清单填写并提交，历史包含对应记录；页面无横向溢出。验收脚本可复跑。 | `test(mobile): verify narrow qr inspection workflow` | 不代替实际手机摄像头；下一轮在独立环境实测 GLB 上传大小的边界。 |
 | 4 | 独立 PostgreSQL 实测 16 MiB multipart 上传、下载哈希、超出 4 字节拒绝，以及归档后配额恢复且不能下载。验收脚本可复跑。 | `test(scene): verify multipart capacity boundary` | 样例不验证真实网格或 ECS；下一轮补真实浏览器的 A 楼只读、B 楼可审批及撤权复验。 |
 | 5 | 真实 Edge 与隔离 PostgreSQL：同账号 A 楼只读且写接口拒绝，B 楼审批成功；撤去 B 楼审批任职后，同一会话立即被拒绝，刷新后保留读取但不显示审批。 | `test(access): verify cross-building roles in browser` | 立即启动最近五轮严格审核；指定预发布仍需独立复演。 |
+| 6 | Ubuntu WSL 使用 `edd7a88` 的干净仓库快照与 `requirements.txt` 锁定依赖，在 Linux 原生临时目录验证两个真实符号链接用例 2/2；全量 Python 305 例中 304 通过，唯一跳过的 Windows 进程树清理在 Windows 专项通过（`test_start_web` 10/10）。运行未连接原库或外部 Agent，临时目录已清理。 | `docs: verify Linux symlink acceptance` | 平台互补验证结束。继续检查独立刷新时的公开大屏数据归属。 |
 
 ### 第 5 轮后的严格审核
 
@@ -32,5 +33,3 @@
 - **运行复查**：Java 132/132（包括专用 PostgreSQL 权限、系统管理和大屏测试）；前端 155/155、三端类型检查与生产构建通过；Python 303 通过、2 项因 Windows 无符号链接权限跳过；两种 Compose 配置校验通过。
 - **真实浏览器／接口复验**：工作台、窄屏扫码、跨楼授权撤销、16 MiB 上传边界全部复跑通过；生产大屏复跑无模型、合成示例、合成发布 GLB 和渲染模块失败四种状态，模块失败不影响楼栋索引。
 - **结论**：本机范围未发现阻断性回归。大包告警仍存在；不得把本机测试当作指定预发布、真实园区、ECS 性能或手机摄像头验收。真实 Agent 评测和 Apple Design 未验收。下轮优先补跑 Windows 跳过的符号链接用例。
-
-**第 6 轮尝试（未计完成）：** 两项符号链接用例在 Windows 因系统权限跳过。已尝试在独立 Linux 容器准备锁定依赖，但在等待窗口内未下载完，未进入测试；临时容器和依赖卷已清理。后续在已有项目依赖的 Linux 环境补跑，不记为通过。
