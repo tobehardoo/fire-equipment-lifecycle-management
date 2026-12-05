@@ -6,6 +6,7 @@ import com.firesafety.common.PageResult;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,9 @@ public class SceneModelAssetService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final GlbInspector inspector;
+
+    @Value("${firesafety.scene-model.total-byte-limit:268435456}")
+    private long totalByteLimit;
 
     public SceneModelAssetService(JdbcTemplate jdbc, ObjectMapper mapper, GlbInspector inspector) {
         this.jdbc = jdbc;
@@ -68,6 +72,12 @@ public class SceneModelAssetService {
         } catch (IOException failure) {
             throw new IllegalStateException("无法序列化模型节点", failure);
         }
+        lockCapacity();
+        long usedBytes = usedBytes();
+        if (totalByteLimit <= 0) throw new IllegalStateException("模型资产总容量配置必须大于零");
+        if (usedBytes > totalByteLimit - content.length) {
+            throw new BusinessException(ResultCode.BUSINESS_ERROR, "模型资产总容量不足，请归档未引用的停用模型");
+        }
         long id = jdbc.queryForObject("""
                 INSERT INTO scene_model_asset(name,scene_type,original_filename,byte_length,sha256,nodes,mesh_count,uploaded_by)
                 VALUES (?,?,?,?,?,?::jsonb,?,?) RETURNING id
@@ -75,6 +85,26 @@ public class SceneModelAssetService {
                 inspection.meshCount(), actorId);
         jdbc.update("INSERT INTO scene_model_blob(asset_id,content) VALUES (?,?)", id, content);
         return get(id);
+    }
+
+    @Transactional(readOnly = true)
+    public Usage usage() {
+        return new Usage(usedBytes(), totalByteLimit);
+    }
+
+    private long usedBytes() {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(a.byte_length),0) FROM scene_model_blob b
+                JOIN scene_model_asset a ON a.id=b.asset_id
+                """, Long.class);
+    }
+
+    private void lockSceneReferences() {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(739163841)", Object.class);
+    }
+
+    private void lockCapacity() {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(739163842)", Object.class);
     }
 
     @Transactional(readOnly = true)
@@ -89,7 +119,8 @@ public class SceneModelAssetService {
         }
         List<Summary> records = jdbc.query("""
                 SELECT id,name,scene_type,original_filename,byte_length,sha256,
-                       jsonb_array_length(nodes) AS node_count,mesh_count,enabled,uploaded_by,created_at,updated_at
+                       jsonb_array_length(nodes) AS node_count,mesh_count,enabled,uploaded_by,
+                       created_at,updated_at,archived_at,archived_by
                 FROM scene_model_asset ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?
                 """, (rs, row) -> summary(rs), size, offset);
         return PageResult.of(current, size, total, records);
@@ -100,7 +131,7 @@ public class SceneModelAssetService {
         try {
             return jdbc.queryForObject("""
                     SELECT id,name,scene_type,original_filename,byte_length,sha256,nodes::text AS nodes,
-                           mesh_count,enabled,uploaded_by,created_at,updated_at
+                           mesh_count,enabled,uploaded_by,created_at,updated_at,archived_at,archived_by
                     FROM scene_model_asset WHERE id=?
                     """, (rs, row) -> asset(rs), id);
         } catch (EmptyResultDataAccessException missing) {
@@ -113,7 +144,7 @@ public class SceneModelAssetService {
         try {
             return jdbc.queryForObject("""
                     SELECT b.content FROM scene_model_blob b JOIN scene_model_asset a ON a.id=b.asset_id
-                    WHERE a.id=?
+                    WHERE a.id=? AND a.archived_at IS NULL
                     """, byte[].class, id);
         } catch (EmptyResultDataAccessException missing) {
             throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
@@ -122,10 +153,37 @@ public class SceneModelAssetService {
 
     @Transactional
     public Asset setEnabled(long id, boolean enabled) {
-        if (jdbc.update("UPDATE scene_model_asset SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        lockSceneReferences();
+        if (jdbc.update("UPDATE scene_model_asset SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND archived_at IS NULL",
                 enabled, id) != 1) {
+            Asset asset = get(id);
+            if (asset.archivedAt() != null) throw invalid("已归档模型不能启用或停用");
             throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
         }
+        return get(id);
+    }
+
+    @Transactional
+    public Asset archive(long id, Long actorId) {
+        if (actorId == null) throw new BusinessException(ResultCode.UNAUTHORIZED, "请使用已绑定的业务身份");
+        // Share the lock with draft, publication, and enable/disable changes.
+        lockSceneReferences();
+        lockCapacity();
+        Asset asset = get(id);
+        if (asset.archivedAt() != null) return asset;
+        if (asset.enabled()) throw invalid("请先停用模型资产再归档");
+        boolean referenced = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM scene_composition_draft WHERE asset_id=?)
+                    OR EXISTS(SELECT 1 FROM scene_composition_publication WHERE asset_id=?)
+                """, Boolean.class, id, id));
+        if (referenced) throw invalid("模型已被草稿或发布版本引用，不能归档");
+        if (jdbc.update("DELETE FROM scene_model_blob WHERE asset_id=?", id) != 1) {
+            throw new IllegalStateException("模型资产文件缺失，归档已取消");
+        }
+        jdbc.update("""
+                UPDATE scene_model_asset SET archived_at=CURRENT_TIMESTAMP,archived_by=?,updated_at=CURRENT_TIMESTAMP
+                WHERE id=?
+                """, actorId, id);
         return get(id);
     }
 
@@ -140,7 +198,9 @@ public class SceneModelAssetService {
                 rs.getString("original_filename"), rs.getInt("byte_length"), rs.getString("sha256").strip(),
                 nodes, rs.getInt("mesh_count"), rs.getBoolean("enabled"),
                 rs.getObject("uploaded_by", Long.class), rs.getTimestamp("created_at").toLocalDateTime(),
-                rs.getTimestamp("updated_at").toLocalDateTime());
+                rs.getTimestamp("updated_at").toLocalDateTime(),
+                rs.getTimestamp("archived_at") == null ? null : rs.getTimestamp("archived_at").toLocalDateTime(),
+                rs.getObject("archived_by", Long.class));
     }
 
     private Summary summary(ResultSet rs) throws SQLException {
@@ -148,7 +208,9 @@ public class SceneModelAssetService {
                 rs.getString("original_filename"), rs.getInt("byte_length"), rs.getString("sha256").strip(),
                 rs.getInt("node_count"), rs.getInt("mesh_count"), rs.getBoolean("enabled"),
                 rs.getObject("uploaded_by", Long.class), rs.getTimestamp("created_at").toLocalDateTime(),
-                rs.getTimestamp("updated_at").toLocalDateTime());
+                rs.getTimestamp("updated_at").toLocalDateTime(),
+                rs.getTimestamp("archived_at") == null ? null : rs.getTimestamp("archived_at").toLocalDateTime(),
+                rs.getObject("archived_by", Long.class));
     }
 
     private static String sha256(byte[] content) {
@@ -165,8 +227,11 @@ public class SceneModelAssetService {
 
     public record Asset(long id, String name, String sceneType, String originalFilename, int byteLength,
                         String sha256, List<GlbInspector.NodeInfo> nodes, int meshCount, boolean enabled,
-                        Long uploadedBy, LocalDateTime createdAt, LocalDateTime updatedAt) {}
+                        Long uploadedBy, LocalDateTime createdAt, LocalDateTime updatedAt,
+                        LocalDateTime archivedAt, Long archivedBy) {}
     public record Summary(long id, String name, String sceneType, String originalFilename, int byteLength,
                           String sha256, int nodeCount, int meshCount, boolean enabled,
-                          Long uploadedBy, LocalDateTime createdAt, LocalDateTime updatedAt) {}
+                          Long uploadedBy, LocalDateTime createdAt, LocalDateTime updatedAt,
+                          LocalDateTime archivedAt, Long archivedBy) {}
+    public record Usage(long usedBytes, long limitBytes) {}
 }

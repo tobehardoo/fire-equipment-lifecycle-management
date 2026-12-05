@@ -16,6 +16,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,11 +37,14 @@ class SceneModelAccessTest {
     @Test
     void anonymousAndBusinessOnlyAccountsCannotReadPrivateGlb() throws Exception {
         mvc.perform(get("/api/scene-models/1/file")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/scene-models/1/archive")).andExpect(status().isUnauthorized());
         BusinessActor viewer = new BusinessActor(7L, "inspector");
         when(sessions.resolve("session=viewer")).thenReturn(viewer);
         when(scopes.authority(viewer)).thenReturn(BusinessAuthority.fromGrants(List.of(
                 new BusinessAuthority.Grant("equipment.view", false, true, null))));
         mvc.perform(get("/api/scene-models/1/file").header("Cookie", "session=viewer"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/scene-models/1/archive").header("Cookie", "session=viewer"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(assets);
     }

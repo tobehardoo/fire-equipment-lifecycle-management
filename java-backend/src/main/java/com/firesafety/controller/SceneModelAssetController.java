@@ -44,6 +44,13 @@ public class SceneModelAssetController {
 
     @BusinessPermission("lobby.model.manage")
     @BusinessAdminRead
+    @GetMapping("/usage")
+    public Result<SceneModelAssetService.Usage> usage() {
+        return Result.success(assets.usage());
+    }
+
+    @BusinessPermission("lobby.model.manage")
+    @BusinessAdminRead
     @GetMapping("/{id}")
     public Result<SceneModelAssetService.Asset> detail(@PathVariable long id) {
         return Result.success(assets.get(id));
@@ -82,6 +89,13 @@ public class SceneModelAssetController {
     @PutMapping("/{id}/enabled")
     public Result<SceneModelAssetService.Asset> enabled(@PathVariable long id, @Valid @RequestBody EnabledChange change) {
         return Result.success(assets.setEnabled(id, change.enabled()));
+    }
+
+    @BusinessPermission("lobby.model.manage")
+    @BusinessWrite
+    @PostMapping("/{id}/archive")
+    public Result<SceneModelAssetService.Asset> archive(@PathVariable long id) {
+        return Result.success(assets.archive(id, BusinessActor.currentId()));
     }
 
     public record EnabledChange(@NotNull Boolean enabled) {}

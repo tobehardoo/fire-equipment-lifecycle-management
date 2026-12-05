@@ -15,8 +15,11 @@ export interface SceneModelAsset {
   uploadedBy: number | null;
   createdAt: string;
   updatedAt: string;
+  archivedAt: string | null;
+  archivedBy: number | null;
 }
 export interface SceneModelDetail extends Omit<SceneModelAsset, "nodeCount"> { nodes: SceneModelNode[] }
+export interface SceneModelUsage { usedBytes: number; limitBytes: number }
 
 const base = "/api/scene-models";
 
@@ -26,6 +29,7 @@ export const sceneTypes = () => requestResult<Array<{ key: string; label: string
 
 export const listSceneModels = (current = 1) =>
   requestResult<PageResult<SceneModelAsset>>(`${base}?current=${current}&size=20`);
+export const getSceneModelUsage = () => requestResult<SceneModelUsage>(`${base}/usage`);
 
 export const getSceneModel = (id: number) => requestResult<SceneModelDetail>(`${base}/${id}`);
 
@@ -41,6 +45,8 @@ export const setSceneModelEnabled = (id: number, enabled: boolean) =>
   requestResult<SceneModelDetail>(`${base}/${id}/enabled`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
   });
+export const archiveSceneModel = (id: number) =>
+  requestResult<SceneModelDetail>(`${base}/${id}/archive`, { method: "POST" });
 
 export async function fetchSceneModelFile(id: number): Promise<Blob> {
   const response = await fetch(`${base}/${id}/file`, { credentials: "same-origin", cache: "no-store" });

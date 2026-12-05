@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS scene_model_asset (
     created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE scene_model_asset ADD COLUMN IF NOT EXISTS archived_at timestamp;
+ALTER TABLE scene_model_asset ADD COLUMN IF NOT EXISTS archived_by bigint REFERENCES app_user(id);
 CREATE INDEX IF NOT EXISTS idx_scene_model_asset_created ON scene_model_asset(created_at DESC, id DESC);
 
 -- Keep binary content out of the metadata query used by the management list.

@@ -28,3 +28,5 @@ firesafety:
   init:
     enabled: true
     insert-sample-data: true
+  scene-model:
+    total-byte-limit: ${FIRESAFETY_SCENE_MODEL_TOTAL_BYTE_LIMIT:268435456}

@@ -18,6 +18,7 @@ const asset: models.SceneModelDetail = {
   ],
   meshCount: 1, enabled: true, uploadedBy: 1, createdAt: "2026-12-05T10:00:00",
   updatedAt: "2026-12-05T10:00:00",
+  archivedAt: null, archivedBy: null,
 };
 const binding: composition.SceneBinding = {
   building: "甲楼", nodeIndex: 0, x: 0, y: 0, z: 0, rotationY: 0, scale: 1,

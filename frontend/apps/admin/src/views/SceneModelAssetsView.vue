@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from "vue";
-import { fetchSceneModelFile, getSceneModel, listSceneModels, sceneTypes, setSceneModelEnabled, uploadSceneModel,
-  type SceneModelAsset, type SceneModelDetail } from "../api/sceneModels";
+import { archiveSceneModel, fetchSceneModelFile, getSceneModel, getSceneModelUsage, listSceneModels,
+  sceneTypes, setSceneModelEnabled, uploadSceneModel,
+  type SceneModelAsset, type SceneModelDetail, type SceneModelUsage } from "../api/sceneModels";
 
 const SceneModelPreview = defineAsyncComponent(() => import("../components/SceneModelPreview.vue"));
 const SceneCompositionEditor = defineAsyncComponent(() => import("../components/SceneCompositionEditor.vue"));
@@ -10,6 +11,7 @@ const assets = ref<SceneModelAsset[]>([]);
 const types = ref<Array<{ key: string; label: string }>>([]);
 const current = ref(1);
 const pages = ref(0);
+const usage = ref<SceneModelUsage | null>(null);
 const selectedId = ref<number | null>(null);
 const detail = ref<SceneModelDetail | null>(null);
 const selected = computed(() => assets.value.find((item) => item.id === selectedId.value) ?? detail.value);
@@ -33,8 +35,9 @@ onMounted(async () => {
 async function load(page = current.value) {
   listBusy.value = true;
   try {
-    const result = await listSceneModels(page);
+    const [result, latestUsage] = await Promise.all([listSceneModels(page), getSceneModelUsage()]);
     assets.value = result.records;
+    usage.value = latestUsage;
     current.value = result.current;
     pages.value = result.pages;
     if (selectedId.value !== null && !assets.value.some((item) => item.id === selectedId.value)) {
@@ -82,7 +85,7 @@ async function select(asset: SceneModelAsset) {
 }
 
 async function toggle(asset: SceneModelAsset) {
-  if (busy.value) return;
+  if (busy.value || asset.archivedAt) return;
   if (asset.enabled && !window.confirm(`停用“${asset.name}”？它将不能用于后续场景发布。`)) return;
   busy.value = true; error.value = ""; notice.value = "";
   try {
@@ -93,6 +96,19 @@ async function toggle(asset: SceneModelAsset) {
     if (selectedId.value === updated.id) detail.value = updated;
     notice.value = updated.enabled ? "模型已启用。" : "模型已停用。";
   } catch (cause) { error.value = cause instanceof Error ? cause.message : "无法更新模型状态"; }
+  finally { busy.value = false; }
+}
+
+async function archive(asset: SceneModelAsset) {
+  if (busy.value || asset.enabled || asset.archivedAt) return;
+  if (!window.confirm(`归档“${asset.name}”？原始 GLB 文件将永久移除，不能恢复。只有未被草稿或历史发布版本引用的资产才能归档。`)) return;
+  busy.value = true; error.value = ""; notice.value = "";
+  try {
+    const archived = await archiveSceneModel(asset.id);
+    await load(current.value);
+    if (selectedId.value === archived.id) detail.value = archived;
+    notice.value = "模型文件已归档并释放容量；名称、哈希和操作记录仍保留。";
+  } catch (cause) { error.value = cause instanceof Error ? cause.message : "归档失败"; }
   finally { busy.value = false; }
 }
 
@@ -111,6 +127,7 @@ async function download(asset: SceneModelAsset) {
 }
 
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+const formatQuota = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 const typeLabel = (key: string) => types.value.find((item) => item.key === key)?.label ?? key;
 </script>
 
@@ -139,6 +156,11 @@ const typeLabel = (key: string) => types.value.find((item) => item.key === key)?
         <h2 id="model-list-title">模型资产</h2>
         <button type="button" :disabled="listBusy" @click="load()">刷新</button>
       </div>
+      <div v-if="usage" class="capacity" role="status">
+        <span>模型存储 {{ formatQuota(usage.usedBytes) }} / {{ formatQuota(usage.limitBytes) }}</span>
+        <progress :value="usage.usedBytes" :max="Math.max(usage.limitBytes, 1)" aria-label="模型存储使用量" />
+        <span>归档未引用的停用模型可释放容量。</span>
+      </div>
       <p v-if="listBusy" role="status">正在读取模型资产…</p>
       <p v-else-if="!assets.length">尚未导入模型。</p>
       <div v-else class="table-scroll">
@@ -149,12 +171,13 @@ const typeLabel = (key: string) => types.value.find((item) => item.key === key)?
               <td>{{ asset.name }}</td><td>{{ typeLabel(asset.sceneType) }}</td>
               <td>{{ asset.originalFilename }}<small>{{ formatSize(asset.byteLength) }}</small></td>
               <td>{{ asset.nodeCount }} / {{ asset.meshCount }}</td>
-              <td>{{ asset.enabled ? "已启用" : "已停用" }}</td>
+              <td>{{ asset.archivedAt ? "已归档" : asset.enabled ? "已启用" : "已停用" }}</td>
               <td>{{ asset.createdAt.replace("T", " ").slice(0, 16) }}</td>
               <td class="row-actions">
-                <button type="button" @click="select(asset)">预览</button>
-                <button type="button" @click="download(asset)">下载</button>
-                <button type="button" :disabled="busy" @click="toggle(asset)">{{ asset.enabled ? "停用" : "启用" }}</button>
+                <button type="button" @click="select(asset)">{{ asset.archivedAt ? "详情" : "预览" }}</button>
+                <button type="button" :disabled="!!asset.archivedAt" @click="download(asset)">下载</button>
+                <button type="button" :disabled="busy || !!asset.archivedAt" @click="toggle(asset)">{{ asset.enabled ? "停用" : "启用" }}</button>
+                <button type="button" :disabled="busy || asset.enabled || !!asset.archivedAt" @click="archive(asset)">归档</button>
               </td>
             </tr>
           </tbody>
@@ -170,7 +193,8 @@ const typeLabel = (key: string) => types.value.find((item) => item.key === key)?
     <section class="model-card" aria-labelledby="model-preview-title">
       <h2 id="model-preview-title">模型预览</h2>
       <p v-if="selected" class="explain">{{ selected.name }} · {{ selected.originalFilename }} · SHA-256 {{ selected.sha256 }}</p>
-      <SceneModelPreview v-if="selectedId !== null" :asset-id="selectedId" />
+      <SceneModelPreview v-if="selectedId !== null && !selected?.archivedAt" :asset-id="selectedId" />
+      <p v-else-if="selected?.archivedAt" class="explain">文件已归档，保留资产元数据供审计，无法继续预览或发布。</p>
       <p v-else class="explain">选择模型以预览。</p>
       <template v-if="detail">
         <h3>节点清单</h3>
@@ -201,6 +225,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .model-alert { color: var(--risk-over); background: color-mix(in srgb, var(--risk-over) 8%, white); }
 .model-notice { color: var(--color-brand-strong); background: var(--color-brand-soft); }
 .section-heading { display: flex; align-items: center; justify-content: space-between; }
+.capacity { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 14px; color: var(--color-ink-3); font-size: var(--text-sm); }
+.capacity progress { width: min(260px, 100%); height: 10px; accent-color: var(--color-brand); }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 th, td { padding: 10px 8px; border-bottom: 1px solid var(--color-line); text-align: left; white-space: nowrap; }
