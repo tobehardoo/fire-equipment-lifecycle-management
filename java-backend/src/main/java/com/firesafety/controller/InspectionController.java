@@ -46,9 +46,10 @@ public class InspectionController {
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "器材ID") @RequestParam(required = false) Long itemId,
-            @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result) {
+            @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result,
+            @RequestParam(required = false) Long todoId) {
         Page<InspectionRecord> page = new Page<>(current, size);
-        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result)));
+        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result, todoId)));
     }
 
     @Operation(summary = "获取单条巡检记录")

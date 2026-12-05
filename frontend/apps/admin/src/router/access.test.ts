@@ -51,7 +51,7 @@ it("uses a permitted landing page when a legacy admin lacks the requested page p
   });
   const router = routerForPermissions();
   await router.push("/equipment-setup");
-  expect(router.currentRoute.value.path).toBe("/purchase-requests");
+  expect(router.currentRoute.value.path).toBe("/purchase-workbench");
 });
 
 it("keeps the model asset page behind its dedicated platform permission", async () => {

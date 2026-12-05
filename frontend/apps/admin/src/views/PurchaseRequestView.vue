@@ -16,6 +16,8 @@ import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import TablePager from "../components/TablePager.vue";
 
+const props = defineProps<{ createOnly?: boolean }>();
+const emit = defineEmits<{ created: [request: PurchaseRequestView] }>();
 const { can } = useRole();
 const [messageApi, messageHolder] = message.useMessage();
 const route = inject(routeLocationKey, null);
@@ -53,12 +55,12 @@ const columns = [
 ];
 
 onMounted(async () => {
-  await load();
+  if (!props.createOnly) await load();
   try {
     const options = await loadOptions(true);
     models.value = options.models;
     locations.value = options.locations;
-    await openCoverageDraft();
+    if (!props.createOnly) await openCoverageDraft();
   } catch (cause) {
     messageApi.error(cause instanceof Error ? cause.message : "无法载入采购选项");
   }
@@ -118,7 +120,7 @@ async function submit() {
   if (!canSubmit.value || form.modelId == null || !can("request.create")) return;
   dialog.loading = true;
   try {
-    await createRequest({
+    const created = await createRequest({
       modelId: form.modelId,
       quantity: form.quantity,
       reason: form.reason,
@@ -127,7 +129,8 @@ async function submit() {
     });
     dialog.open = false;
     messageApi.success("申请已提交，等待审批");
-    await load();
+    emit("created", created);
+    if (!props.createOnly) await load();
   } catch (cause) {
     messageApi.error(cause instanceof Error ? cause.message : "提交失败");
   } finally {
@@ -143,19 +146,19 @@ function timeText(value?: string | null) {
 <template>
   <section>
     <div class="toolbar">
-      <a-select v-model:value="query.status" placeholder="申请状态" allow-clear style="width: 150px"
+      <template v-if="!createOnly"><a-select v-model:value="query.status" placeholder="申请状态" allow-clear style="width: 150px"
         @clear="query.status = null">
         <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
       </a-select>
       <a-button type="primary" ghost @click="search()">查询</a-button>
       <a-button type="link" @click="reset()">重置</a-button>
-      <span class="spacer"></span>
+      <span class="spacer"></span></template>
       <a-button v-if="can('request.create')" type="primary" @click="openCreate">发起采购申请</a-button>
     </div>
 
     <p v-if="error" class="error">{{ error }}</p>
 
-    <div class="table-wrap">
+    <div v-if="!createOnly" class="table-wrap">
       <a-table :columns="columns" :data-source="rows" :loading="loading" :pagination="false"
         :scroll="{ x: 'max-content' }" row-key="id">
         <template #bodyCell="{ column, record }">
@@ -172,7 +175,7 @@ function timeText(value?: string | null) {
       </a-table>
     </div>
 
-    <TablePager :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
+    <TablePager v-if="!createOnly" :total="total" :current="page" :page-size="size" @page="goPage" @size="changeSize" />
 
     <a-modal v-model:open="dialog.open" title="发起采购申请" :width="460" :mask-closable="false">
       <a-form layout="vertical">

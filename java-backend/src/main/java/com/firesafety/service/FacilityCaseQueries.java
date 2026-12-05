@@ -60,7 +60,7 @@ class FacilityCaseQueries {
         this.topology = topology;
     }
 
-    PageResult<Summary> page(String building, String kind, long current, long size) {
+    PageResult<Summary> page(String building, String kind, String stage, long current, long size) {
         var scope = BusinessDataScope.current();
         if (scope.restricted() && scope.locationIds().isEmpty()) {
             return PageResult.of(current, size, 0L, List.of());
@@ -77,6 +77,30 @@ class FacilityCaseQueries {
         }
         if (kind != null) {
             filters += " AND c.kind = :kind";
+        }
+        if (stage != null) {
+            filters += switch (stage) {
+                case "INTAKE" -> " AND c.status = 'REPORTED'";
+                case "PLAN" -> """
+                         AND (c.status = 'OPEN' OR (c.status = 'ACTIVE'
+                         AND NOT EXISTS (SELECT 1 FROM facility_case_plan phase_plan
+                           WHERE phase_plan.case_id = c.id AND phase_plan.version = c.latest_version
+                           AND phase_plan.status = 'APPROVED')))
+                        """;
+                case "WORK" -> """
+                         AND c.status = 'ACTIVE' AND EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                           WHERE phase_impact.case_id = c.id
+                           AND phase_impact.status IN ('ACTIVE', 'REINSPECTION_FAILED'))
+                        """;
+                case "RESTORE" -> """
+                         AND (c.status IN ('CLOSED', 'CANCELLED') OR (c.status = 'ACTIVE'
+                         AND (EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                           WHERE phase_impact.case_id = c.id AND phase_impact.status = 'REINSPECTION_PASSED')
+                         OR NOT EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                           WHERE phase_impact.case_id = c.id AND phase_impact.status <> 'RESTORED'))))
+                        """;
+                default -> throw new IllegalArgumentException("Unknown facility stage");
+            };
         }
         Long total = named.queryForObject("SELECT count(*) FROM facility_case c" + filters, params, Long.class);
         List<Summary> rows = named.query("SELECT " + SUMMARY_FIELDS + SUMMARY_FROM + filters

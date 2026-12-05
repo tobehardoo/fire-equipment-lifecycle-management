@@ -115,9 +115,13 @@ class FacilityCasePostgresTest {
         var reported = report(demo);
         long id = reported.summary().id();
         assertThat(area(demo.east()).openCount()).isZero();
+        assertThat(cases.page(null, "FAULT", "INTAKE", 1, 100).getRecords()).extracting(Summary::id).contains(id);
 
         var verified = cases.verify(id, new VerifyRequest(selected(reported.candidates()), "现场核实"), demo.supervisor());
         assertThat(verified.summary().approvalStatus()).isEqualTo("UNSUBMITTED");
+        assertThat(cases.page(null, "FAULT", "INTAKE", 1, 100).getRecords()).extracting(Summary::id).doesNotContain(id);
+        assertThat(cases.page(null, "FAULT", "PLAN", 1, 100).getRecords()).extracting(Summary::id).contains(id);
+        assertThat(cases.page(null, "FAULT", "WORK", 1, 100).getRecords()).extracting(Summary::id).contains(id);
         assertThat(area(demo.east()).openCount()).isEqualTo(2);
         assertThat(area(demo.west()).openCount()).isEqualTo(1);
         var pending = cases.plan(id, new PlanRequest(null, null, null, demo.worker(), "安排值班巡查",
@@ -129,6 +133,8 @@ class FacilityCasePostgresTest {
         var r1 = verified.impacts().stream().filter(item -> item.circuitId() == demo.r1()).map(Impact::id).toList();
         var r2 = verified.impacts().stream().filter(item -> item.circuitId() == demo.r2()).map(Impact::id).toList();
         cases.work(id, new WorkRequest(r1, "第一回路复验通过", true, null, null, null), demo.worker());
+        assertThat(cases.page(null, "FAULT", "RESTORE", 1, 100).getRecords()).extracting(Summary::id).contains(id);
+        assertThat(cases.page(null, "FAULT", "WORK", 1, 100).getRecords()).extracting(Summary::id).contains(id);
         assertThatThrownBy(() -> cases.restore(id, new RestoreRequest(r1, null), demo.worker()))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("以外");
         assertThat(area(demo.east()).openCount()).isEqualTo(2);

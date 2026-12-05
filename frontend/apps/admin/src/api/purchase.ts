@@ -91,6 +91,7 @@ export function fetchOrders(query: {
   current: number;
   size: number;
   status: number | null;
+  requestId?: number;
 }): Promise<PageResult<PurchaseOrder>> {
   return requestResult<PageResult<PurchaseOrder>>(`/api/purchase-orders/page?${toQuery(query)}`);
 }
@@ -113,6 +114,7 @@ export interface RequestQuery {
   size: number;
   status?: number | null;
   modelId?: number | null;
+  requestId?: number;
 }
 
 export interface CreateRequestPayload {
@@ -129,6 +131,7 @@ export function fetchRequests(query: RequestQuery): Promise<PageResult<PurchaseR
     size: query.size,
     status: query.status,
     modelId: query.modelId,
+    requestId: query.requestId,
   });
   return requestResult<PageResult<PurchaseRequestView>>(`/api/purchase-requests/page?${params}`);
 }

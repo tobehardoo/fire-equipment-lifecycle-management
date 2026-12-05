@@ -97,6 +97,11 @@ public class InspectionRemediationService {
 
     public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
                                                           boolean overdue, Long itemId) {
+        return page(current, size, open, overdue, itemId, null, null);
+    }
+
+    public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
+            boolean overdue, Long itemId, Long inspectionId, List<InspectionRemediation.Status> status) {
         long pageSize = Math.max(1, Math.min(100, size));
         long pageNumber = Math.max(1, current);
         var scope = BusinessDataScope.current();
@@ -112,6 +117,14 @@ public class InspectionRemediationService {
         if (itemId != null) {
             where.append(" AND r.item_id = :itemId");
             params.addValue("itemId", itemId);
+        }
+        if (inspectionId != null) {
+            where.append(" AND r.inspection_id = :inspectionId");
+            params.addValue("inspectionId", inspectionId);
+        }
+        if (status != null && !status.isEmpty()) {
+            where.append(" AND r.status IN (:statuses)");
+            params.addValue("statuses", status.stream().map(Enum::name).toList());
         }
         if (overdue || Boolean.TRUE.equals(open)) {
             where.append(" AND r.closed_at IS NULL");

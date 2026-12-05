@@ -58,8 +58,9 @@ public class PurchaseController {
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：10 待审批，20 已批准，30 已驳回，40 已转单")
             @RequestParam(required = false) Integer status,
-            @Parameter(description = "型号ID") @RequestParam(required = false) Long modelId) {
-        return Result.success(purchaseFlowService.pageRequests(current, size, status, modelId));
+            @Parameter(description = "型号ID") @RequestParam(required = false) Long modelId,
+            @RequestParam(required = false) Long requestId) {
+        return Result.success(purchaseFlowService.pageRequests(current, size, status, modelId, requestId));
     }
 
     @Operation(summary = "批准采购申请")
@@ -101,9 +102,10 @@ public class PurchaseController {
     public Result<PageResult<PurchaseOrder>> pageOrders(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
-            @Parameter(description = "状态：30 采购中，40 已入库") @RequestParam(required = false) Integer status) {
+            @Parameter(description = "状态：30 采购中，40 已入库") @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) Long requestId) {
         Page<PurchaseOrder> page = new Page<>(current, size);
-        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status)));
+        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status, requestId)));
     }
 
     @Operation(summary = "查询采购单明细行")

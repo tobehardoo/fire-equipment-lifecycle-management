@@ -53,11 +53,20 @@ public class FacilityCaseService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<Summary> page(String building, String kind, long current, long size) {
+        return page(building, kind, null, current, size);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Summary> page(String building, String kind, String stage, long current, long size) {
         String selectedKind = optional(kind, 12);
         if (selectedKind != null && !Set.of("FAULT", "PLANNED").contains(selectedKind)) {
             throw invalid("请选择有效的停用类型");
         }
-        return records.page(optional(building, 100), selectedKind, Math.max(1, Math.min(10_000, current)),
+        String selectedStage = optional(stage, 16);
+        if (selectedStage != null && !Set.of("INTAKE", "PLAN", "WORK", "RESTORE").contains(selectedStage)) {
+            throw invalid("请选择有效的处置阶段");
+        }
+        return records.page(optional(building, 100), selectedKind, selectedStage, Math.max(1, Math.min(10_000, current)),
                 Math.max(1, Math.min(100, size)));
     }
 

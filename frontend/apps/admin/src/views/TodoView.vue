@@ -18,6 +18,8 @@ import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import InspectionDraftInput from "../components/InspectionDraftInput.vue";
 import TablePager from "../components/TablePager.vue";
 
+const props = defineProps<{ inspectionOnly?: boolean }>();
+const emit = defineEmits<{ inspected: [todo: TodoView] }>();
 const badge = useTodoBadgeStore();
 const { canAt } = useRole();
 const [messageApi, messageHolder] = message.useMessage();
@@ -25,12 +27,12 @@ const [messageApi, messageHolder] = message.useMessage();
 // 默认只看待处理：待办页的第一屏应该是"现在该做什么"
 const INITIAL_QUERY = {
   status: 0 as number | null,
-  todoType: null as string | null,
+  todoType: (props.inspectionOnly ? "INSPECTION" : null) as string | null,
   priority: null as number | null,
 };
 
 const { rows, total, page, size, query, loading, error, load, search, reset, goPage, changeSize } =
-  useTable<TodoView, typeof INITIAL_QUERY>((params) => fetchTodos(params), INITIAL_QUERY, 10);
+  useTable<TodoView, typeof INITIAL_QUERY>((params) => fetchTodos(props.inspectionOnly ? { ...params, todoType: "INSPECTION" } : params), INITIAL_QUERY, 10);
 
 onMounted(async () => {
   await load();
@@ -109,7 +111,8 @@ async function saveInspection() {
     });
     inspection.open = false;
     messageApi.success("巡检记录已提交");
-    showEquipment(row.itemId);
+    emit("inspected", row);
+    if (!props.inspectionOnly) showEquipment(row.itemId);
     await Promise.all([load(), badge.refresh()]);
   } catch (cause) {
     inspection.error = cause instanceof Error ? cause.message : "提交巡检失败";
@@ -146,7 +149,7 @@ function dueText(row: TodoView) {
         @clear="query.status = null">
         <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
       </a-select>
-      <a-select v-model:value="query.todoType" placeholder="待办类型" allow-clear style="width: 150px"
+      <a-select v-if="!inspectionOnly" v-model:value="query.todoType" placeholder="待办类型" allow-clear style="width: 150px"
         @clear="query.todoType = null">
         <a-select-option v-for="t in typeOptions" :key="t.value" :label="t.label" :value="t.value">{{ t.label }}</a-select-option>
       </a-select>

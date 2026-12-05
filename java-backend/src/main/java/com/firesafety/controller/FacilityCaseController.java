@@ -41,9 +41,10 @@ public class FacilityCaseController {
     @BusinessMemberRead
     public Result<PageResult<Summary>> page(@RequestParam(required = false) String building,
                                             @RequestParam(required = false) String kind,
+                                            @RequestParam(required = false) String stage,
                                             @RequestParam(defaultValue = "1") long current,
                                             @RequestParam(defaultValue = "20") long size) {
-        return Result.success(cases.page(building, kind, current, size));
+        return Result.success(cases.page(building, kind, stage, current, size));
     }
 
     @BusinessPermission("facility.view")

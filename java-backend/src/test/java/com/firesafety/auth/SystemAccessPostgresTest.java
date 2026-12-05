@@ -86,13 +86,13 @@ class SystemAccessPostgresTest {
                 VALUES (?,?,30) RETURNING id
                 """, Long.class, "QA-" + key(), requestB);
         var allOrders = orders.selectPageWithTarget(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 100),
-                30, null).getRecords();
+                30, null, null).getRecords();
         assertThat(allOrders).filteredOn(order -> order.getId().equals(orderA))
                 .singleElement().extracting(order -> order.getTargetLocationId()).isEqualTo(pointA);
         assertThat(allOrders).filteredOn(order -> order.getId().equals(orderB))
                 .singleElement().extracting(order -> order.getTargetLocationId()).isEqualTo(pointB);
         var scopedOrders = orders.selectPageWithTarget(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 100),
-                30, List.of(pointB)).getRecords();
+                30, null, List.of(pointB)).getRecords();
         assertThat(scopedOrders).extracting(order -> order.getId()).contains(orderB).doesNotContain(orderA);
 
         long model = jdbc.queryForObject("SELECT model_id FROM purchase_request WHERE id = ?", Long.class, requestA);

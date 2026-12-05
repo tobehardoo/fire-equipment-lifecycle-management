@@ -6,7 +6,7 @@ import { listFacilities, type FacilityCatalog } from "../api/facilities";
 import { facilityApprovalLabels, facilityCaseKindLabels, facilityCaseStatusLabels, facilityImpactLabels,
   facilityTime, getFacilityBoard, getFacilityCase, listFacilityCases, type FacilityBoardArea,
   type FacilityCaseDetails, type FacilityCaseEntry, type FacilityCaseKind,
-  type FacilityCaseSummary } from "../api/facilityOperations";
+  type FacilityCaseStage, type FacilityCaseSummary } from "../api/facilityOperations";
 import FacilityCaseCreate from "../components/FacilityCaseCreate.vue";
 import FacilityCaseDetail from "../components/FacilityCaseDetail.vue";
 import "../styles/facilityOperations.css";
@@ -21,6 +21,31 @@ const detail = ref<FacilityCaseDetails | null>(null);
 const expandedAreas = ref<number[]>([]);
 const building = ref("");
 const kind = ref<FacilityCaseKind | "">("");
+const stage = ref<FacilityCaseStage>();
+const stages = [
+  ["INTAKE", "上报待核实"], ["PLAN", "影响核实与方案"], ["WORK", "处置复验"], ["RESTORE", "恢复与归档"],
+] as const;
+const stageCounts = ref<Partial<Record<FacilityCaseStage, number>>>({});
+let stageRequest = 0;
+async function refreshStageCounts() {
+  const token = ++stageRequest;
+  stageCounts.value = {};
+  const query = { current: 1, size: 1, building: building.value || undefined, kind: kind.value || undefined };
+  const counts = await Promise.all(stages.map(async ([key]) => {
+    try { return [key, (await listFacilityCases({ ...query, stage: key })).total] as const; }
+    catch { return [key, undefined] as const; }
+  }));
+  if (token === stageRequest) stageCounts.value = Object.fromEntries(counts);
+}
+function focusStage(key?: FacilityCaseStage) {
+  stage.value = key;
+  current.value = 1;
+  void refreshOverview();
+}
+function refreshWorkspace() {
+  void refreshOverview();
+  void refreshStageCounts();
+}
 const impactedOnly = ref(false);
 const composer = ref<FacilityCaseEntry | null>(null);
 const loading = ref(false);
@@ -63,7 +88,7 @@ async function refreshOverview() {
   boardError.value = "";
   const [board, queue] = await Promise.allSettled([
     getFacilityBoard(building.value || undefined),
-    listFacilityCases({ current: current.value, size: pageSize, building: building.value || undefined, kind: kind.value || undefined }),
+    listFacilityCases({ current: current.value, size: pageSize, building: building.value || undefined, kind: kind.value || undefined, ...(stage.value ? { stage: stage.value } : {}) }),
   ]);
   if (token !== overviewRequest) return;
   if (board.status === "fulfilled") areas.value = board.value;
@@ -118,7 +143,7 @@ function changeFilter(newScope = false) {
     total.value = 0;
     dismissCase();
   }
-  void refreshOverview();
+  refreshWorkspace();
 }
 
 function toggleArea(areaId: number) {
@@ -140,7 +165,7 @@ function acceptDetail(newDetail: FacilityCaseDetails) {
   composer.value = null;
   mutating.value = false;
   current.value = 1;
-  void refreshOverview();
+  refreshWorkspace();
 }
 
 function movePage(delta: number) {
@@ -157,7 +182,7 @@ function openFromRoute(value: unknown) {
 watch(() => route?.query.caseId, openFromRoute);
 onMounted(() => {
   void refreshCatalog();
-  void refreshOverview();
+  refreshWorkspace();
   openFromRoute(route?.query.caseId);
 });
 </script>
@@ -172,7 +197,7 @@ onMounted(() => {
             <option v-for="name in buildings" :key="name" :value="name">{{ name }}</option>
           </select>
         </label>
-        <button type="button" class="facility-button board-refresh" :disabled="loading" @click="refreshOverview">刷新现场</button>
+        <button type="button" class="facility-button board-refresh" :disabled="loading" @click="refreshWorkspace">刷新现场</button>
       </div>
       <div class="facility-inline">
         <button v-if="canReport" type="button" class="facility-button is-primary" :disabled="mutating" @click="startCase('faults')">上报故障</button>
@@ -183,6 +208,13 @@ onMounted(() => {
 
     <FacilityCaseCreate v-if="composer" :key="composer" :entry="composer" :systems="composerSystems"
       @created="acceptDetail" @cancel="composer = null" @busy="mutating = $event" />
+
+    <nav class="facility-pane facility-body facility-inline" aria-label="设施处置阶段">
+      <button type="button" class="facility-button" :aria-pressed="!stage" :disabled="mutating" @click="focusStage()">全部阶段</button>
+      <button v-for="[key, label] in stages" :key="key" type="button" class="facility-button"
+        :aria-pressed="stage === key" :disabled="mutating" @click="focusStage(key)">{{ label }} · {{ stageCounts[key] ?? "—" }}</button>
+      <p class="facility-muted">同一事项的方案、处置或分区恢复可能并行；各阶段数量不可相加。恢复与归档含历史事项。</p>
+    </nav>
 
     <section class="facility-pane facility-board" aria-label="区域现场状态" :aria-busy="loading">
       <header class="facility-board-heading">
@@ -230,7 +262,7 @@ onMounted(() => {
 
     <div class="facility-split">
       <section class="facility-pane" aria-label="设施事件队列" :aria-busy="loading">
-        <header class="facility-heading"><h2>设施事件</h2><span class="facility-code">{{ total }} 条</span></header>
+        <header class="facility-heading"><h2>{{ stages.find(([key]) => key === stage)?.[1] ?? "设施事件" }}</h2><span class="facility-code">{{ total }} 条</span></header>
         <div class="facility-body facility-stack">
           <label class="facility-field">事件类型
             <select v-model="kind" @change="changeFilter()">

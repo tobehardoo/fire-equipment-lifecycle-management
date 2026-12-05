@@ -39,8 +39,10 @@ public class InspectionRemediationController {
             @RequestParam(defaultValue = "20") long size,
             @RequestParam(required = false) Boolean open,
             @RequestParam(defaultValue = "false") boolean overdue,
-            @RequestParam(required = false) Long itemId) {
-        return Result.success(service.page(current, size, open, overdue, itemId));
+            @RequestParam(required = false) Long itemId,
+            @RequestParam(required = false) Long inspectionId,
+            @RequestParam(required = false) List<InspectionRemediation.Status> status) {
+        return Result.success(service.page(current, size, open, overdue, itemId, inspectionId, status));
     }
 
     @BusinessPermission("remediation.view")

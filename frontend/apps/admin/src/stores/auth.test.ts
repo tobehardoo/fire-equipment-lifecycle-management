@@ -46,7 +46,7 @@ describe("current server permissions", () => {
     expect(auth.allowAt("equipment.dispose", 11)).toBe(false);
     expect(auth.allowAt("equipment.dispose", 22)).toBe(true);
     expect(auth.allowAt("equipment.dispose", null)).toBe(false);
-    expect(visiblePages(auth.allow).map((page) => page.to)).toEqual(["/equipment", "/purchase-requests", "/approvals"]);
+    expect(visiblePages(auth.allow).map((page) => page.to)).toEqual(["/equipment", "/purchase-workbench", "/purchase-requests", "/approvals"]);
   });
 
   it("clears an old grant during refresh and reflects its revocation", async () => {

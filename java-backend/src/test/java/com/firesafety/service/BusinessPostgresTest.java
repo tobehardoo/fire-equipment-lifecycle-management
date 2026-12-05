@@ -169,12 +169,18 @@ class BusinessPostgresTest {
         var previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servlet));
         try {
-            var requestPage = purchases.pageRequests(1, 10, null, null);
+            var requestPage = purchases.pageRequests(1, 10, null, null, null);
             assertEquals(1L, requestPage.getTotal());
             assertEquals(visibleRequest.getId(), requestPage.getRecords().get(0).getId());
-            var orderPage = purchases.pageOrders(new Page<>(1, 10), null);
+            var orderPage = purchases.pageOrders(new Page<>(1, 10), null, null);
             assertEquals(1, orderPage.getTotal());
             assertEquals(visibleOrder.getId(), orderPage.getRecords().get(0).getId());
+            assertEquals(visibleRequest.getId(), purchases.pageRequests(1, 1, null, null, visibleRequest.getId())
+                    .getRecords().get(0).getId());
+            assertEquals(0L, purchases.pageRequests(1, 1, null, null, hiddenRequest.getId()).getTotal());
+            assertEquals(visibleOrder.getId(), purchases.pageOrders(new Page<>(1, 1), null, visibleRequest.getId())
+                    .getRecords().get(0).getId());
+            assertEquals(0L, purchases.pageOrders(new Page<>(1, 1), null, hiddenRequest.getId()).getTotal());
             assertEquals(1, purchases.lines(visibleOrder.getId()).size());
             assertThrows(BusinessException.class, () -> purchases.lines(hiddenOrder.getId()));
             assertThrows(BusinessException.class, () -> purchases.pageReceipts(hiddenOrder.getId(), 1, 10));

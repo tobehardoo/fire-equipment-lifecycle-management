@@ -35,6 +35,7 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
             + "WHERE r.deleted = 0 "
             + "<if test='status != null'> AND r.status = #{status} </if>"
             + "<if test='modelId != null'> AND r.model_id = #{modelId} </if>"
+            + "<if test='requestId != null'> AND r.id = #{requestId} </if>"
             + "<if test='locationIds != null'>"
             + "  <choose><when test='locationIds.isEmpty()'>AND 1 = 0</when>"
             + "  <otherwise>AND r.target_location_id IN "
@@ -45,6 +46,7 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
     IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
                                               @Param("status") Integer status,
                                               @Param("modelId") Long modelId,
+                                              @Param("requestId") Long requestId,
                                               @Param("locationIds") List<Long> locationIds);
 
     /**

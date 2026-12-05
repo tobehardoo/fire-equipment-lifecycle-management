@@ -47,6 +47,12 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
             meta: { title: "器材台账", subtitle: "按风险排序，先处理最该处理的那台" },
           },
           {
+            path: "purchase-workbench",
+            name: "purchase-workbench",
+            component: () => import("../views/PurchaseWorkbenchView.vue"),
+            meta: { title: "采购与入库工作台" },
+          },
+          {
             path: "purchase-requests",
             name: "purchase-requests",
             component: () => import("../views/PurchaseRequestView.vue"),
@@ -63,6 +69,12 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
             name: "purchase-orders",
             component: () => import("../views/PurchaseOrderView.vue"),
             meta: { title: "采购单", subtitle: "查看采购明细并登记器材入库" },
+          },
+          {
+            path: "inspection-workbench",
+            name: "inspection-workbench",
+            component: () => import("../views/InspectionWorkbenchView.vue"),
+            meta: { title: "巡检与整改工作台" },
           },
           {
             path: "todos",

@@ -20,7 +20,7 @@ public interface InspectionService extends IService<InspectionRecord> {
      * @param itemId 器材ID（可选）
      * @param result 结果（可选）
      */
-    Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result);
+    Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result, Long todoId);
 
     InspectionRecord getRecord(Long id);
 

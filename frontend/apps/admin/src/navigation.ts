@@ -5,15 +5,18 @@ interface AdminPage {
   label: string;
   permissions: Permission[];
   actions?: Permission[];
+  anyRead?: Permission[];
 }
 
 export const ADMIN_PAGES: AdminPage[] = [
   { to: "/facility-operations", label: "设施运行与停用", permissions: ["facility.view"] },
   { to: "/facility-catalog", label: "消防设施档案", permissions: ["facility.view"] },
   { to: "/equipment", label: "器材台账", permissions: ["equipment.view"] },
+  { to: "/purchase-workbench", label: "采购与入库工作台", permissions: [], anyRead: ["request.view", "order.view"] },
   { to: "/purchase-requests", label: "采购申请", permissions: ["request.view"] },
   { to: "/approvals", label: "审批", permissions: ["request.view"], actions: ["request.approve", "request.convert"] },
   { to: "/purchase-orders", label: "采购单", permissions: ["order.view"] },
+  { to: "/inspection-workbench", label: "巡检与整改工作台", permissions: [], anyRead: ["todo.view", "inspection.view", "remediation.view"] },
   { to: "/todos", label: "待办", permissions: ["todo.view"] },
   { to: "/mobile-inspection", label: "扫码巡检", permissions: ["inspection.view"] },
   { to: "/remediations", label: "巡检整改", permissions: ["remediation.view"] },
@@ -27,6 +30,7 @@ export const ADMIN_PAGES: AdminPage[] = [
 
 export function canOpenPage(page: AdminPage, allow: (permission: Permission) => boolean): boolean {
   return page.permissions.every((permission) => allow(permission))
+    && (!page.anyRead || page.anyRead.some((permission) => allow(permission)))
     && (!page.actions || page.actions.some((permission) => allow(permission)));
 }
 

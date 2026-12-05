@@ -27,6 +27,20 @@ python -B tests/e2e_business_review.py
 
 首次可用脚本记录 HTTP 和状态断言，再在新演示数据上用界面复演。脚本已处理的 `FE-2026-0001` 会推进日期，完整复跑要使用重新初始化的独立演示库。
 
+## 工作台浏览器验收
+
+在新建演示库中启动同源后台入口，准备用于该库的测试管理员和至少一项可提交的巡检待办。脚本在浏览器中发起采购，确认审批和转单，再登记两台中的一台并核对收货批次和待收余量；随后提交一个巡检待办，核对关联记录与待复核队列；最后检查设施四个阶段可切换。禁止在原业务库或生产环境运行。
+
+```powershell
+$env:FIRESAFETY_QA_BASE_URL = "http://127.0.0.1:4401"
+$env:FIRESAFETY_QA_ALLOW_WRITES = "isolated-demo-db"
+# 按本文件配置 QA_ADMIN 账号与密码。Node 需能加载已安装的 playwright，
+# 或用 QA_PLAYWRIGHT 指定 Playwright 模块路径；默认用本机 Edge。
+node tests/e2e_workbench_browser.cjs
+```
+
+设施流程的角色分离、重放、分区恢复、证据归档与 MCP 数据范围，另按 [设施验收手册](FACILITY_OPERATIONS.md)运行 `tests/e2e_facility_review.py`。浏览器待办提交与相关联不代替不同角色的整改、复核全流程验收。
+
 ## Agent 流式、产物与审批验收
 
 部署环境需要可用的模型、MCP 和 OpenSandbox。为 Agent 专用账号设置 `FIRESAFETY_QA_AGENT_ACCOUNT`、`FIRESAFETY_QA_AGENT_PASSWORD`。同时提供不同的 `FIRESAFETY_QA_OTHER_ACCOUNT`、`FIRESAFETY_QA_OTHER_PASSWORD` 可验收两个账号之间的会话和异步任务隔离。脚本走真实 Cookie 会话，执行补充信息中断、嵌套中断恢复和合成数据图表任务。

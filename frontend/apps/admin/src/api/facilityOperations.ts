@@ -8,6 +8,7 @@ export type FacilityCaseStatus = "REPORTED" | "OPEN" | "ACTIVE" | "CLOSED" | "CA
 export type FacilityApproval = "UNSUBMITTED" | "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 export type FacilityImpactStatus = "ACTIVE" | "REINSPECTION_PASSED" | "REINSPECTION_FAILED" | "RESTORED";
 export type FacilityCaseAction = "VERIFY" | "PLAN" | "APPROVE" | "EXECUTE" | "CANCEL" | "WORK" | "RESTORE" | "CLOSE";
+export type FacilityCaseStage = "INTAKE" | "PLAN" | "WORK" | "RESTORE";
 export type FacilityCaseEntry = "faults" | "replay" | "planned";
 
 export interface FacilityCaseSummary {
@@ -126,7 +127,7 @@ export interface FacilityAssignee { id: number; name: string }
 
 const root = "/api/facility-cases";
 
-export function listFacilityCases(query: { current: number; size: number; building?: string; kind?: FacilityCaseKind }) {
+export function listFacilityCases(query: { current: number; size: number; building?: string; kind?: FacilityCaseKind; stage?: FacilityCaseStage }) {
   return requestResult<PageResult<FacilityCaseSummary>>(`${root}?${toQuery(query)}`);
 }
 

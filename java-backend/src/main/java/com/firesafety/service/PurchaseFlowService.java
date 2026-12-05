@@ -25,7 +25,7 @@ public interface PurchaseFlowService {
     /**
      * 分页查询采购申请。
      */
-    PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId);
+    PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId, Long requestId);
 
     /**
      * 创建采购申请。
@@ -52,7 +52,7 @@ public interface PurchaseFlowService {
     /**
      * 分页查询采购单。
      */
-    Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status);
+    Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId);
 
     /**
      * 查询采购单行。
