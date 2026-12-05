@@ -22,6 +22,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { to: "/trends", label: "合规趋势", permissions: ["dashboard.view"] },
   { to: "/equipment-setup", label: "台账导入与巡检设置", permissions: ["masterdata.manage"] },
   { to: "/business-administration", label: "系统管理", permissions: ["system.manage"] },
+  { to: "/scene-models", label: "三维模型资产", permissions: ["lobby.model.manage"] },
 ];
 
 export function canOpenPage(page: AdminPage, allow: (permission: Permission) => boolean): boolean {

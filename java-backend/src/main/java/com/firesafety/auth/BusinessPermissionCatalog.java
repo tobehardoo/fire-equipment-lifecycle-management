@@ -35,6 +35,7 @@ public final class BusinessPermissionCatalog {
             business("facility.restore", "确认设施恢复", "safety_officer"),
             business("facility.close", "归档设施事项", "safety_officer"),
             new Definition("facility.catalog.manage", "管理消防设施档案", false, Set.of()),
+            platform("lobby.model.manage", "管理大厅三维模型资产"),
             platform("system.manage", "管理业务人员授权与审计"),
             platform("masterdata.manage", "管理机构基础资料"));
 

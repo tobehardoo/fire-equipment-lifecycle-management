@@ -35,3 +35,7 @@ FastAPI 新增 `GET/POST /auth/admin/accounts`、`POST /auth/admin/accounts/bind
 - 台账导入与巡检设置页增加器材型号列表、查询、新增及编辑。类别下拉调用 `GET /api/system-management/dictionaries/model_category/enabled`；新建或变更型号类别时，Java 后端再次校验该项已启用。类别编码限定为现有六类枚举，避免字典自定义值落入配备缺口统计却无法计算。停用类别不删除旧型号，旧型号保持原类别时仍可编辑其他字段。
 
 `scene_type` 仍等待场景编辑器消费；菜单分组与三维模型资产库也属于后续阶段。部署前仍需预发布环境的账号绑定、权限撤销与数据迁移演练。
+
+## 后续：模型资产管理
+
+模型资产库现已接入 `lobby.model.manage` 平台权限和 `scene-models` 菜单，上传时消费已启用的 `scene_type` 字典；详见[模型资产管理](SCENE_MODEL_ASSETS.md)。本节上方保留当时轮次的验收记录，不能据此认为场景编辑或公开发布已经完成。

@@ -112,6 +112,12 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
             component: () => import("../views/SystemManagementView.vue"),
             meta: { title: "系统管理" },
           },
+          {
+            path: "scene-models",
+            name: "scene-models",
+            component: () => import("../views/SceneModelAssetsView.vue"),
+            meta: { title: "三维模型资产" },
+          },
         ],
       },
     ],

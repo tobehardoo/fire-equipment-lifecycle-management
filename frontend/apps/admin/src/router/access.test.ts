@@ -53,3 +53,19 @@ it("uses a permitted landing page when a legacy admin lacks the requested page p
   await router.push("/equipment-setup");
   expect(router.currentRoute.value.path).toBe("/purchase-requests");
 });
+
+it("keeps the model asset page behind its dedicated platform permission", async () => {
+  vi.mocked(fetchAccess).mockResolvedValue({
+    roles: [], permissions: ["equipment.view"],
+    scopes: { "equipment.view": { restricted: false, locationIds: [] } }, platformAdmin: false,
+  });
+  const router = routerForPermissions();
+  await router.push("/scene-models");
+  expect(router.currentRoute.value.path).toBe("/equipment");
+  vi.mocked(fetchAccess).mockResolvedValue({
+    roles: [], permissions: ["lobby.model.manage"],
+    scopes: { "lobby.model.manage": { restricted: false, locationIds: [] } }, platformAdmin: true,
+  });
+  await router.push("/scene-models");
+  expect(router.currentRoute.value.path).toBe("/scene-models");
+});

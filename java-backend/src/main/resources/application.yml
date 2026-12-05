@@ -4,8 +4,8 @@ server:
 spring:
   servlet:
     multipart:
-      max-file-size: 8MB
-      max-request-size: 9MB
+      max-file-size: 16MB
+      max-request-size: 17MB
   main:
     allow-bean-definition-overriding: true
 

@@ -102,6 +102,7 @@ public class SystemAccessMigration {
                 {"trends", "合规趋势", "分析", "", "120"},
                 {"equipment-setup", "台账导入与巡检设置", "系统", "", "130"},
                 {"business-administration", "系统管理", "系统", "", "140"},
+                {"scene-models", "三维模型资产", "系统", "", "150"},
         };
         for (String[] menu : menus) {
             jdbc.update("""

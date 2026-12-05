@@ -44,6 +44,7 @@ export type Permission =
   | "facility.close"
   | "dashboard.view"
   | "masterdata.manage"
+  | "lobby.model.manage"
   | "system.manage";
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -59,6 +60,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "order.receive",
     "dashboard.view",
     "masterdata.manage",
+    "lobby.model.manage",
   ],
   // 安全员：对器材发起处置、审批采购申请（CONTEXT.md「安全员」）。
   safety_officer: [
