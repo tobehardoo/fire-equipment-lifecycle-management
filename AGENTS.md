@@ -11,6 +11,8 @@
 - `CONTEXT.md`：领域词汇表，命名以它为准
 - `docs/adr/`：已生效的架构决策，改这些地方前先看当时的取舍
 - `doc/REBUILD_PLAN.md`：阶段计划与各阶段验收标准
+- `doc/LOBBY_DISPLAY_AND_ADMIN_PLAN.md`：当前大厅大屏、模型管理与后台整合的实施顺序
+- `doc/FRONTEND_DESIGN_STANDARD.md`：功能验收完成后的前端重设计目标；届时先读项目局部 skill `.agents/skills/apple-design/SKILL.md`。首次检出若缺少该文件，执行 `git submodule update --init .agents/skills/apple-design`
 
 ## 开发规范
 
