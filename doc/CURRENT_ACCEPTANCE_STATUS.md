@@ -26,6 +26,7 @@
 | 4 | 独立 PostgreSQL 实测 16 MiB multipart 上传、下载哈希、超出 4 字节拒绝，以及归档后配额恢复且不能下载。验收脚本可复跑。 | `test(scene): verify multipart capacity boundary` | 样例不验证真实网格或 ECS；下一轮补真实浏览器的 A 楼只读、B 楼可审批及撤权复验。 |
 | 5 | 真实 Edge 与隔离 PostgreSQL：同账号 A 楼只读且写接口拒绝，B 楼审批成功；撤去 B 楼审批任职后，同一会话立即被拒绝，刷新后保留读取但不显示审批。 | `test(access): verify cross-building roles in browser` | 立即启动最近五轮严格审核；指定预发布仍需独立复演。 |
 | 6 | Ubuntu WSL 使用 `edd7a88` 的干净仓库快照与 `requirements.txt` 锁定依赖，在 Linux 原生临时目录验证两个真实符号链接用例 2/2；全量 Python 305 例中 304 通过，唯一跳过的 Windows 进程树清理在 Windows 专项通过（`test_start_web` 10/10）。运行未连接原库或外部 Agent，临时目录已清理。 | `docs: verify Linux symlink acceptance` | 平台互补验证结束。继续检查独立刷新时的公开大屏数据归属。 |
+| 7 | 修复大屏在场景与指标暂不同步时把园区总数当楼栋数据，以及旧响应覆盖新响应的问题。大屏 8/8、类型检查及生产构建通过；Edge 用生产包与合成接口验证自动轮播、刷新恢复、旧数据提示和返回全景。 | `fix(display): preserve snapshot scope and refresh order` | 浏览器测试不替代真实园区、手机真机、预发布及 ECS 验收；按原计划进入外部证据阶段。 |
 
 ### 第 5 轮后的严格审核
 

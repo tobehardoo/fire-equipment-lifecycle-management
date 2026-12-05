@@ -92,3 +92,59 @@ it("keeps a scene failure visible even when metrics succeed, then recovers on re
     view.unmount();
   }
 });
+
+it("does not report campus totals as building data while the metrics snapshot is behind", async () => {
+  vi.mocked(api.getScene).mockResolvedValue(sampleScene);
+  vi.mocked(api.getMetrics)
+    .mockResolvedValueOnce({ ...sampleMetrics, buildings: [sampleMetrics.buildings[0]] })
+    .mockResolvedValueOnce(sampleMetrics);
+  const view = mount(App);
+  try {
+    await flushPromises();
+    const second = view.findAll("button.building-button")[1];
+    expect(second.text()).toContain("数据待同步");
+    await second.trigger("click");
+    const detail = view.get(".detail-panel");
+    expect(detail.text()).toContain("乙楼");
+    expect(detail.text()).toContain("楼栋数据待同步");
+    expect(detail.text()).not.toContain("今日巡检进度");
+    expect(detail.text()).not.toContain("3 套");
+    await view.findAll("button").find((button) => button.text().includes("刷新数据"))!.trigger("click");
+    await flushPromises();
+    expect(detail.text()).toContain("今日巡检进度");
+    expect(detail.text()).toContain("100%");
+    expect(detail.text()).toContain("其他设施");
+    expect(detail.text()).not.toContain("楼栋数据待同步");
+  } finally {
+    view.unmount();
+  }
+});
+
+it("does not replace newer results with an older response from the same endpoint", async () => {
+  let resolveOlderMetrics!: (data: api.DisplayMetrics) => void;
+  let resolveOlderScene!: (data: api.DisplayScene) => void;
+  vi.mocked(api.getScene).mockResolvedValueOnce(sampleScene)
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveOlderScene = resolve; }))
+    .mockResolvedValueOnce({ ...sampleScene, version: "sample-new" });
+  vi.mocked(api.getMetrics).mockResolvedValueOnce(sampleMetrics)
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveOlderMetrics = resolve; }))
+    .mockResolvedValueOnce({ ...sampleMetrics, campus: { ...sampleMetrics.campus, facilitySystems: 9 } });
+  const view = mount(App);
+  try {
+    await flushPromises();
+    const refresh = view.findAll("button").find((button) => button.text().includes("刷新数据"))!;
+    await refresh.trigger("click");
+    await refresh.trigger("click");
+    await flushPromises();
+    const detail = view.get(".detail-panel");
+    expect(view.text()).toContain("sample-new");
+    expect(detail.text()).toContain("9 套");
+    resolveOlderScene({ ...sampleScene, version: "sample-old" });
+    resolveOlderMetrics(sampleMetrics);
+    await flushPromises();
+    expect(view.text()).toContain("sample-new");
+    expect(detail.text()).toContain("9 套");
+  } finally {
+    view.unmount();
+  }
+});

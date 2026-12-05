@@ -23,3 +23,5 @@
 验证命令：`npm run typecheck:display && npm run test:display && npm run build:display`。数据库集成测试使用无持久演示数据的专属 `public_display_qa`：设置 `PUBLIC_DISPLAY_TEST_URL`、`PUBLIC_DISPLAY_TEST_USER`、`PUBLIC_DISPLAY_TEST_PASSWORD` 后运行 `mvn -f java-backend/pom.xml -Dtest=PublicDisplayPostgresTest test`。浏览器联调使用另一数据库，避免演示楼栋污染集成测试计数。浏览器还需实际检查 WebGL、楼栋点选、轮播和返回全景。当前浏览器联调使用最小 GLB，仅证明渲染和公开读取链路可用。
 
 全栈部署包和 Nginx 已包含 `/display/`。当前轮次没有执行线上部署，也没有验证目标云主机的静态路径和性能。
+
+轮播与指标时序的生产包复验：在 `frontend/` 执行 `npm run build:display`，然后在仓库根目录执行 `node tests/e2e_display_metrics_browser.cjs`。需有 Playwright 和 Edge，可用 `QA_PLAYWRIGHT` 指定 Playwright 模块路径。脚本在浏览器内拦截请求、提供合成快照，不启动服务；检查不同步时显示“数据待同步”、下一次轮询恢复、失败保留旧数据并警示、以及轮播与返回全景。独立请求乱序由大屏单元测试覆盖。此复验不代替真实园区发布与性能验收。

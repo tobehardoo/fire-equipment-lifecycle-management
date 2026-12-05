@@ -33,11 +33,14 @@ let controller: AbortController | undefined;
 const selectedScene = computed(() =>
   scene.value?.buildings.find((item) => item.key === selectedKey.value),
 );
+const buildingMetrics = computed(() =>
+  new Map(metrics.value?.buildings.map((item) => [item.key, item])),
+);
 const selectedMetrics = computed(() =>
-  metrics.value?.buildings.find((item) => item.key === selectedKey.value),
+  selectedScene.value ? buildingMetrics.value.get(selectedScene.value.key) : undefined,
 );
 const inspection = computed(
-  () => selectedMetrics.value?.inspection ?? metrics.value?.campus.inspection,
+  () => selectedScene.value ? selectedMetrics.value?.inspection : metrics.value?.campus.inspection,
 );
 const inspectionTotal = computed(
   () => (inspection.value?.completed ?? 0) + (inspection.value?.pending ?? 0),
@@ -60,32 +63,46 @@ const error = computed(() =>
   [sceneError.value, metricsError.value].filter(Boolean).join("；"),
 );
 
-async function refreshMetrics() {
-  try {
-    metrics.value = await getMetrics(controller?.signal);
-    metricsError.value = "";
-  } catch (cause) {
-    if (controller?.signal.aborted) return;
-    metricsError.value =
-      cause instanceof Error ? cause.message : "数据刷新失败";
-  }
+function refreshInOrder<T>(
+  read: (signal?: AbortSignal) => Promise<T>,
+  apply: (data: T) => void,
+  setError: (message: string) => void,
+  fallback: string,
+) {
+  let requested = 0;
+  let settled = 0;
+  return async () => {
+    const sequence = ++requested;
+    const signal = controller?.signal;
+    try {
+      const data = await read(signal);
+      if (signal?.aborted || sequence < settled) return;
+      settled = sequence;
+      apply(data);
+      setError("");
+    } catch (cause) {
+      if (signal?.aborted || sequence < settled) return;
+      settled = sequence;
+      setError(cause instanceof Error ? cause.message : fallback);
+    }
+  };
 }
 
-async function refreshScene() {
-  try {
-    const next = await getScene(controller?.signal);
+// An older response may update the UI while a newer request is pending,
+// but cannot overwrite a newer result that already settled.
+const refreshMetrics = refreshInOrder(getMetrics,
+  (next) => { metrics.value = next; },
+  (message) => { metricsError.value = message; }, "数据刷新失败",
+);
+const refreshScene = refreshInOrder(getScene,
+  (next) => {
     scene.value = next;
-    if (
-      selectedKey.value &&
-      !next.buildings.some((item) => item.key === selectedKey.value)
-    )
+    if (selectedKey.value && !next.buildings.some((item) => item.key === selectedKey.value)) {
       selectedKey.value = null;
-    sceneError.value = "";
-  } catch (cause) {
-    if (controller?.signal.aborted) return;
-    sceneError.value = cause instanceof Error ? cause.message : "场景加载失败";
-  }
-}
+    }
+  },
+  (message) => { sceneError.value = message; }, "场景加载失败",
+);
 
 async function reload() {
   loading.value = !metrics.value || !scene.value;
@@ -275,44 +292,49 @@ onBeforeUnmount(() => {
                   : "选择楼栋，查看设施类别与巡检进度。"
               }}
             </p>
-            <div class="progress-block">
-              <div class="progress-title">
-                <span>今日巡检进度</span
-                ><strong>{{ inspectionPercent }}%</strong>
-              </div>
-              <div class="progress-track">
-                <span :style="{ width: `${inspectionPercent}%` }"></span>
-              </div>
-              <p>
-                已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检
-                {{ inspection?.pending ?? 0 }} 项
-              </p>
-            </div>
-            <div class="category-heading">
-              <span>设施类别</span
-              ><strong
-                >{{
-                  selectedMetrics?.facilitySystems ??
-                  metrics.campus.facilitySystems
-                }}
-                <small>套</small></strong
-              >
-            </div>
-            <template v-if="selectedScene">
-              <ul
-                v-if="selectedMetrics?.categories.length"
-                class="category-list"
-              >
-                <li v-for="item in selectedMetrics.categories" :key="item.code">
-                  <span>{{ item.label }}</span
-                  ><strong>{{ item.count }}</strong>
-                </li>
-              </ul>
-              <p v-else class="no-categories">此楼栋暂无设施分类数据。</p>
-            </template>
-            <p v-else class="no-categories">
-              设施分类按楼栋展示。请从场景或下方列表选择楼栋。
+            <p v-if="selectedScene && !selectedMetrics" class="no-categories" role="status">
+              楼栋数据待同步，请稍候刷新。
             </p>
+            <template v-else>
+              <div class="progress-block">
+                <div class="progress-title">
+                  <span>今日巡检进度</span
+                  ><strong>{{ inspectionPercent }}%</strong>
+                </div>
+                <div class="progress-track">
+                  <span :style="{ width: `${inspectionPercent}%` }"></span>
+                </div>
+                <p>
+                  已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检
+                  {{ inspection?.pending ?? 0 }} 项
+                </p>
+              </div>
+              <div class="category-heading">
+                <span>设施类别</span
+                ><strong
+                  >{{
+                    selectedMetrics?.facilitySystems ??
+                    metrics.campus.facilitySystems
+                  }}
+                  <small>套</small></strong
+                >
+              </div>
+              <template v-if="selectedScene">
+                <ul
+                  v-if="selectedMetrics?.categories.length"
+                  class="category-list"
+                >
+                  <li v-for="item in selectedMetrics.categories" :key="item.code">
+                    <span>{{ item.label }}</span
+                    ><strong>{{ item.count }}</strong>
+                  </li>
+                </ul>
+                <p v-else class="no-categories">此楼栋暂无设施分类数据。</p>
+              </template>
+              <p v-else class="no-categories">
+                设施分类按楼栋展示。请从场景或下方列表选择楼栋。
+              </p>
+            </template>
           </aside>
         </div>
 
@@ -340,13 +362,11 @@ onBeforeUnmount(() => {
                 String(index + 1).padStart(2, "0")
               }}</span
               ><strong>{{ building.label }}</strong
-              ><small
-                >{{
-                  metrics.buildings.find((item) => item.key === building.key)
-                    ?.facilitySystems ?? 0
-                }}
-                套设施</small
-              ><span class="arrow">↗</span>
+              ><small>{{
+                buildingMetrics.has(building.key)
+                  ? `${buildingMetrics.get(building.key)?.facilitySystems} 套设施`
+                  : "数据待同步"
+              }}</small><span class="arrow">↗</span>
             </button>
           </div>
           <p v-else class="no-categories">没有可展示的楼栋。</p>
