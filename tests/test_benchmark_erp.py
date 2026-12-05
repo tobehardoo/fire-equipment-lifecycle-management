@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import httpx
 
-from benchmark_erp import Workload, benchmark_origin, measure, summarize
+from benchmark_erp import Workload, benchmark_origin, measure, require_benchmark_reader, summarize
 
 
 class BenchmarkTests(unittest.IsolatedAsyncioTestCase):
@@ -64,6 +64,28 @@ class BenchmarkTests(unittest.IsolatedAsyncioTestCase):
             "FIRESAFETY_QA_BASE_URL": "http://127.0.0.1:8123",
         }):
             self.assertEqual(benchmark_origin().port, 8123)
+
+    async def test_preflight_requires_bound_account_with_only_workload_reads(self) -> None:
+        async def check(permissions: list[str], platform: bool, actor: dict) -> None:
+            def respond(request: httpx.Request) -> httpx.Response:
+                self.assertEqual(request.url.path, "/api/access/me")
+                return httpx.Response(200, json={"code": 200, "data": {
+                    "platformAdmin": platform, "permissions": permissions,
+                }})
+            async with httpx.AsyncClient(base_url="http://127.0.0.1:8123",
+                    transport=httpx.MockTransport(respond)) as client:
+                await require_benchmark_reader(client, actor)
+
+        allowed = ["equipment.view", "todo.view", "dashboard.view"]
+        await check(allowed, False, {"business_user_id": 1})
+        for permissions, platform, actor in [
+            (allowed, False, {"business_user_id": None}),
+            (allowed, True, {"business_user_id": 1}),
+            (allowed + ["order.receive"], False, {"business_user_id": 1}),
+            (allowed[:-1], False, {"business_user_id": 1}),
+        ]:
+            with self.assertRaises(SystemExit):
+                await check(permissions, platform, actor)
 
     def test_limits_are_enforced(self) -> None:
         with self.assertRaises(ValueError):
