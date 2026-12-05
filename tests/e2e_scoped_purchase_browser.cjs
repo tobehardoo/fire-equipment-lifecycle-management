@@ -1,6 +1,9 @@
 // Runs only on an isolated ERP; creates synthetic users, grants and purchase requests.
 const assert = require("node:assert/strict");
 const { randomBytes, randomInt } = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { chromium } = require(process.env.QA_PLAYWRIGHT || "playwright");
 
 if (process.env.FIRESAFETY_QA_ALLOW_WRITES !== "isolated-demo-db") {
@@ -16,6 +19,27 @@ if (!adminAccount || !adminPassword) throw new Error("Supply a dedicated demo ad
 
 const sys = "/api/system-management";
 const purchase = "/api/purchase-requests";
+
+async function waitForIsolatedRestart() {
+  const barrier = process.env.FIRESAFETY_QA_RESTART_BARRIER;
+  if (!barrier) return false;
+  if (!path.isAbsolute(barrier) || !(await fs.stat(barrier)).isDirectory()) {
+    throw new Error("Use a fresh absolute temporary directory for the restart barrier.");
+  }
+  const ready = path.join(barrier, "revocation-confirmed");
+  const resumed = path.join(barrier, "java-ready");
+  await fs.writeFile(ready, "ready\n", { flag: "wx" });
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    try {
+      if (await fs.readFile(resumed, "utf8") === "ready\n") return true;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    await sleep(500);
+  }
+  throw new Error("Isolated Java restart did not complete.");
+}
 
 async function run() {
   const browser = await chromium.launch({ channel: process.env.FIRESAFETY_QA_BROWSER || "msedge", headless: true });
@@ -100,6 +124,15 @@ async function run() {
         { departmentId: deptA, roleKey: reader }, { departmentId: deptB, roleKey: reader },
       ]);
       await requireDenied(worker, bPending);
+      if (await waitForIsolatedRestart()) {
+        const authAfter = await worker.request.get(base + "/auth/me");
+        assert.ok(authAfter.ok(), "Original authentication cookie must still be valid");
+        const authProfile = await authAfter.json();
+        assert.equal(authProfile.username, account, "Original session must still represent the same account");
+        assert.equal(authProfile.business_user_id, userId, "Original session must retain the same business identity");
+        await requireDenied(worker, bPending);
+        console.log("PASS original session remains authenticated and revocation survives Java restart");
+      }
       await worker.reload();
       const revoked = await focusRequest(worker, bPending);
       assert.equal(await revoked.getByRole("button", { name: "批准", exact: true }).count(), 0);

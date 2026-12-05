@@ -28,6 +28,7 @@
 | 6 | Ubuntu WSL 使用 `edd7a88` 的干净仓库快照与 `requirements.txt` 锁定依赖，在 Linux 原生临时目录验证两个真实符号链接用例 2/2；全量 Python 305 例中 304 通过，唯一跳过的 Windows 进程树清理在 Windows 专项通过（`test_start_web` 10/10）。运行未连接原库或外部 Agent，临时目录已清理。 | `docs: verify Linux symlink acceptance` | 平台互补验证结束。继续检查独立刷新时的公开大屏数据归属。 |
 | 7 | 修复大屏在场景与指标暂不同步时把园区总数当楼栋数据，以及旧响应覆盖新响应的问题。大屏 8/8、类型检查及生产构建通过；Edge 用生产包与合成接口验证自动轮播、刷新恢复、旧数据提示和返回全景。 | `fix(display): preserve snapshot scope and refresh order` | 浏览器测试不替代真实园区、手机真机、预发布及 ECS 验收；按原计划进入外部证据阶段。 |
 | 8 | 使用全新 PostgreSQL 16.13 与实际 Java、认证和 Edge，上传合成双节点园区 GLB；拒绝重复节点，保存后公开场景未变，刷新仍保留两栋绑定，发布 `release-1` 后匿名文件 SHA-256 一致，大屏可选楼。临时库和服务已清理。 | `test(scene): verify campus publishing in browser` | 仍需真实园区模型、实际楼栋映射与目标 ECS；下一轮检查预发布权限迁移的可复验边界。 |
+| 9 | 在全新 PostgreSQL 16.13、真实 FastAPI Cookie 与 Java 中复验跨楼授权；撤销 B 楼审批后实际停止并重启 Java，等数据库初始化完成。同一会话身份未变，API 继续拒绝，刷新后审批按钮仍不可用；临时服务和数据库已清理。 | `test(access): verify revocation survives Java restart` | 本机复验不替代指定预发布旧库迁移；下一轮等待可访问的真实验收条件。 |
 
 ### 第 5 轮后的严格审核
 

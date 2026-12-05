@@ -50,6 +50,8 @@ node tests/e2e_scoped_purchase_browser.cjs
 ```
 
 验收期望：同一账号可读两栋楼；A 楼审批按钮不可见、接口拒绝；B 楼审批通过。平台撤去 B 楼审批任职后，无需注销，同一会话立即被服务端拒绝；刷新后仍可查看 B 楼记录，但审批按钮消失。
+可选重启复验：将 `FIRESAFETY_QA_RESTART_BARRIER` 设为一个全新的绝对临时目录。脚本在同一登录会话确认 B 楼已撤权后创建 `revocation-confirmed`；此时只重启隔离 Java，保留两个演示 PostgreSQL 数据库及认证服务，确认 Java 初始化完成后在该目录创建 `java-ready`（UTF-8 文本 `ready` 加一个 LF）。脚本会用原 Cookie 核对认证账号与业务身份，重新验证后端拒绝和页面不显示审批。脚本最长等待 120 秒。完成后删除临时目录；禁止用于生产或原业务库。
+
 
 ### 390 像素扫码巡检
 
