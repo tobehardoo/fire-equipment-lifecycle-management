@@ -3,7 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
+import { buildingFromObject, createModelComposition, disposeModelResources, markBoundNodes,
+  type ModelComposition } from "@fe/scene3d";
 import type { PublishedModel } from "./api";
 
 const props = defineProps<{ model: PublishedModel; selectedKey: string | null }>();
@@ -15,7 +16,8 @@ let renderer: THREE.WebGLRenderer | undefined;
 let camera: THREE.PerspectiveCamera | undefined;
 let controls: OrbitControls | undefined;
 let scene: THREE.Scene | undefined;
-let content: THREE.Group | undefined;
+let content: ModelComposition | undefined;
+let modelRoot: THREE.Group | undefined;
 let observer: ResizeObserver | undefined;
 let frame = 0;
 let sequence = 0;
@@ -23,29 +25,11 @@ let span = 50;
 let pointerDown: { x: number; y: number } | null = null;
 const pointer = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
-const markers = new Map<string, THREE.Mesh>();
-
 function clearContent() {
-  if (!content || !scene) return;
-  scene.remove(content);
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  content.traverse((object) => {
-    if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-      geometries.add(object.geometry);
-      const values = Array.isArray(object.material) ? object.material : [object.material];
-      values.forEach((material) => materials.add(material));
-    }
-  });
-  geometries.forEach((item) => item.dispose());
-  const textures = new Set<THREE.Texture>();
-  materials.forEach((material) => {
-    Object.values(material).forEach((value) => { if (value instanceof THREE.Texture) textures.add(value); });
-    material.dispose();
-  });
-  textures.forEach((item) => item.dispose());
-  markers.clear();
+  content?.dispose();
   content = undefined;
+  if (modelRoot) disposeModelResources(modelRoot);
+  modelRoot = undefined;
 }
 
 function focus(key: string | null) {
@@ -56,15 +40,12 @@ function focus(key: string | null) {
     controls.target.copy(at);
     camera.position.copy(at).add(new THREE.Vector3(span * 0.45, span * 0.35, span * 0.5));
   } else if (content) {
-    const bounds = new THREE.Box3().setFromObject(content);
-    const center = bounds.getCenter(new THREE.Vector3());
+    const center = content.bounds.getCenter(new THREE.Vector3());
     controls.target.copy(center);
     camera.position.copy(center).add(new THREE.Vector3(span * 0.9, span * 0.75, span));
   }
   controls.update();
-  for (const [name, marker] of markers) {
-    (marker.material as THREE.MeshStandardMaterial).color.setHex(name === key ? 0xffaa58 : 0x50d0d1);
-  }
+  content?.select(key);
 }
 
 async function load() {
@@ -76,40 +57,22 @@ async function load() {
     const response = await fetch(props.model.modelUrl, { cache: "no-store" });
     if (!response.ok) throw new Error(`模型读取失败 (${response.status})`);
     const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
-    if (turn !== sequence) return;
+    if (turn !== sequence) { disposeModelResources(gltf.scene); return; }
     clearContent();
-    content = new THREE.Group();
+    modelRoot = gltf.scene;
     if (props.model.sceneType === "campus") {
-      content.add(gltf.scene);
+      const nodes = new Map<number, THREE.Object3D>();
       for (const binding of props.model.bindings) {
         if (binding.nodeIndex === null) continue;
         const node = await gltf.parser.getDependency("node", binding.nodeIndex) as THREE.Object3D | null;
         if (turn !== sequence) return;
-        if (node) node.userData.buildingKey = binding.building;
+        if (node) nodes.set(binding.nodeIndex, node);
       }
-    } else {
-      for (const binding of props.model.bindings) {
-        const instance = cloneSkeleton(gltf.scene);
-        instance.userData.buildingKey = binding.building;
-        instance.position.set(binding.x, binding.y, binding.z);
-        instance.rotation.y = THREE.MathUtils.degToRad(binding.rotationY);
-        instance.scale.setScalar(binding.scale);
-        content.add(instance);
-      }
+      markBoundNodes(nodes, props.model.bindings);
     }
-    const bounds = new THREE.Box3().setFromObject(content);
-    if (bounds.isEmpty()) throw new Error("已发布模型没有可显示的几何体");
-    span = Math.max(10, bounds.getSize(new THREE.Vector3()).length());
-    const markerSize = Math.max(0.4, Math.min(5, span / 60));
-    for (const binding of props.model.bindings) {
-      const marker = new THREE.Mesh(new THREE.SphereGeometry(markerSize, 16, 12),
-        new THREE.MeshStandardMaterial({ color: 0x50d0d1, emissive: 0x174a4a }));
-      marker.position.set(binding.x, binding.y + markerSize * 1.6, binding.z);
-      marker.userData.buildingKey = binding.building;
-      content.add(marker);
-      markers.set(binding.building, marker);
-    }
-    scene.add(content);
+    content = createModelComposition(modelRoot, props.model.sceneType, props.model.bindings, props.selectedKey);
+    scene.add(content.group);
+    span = content.span;
     camera.near = Math.max(0.01, span / 10_000);
     camera.far = Math.max(1000, span * 100);
     camera.updateProjectionMatrix();
@@ -137,21 +100,17 @@ function animate() {
 
 function onPointerDown(event: PointerEvent) { pointerDown = { x: event.clientX, y: event.clientY }; }
 function onPointerUp(event: PointerEvent) {
-  if (!pointerDown || !renderer || !camera || !content) return;
-  if (Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 8) return;
+  const start = pointerDown;
+  pointerDown = null;
+  if (!start || !renderer || !camera || !content) return;
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
     -(event.clientY - rect.top) / rect.height * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  for (const hit of raycaster.intersectObject(content, true)) {
-    let object: THREE.Object3D | null = hit.object;
-    while (object && object !== content) {
-      if (typeof object.userData.buildingKey === "string") {
-        emit("select", object.userData.buildingKey);
-        return;
-      }
-      object = object.parent;
-    }
+  for (const hit of raycaster.intersectObject(content.group, true)) {
+    const building = buildingFromObject(hit.object);
+    if (building) { emit("select", building); return; }
   }
 }
 

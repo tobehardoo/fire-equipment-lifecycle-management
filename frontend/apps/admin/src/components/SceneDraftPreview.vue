@@ -3,7 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
+import { buildingFromObject, createModelComposition, disposeModelResources, markBoundNodes,
+  type ModelComposition } from "@fe/scene3d";
 import { fetchSceneModelFile, type SceneModelDetail } from "../api/sceneModels";
 import type { SceneBinding } from "../api/sceneComposition";
 
@@ -28,43 +29,19 @@ let camera: THREE.PerspectiveCamera | undefined;
 let controls: OrbitControls | undefined;
 let observer: ResizeObserver | undefined;
 let modelRoot: THREE.Group | undefined;
-let composition: THREE.Group | undefined;
+let composition: ModelComposition | undefined;
 let frame = 0;
 let sequence = 0;
 let span = 20;
 let pointerDown: { x: number; y: number } | null = null;
 const nodeIndices = new Map<THREE.Object3D, number>();
-const markers = new Map<string, THREE.Mesh>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-function disposeTree(root: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  root.traverse((object) => {
-    if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-      geometries.add(object.geometry);
-      (Array.isArray(object.material) ? object.material : [object.material])
-        .forEach((material) => materials.add(material));
-    }
-  });
-  geometries.forEach((geometry) => geometry.dispose());
-  const textures = new Set<THREE.Texture>();
-  materials.forEach((material) => {
-    Object.values(material).forEach((value) => {
-      if (value instanceof THREE.Texture) textures.add(value);
-    });
-    material.dispose();
-  });
-  textures.forEach((texture) => texture.dispose());
-}
-
 function clearComposition() {
   if (!composition) return;
-  composition.parent?.remove(composition);
-  for (const marker of markers.values()) disposeTree(marker);
-  markers.clear();
+  composition.dispose();
   composition = undefined;
 }
 
@@ -72,66 +49,37 @@ function clearModel() {
   clearComposition();
   if (modelRoot) {
     modelRoot.parent?.remove(modelRoot);
-    disposeTree(modelRoot);
+    disposeModelResources(modelRoot);
     modelRoot = undefined;
   }
   nodeIndices.clear();
 }
 
 function updateSelection() {
-  for (const [building, marker] of markers) {
-    const selected = building === props.selectedBuilding;
-    (marker.material as THREE.MeshStandardMaterial).color.setHex(selected ? 0xffa34d : 0x2fbdc1);
-    marker.scale.setScalar(selected ? 1.5 : 1);
-  }
+  composition?.select(props.selectedBuilding);
 }
 
 function rebuild() {
   if (!scene || !modelRoot) return;
   clearComposition();
-  composition = new THREE.Group();
-  if (props.model.sceneType === "building") {
-    for (const binding of props.bindings) {
-      const instance = cloneSkeleton(modelRoot);
-      instance.userData.building = binding.building;
-      instance.position.set(binding.x, binding.y, binding.z);
-      instance.rotation.y = THREE.MathUtils.degToRad(binding.rotationY);
-      instance.scale.setScalar(binding.scale);
-      composition.add(instance);
-    }
+  composition = createModelComposition(modelRoot, props.model.sceneType as "campus" | "building",
+    props.bindings, props.selectedBuilding);
+  scene.add(composition.group);
+  span = composition.span;
+  if (props.model.sceneType === "campus") {
+    markBoundNodes(new Map([...nodeIndices].map(([node, index]) => [index, node])), props.bindings);
   }
-  const bounds = new THREE.Box3().setFromObject(props.model.sceneType === "campus" ? modelRoot : composition);
-  const modelSpan = bounds.isEmpty() ? 10 : bounds.getSize(new THREE.Vector3()).length();
-  span = Math.max(10, modelSpan);
-  const radius = Math.max(0.3, Math.min(4, span / 70));
-  for (const binding of props.bindings) {
-    const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 14, 10),
-      new THREE.MeshStandardMaterial({ color: 0x2fbdc1, emissive: 0x164a4b }),
-    );
-    marker.position.set(binding.x, binding.y + radius * 1.5, binding.z);
-    marker.userData.building = binding.building;
-    composition.add(marker);
-    markers.set(binding.building, marker);
-  }
-  scene.add(composition);
-  const allBounds = new THREE.Box3().setFromObject(composition);
-  if (props.model.sceneType === "campus") allBounds.union(new THREE.Box3().setFromObject(modelRoot));
-  span = Math.max(10, allBounds.getSize(new THREE.Vector3()).length());
   if (camera && controls) {
     camera.near = Math.max(0.01, span / 10_000);
     camera.far = Math.max(1000, span * 100);
     camera.updateProjectionMatrix();
     controls.maxDistance = span * 10;
   }
-  updateSelection();
 }
 
 function frameScene() {
   if (!camera || !controls || !modelRoot || !composition) return;
-  const bounds = new THREE.Box3().setFromObject(composition);
-  if (props.model.sceneType === "campus") bounds.union(new THREE.Box3().setFromObject(modelRoot));
-  const center = bounds.getCenter(new THREE.Vector3());
+  const center = composition.bounds.getCenter(new THREE.Vector3());
   controls.target.copy(center);
   camera.position.copy(center).add(new THREE.Vector3(span * 0.8, span * 0.7, span));
   controls.update();
@@ -145,9 +93,8 @@ async function load() {
   try {
     const blob = await fetchSceneModelFile(props.model.id);
     const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), "");
-    if (turn !== sequence || !scene) { disposeTree(gltf.scene); return; }
+    if (turn !== sequence || !scene) { disposeModelResources(gltf.scene); return; }
     modelRoot = gltf.scene;
-    if (props.model.sceneType === "campus") scene.add(modelRoot);
     for (const node of props.model.nodes) {
       const object = await gltf.parser.getDependency("node", node.index) as THREE.Object3D | null;
       if (turn !== sequence) return;
@@ -189,17 +136,11 @@ function onPointerUp(event: PointerEvent) {
   pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
     -(event.clientY - rect.top) / rect.height * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([composition, ...(props.model.sceneType === "campus" ? [modelRoot] : [])], true);
+  const hits = raycaster.intersectObject(composition.group, true);
   if (tool.value === "select") {
     for (const hit of hits) {
-      let object: THREE.Object3D | null = hit.object;
-      while (object) {
-        if (typeof object.userData.building === "string") {
-          emit("select", object.userData.building);
-          return;
-        }
-        object = object.parent;
-      }
+      const building = buildingFromObject(hit.object);
+      if (building) { emit("select", building); return; }
     }
     return;
   }
