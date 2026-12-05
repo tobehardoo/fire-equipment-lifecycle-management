@@ -102,7 +102,7 @@ public class GlbInspector {
             if (name.length() > 200) throw invalid("节点名称超过 200 字符");
             named.add(new NodeInfo(i, name, node.has("mesh")));
         }
-        return new Inspection(List.copyOf(named), meshes.size());
+        return new Inspection(List.copyOf(named), meshes.size(), Set.copyOf(visited));
     }
 
     private static boolean containsUri(JsonNode node) {
@@ -127,5 +127,5 @@ public class GlbInspector {
     }
 
     public record NodeInfo(int index, String name, boolean mesh) {}
-    public record Inspection(List<NodeInfo> nodes, int meshCount) {}
+    public record Inspection(List<NodeInfo> nodes, int meshCount, Set<Integer> reachableNodes) {}
 }

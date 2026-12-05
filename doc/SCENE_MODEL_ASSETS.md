@@ -1,6 +1,6 @@
-# 大厅三维模型资产：导入与私有预览
+# 大厅三维模型资产与场景发布
 
-本轮交付步骤 3 的模型资产管理切片。平台管理员可在后台“三维模型资产”导入、列表、启停、下载和旋转预览 GLB 文件。导入只建立资产，不改变大厅场景。楼栋节点绑定、场景草稿、预览发布、公开模型读取仍须在后续轮次完成，不能将本轮算作步骤 3 验收通过。
+平台管理员可在后台“三维模型资产”导入、列表、启停、下载和旋转预览 GLB 文件。导入只建立资产，不改变大厅场景。场景草稿可绑定已登记楼栋，明确发布后匿名大屏才读取发布快照和对应的 GLB。本轮尚未提供独立的草稿场景预览与真实园区模型的视觉验收，因此不能将计划步骤 3 算作全部验收通过。
 
 ## 数据与权限
 
@@ -19,12 +19,25 @@
 | `GET /api/scene-models/{id}/file` | 私有 `model/gltf-binary`，`no-store`、`nosniff` |
 | `PUT /api/scene-models/{id}/enabled` | JSON `{"enabled":true/false}`，启用或停用 |
 
-后续发布实现必须验证资产仍启用、绑定节点存在并可见、楼栋绑定有效；若资产已被发布场景引用，停用行为应被禁止或提供明确的版本替换流程。当前未提供公开模型 URL。
+## 场景草稿与发布
+
+| 接口 | 功能 |
+| --- | --- |
+| `GET /api/scene-composition/buildings` | 管理员读取当前已登记楼栋 |
+| `GET /api/scene-composition/draft` | 读取单份草稿、修订号和楼栋绑定 |
+| `PUT /api/scene-composition/draft` | 乐观锁保存草稿；需要 `revision`、`assetId`、`bindings` |
+| `POST /api/scene-composition/publish` | 用当前 `revision` 发布完整草稿 |
+| `GET /api/scene-composition/active` | 管理员查看当前发布版本 |
+| `GET /api/public-display/model?publicationId=…` | 匿名只读当前发布版本的 GLB，旧版本链接返回 404 |
+
+`scene_composition_draft` 只存编辑状态；`scene_composition_publication` 保留不可变的发布快照。发布事务检查修订号、资产启用状态、所有有效楼栋的唯一绑定，以及园区模型节点是否位于默认可见场景。完整园区模型允许绑定节点或使用坐标标记；节点本身不移动、旋转或缩放。单栋模板按每栋楼的坐标、Y 轴旋转与缩放复用。停用已发布资产不会破坏当前发布快照，但会阻止后续保存或再次发布；替换模型需选新资产、保存草稿并发布新版本。
+
+发布模型 URL 由发布版本号限定，不含私有上传人、文件名或资产管理信息。私有 `/api/scene-models/{id}/file` 仍需平台权限。公开接口返回 `Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`。
 
 当前资产没有删除或总量配额。正式导入大批量模型前，需要确定归档与容量策略，并用目标模型验证 16 MiB 限制和浏览器加载耗时；不能仅凭最小示例模型判定真实园区模型可用。
 
 ## 验证边界
 
-`GlbInspectorTest` 检查可绘制的自包含三角形、损坏长度、外部 URI 和越界索引；`SceneModelAccessTest` 检查未登录、无权限和有权限的私有文件读取；后台组件测试检查字典、列表、上传与发布提示。`SceneModelAssetPostgresTest` 使用 Testcontainers 检查实际建表、二进制存取、列表和启停。若本地 Docker 不可用，此集成测试会跳过，报告中必须标明数据库运行时未验证。
+`GlbInspectorTest` 检查可绘制的自包含三角形、损坏长度、外部 URI 和越界索引；`SceneModelAccessTest` 检查未登录、无权限和有权限的私有文件读取；后台组件测试检查导入与草稿发布控制。`SceneModelAssetPostgresTest` 和 `SceneCompositionPostgresTest` 使用 Testcontainers 检查实际建表、二进制存取、草稿隔离、完整绑定、发布快照、匿名边界及旧链接失效。
 
-本轮在 Edge 中以模拟的认证和资产 API 加载一份有效 GLB，确认列表按摘要显示、点选后出现节点清单与 WebGL 画布且无页面错误。此项仅验证浏览器渲染链路，不能代替真实 PostgreSQL 上传、下载及权限联调。
+本轮在本机独立 PostgreSQL 中真实登录、上传最小 GLB、保存并发布，检查公开模型字节与源文件一致；Edge 页面检查后台编辑器和大屏 WebGL 渲染。最小三角形仅用于链路验收，不能证明真实园区模型的外观、坐标、加载性能或楼栋识别准确。下一轮必须加入草稿场景预览，并用目标模型和实际楼栋坐标完成视觉验收。

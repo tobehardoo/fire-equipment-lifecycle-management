@@ -378,6 +378,7 @@ def main() -> int:
         environment["ADMIN_PORT"] = str(ADMIN_PORT)
         environment["AGENT_PORT"] = str(AGENT_PORT)
         environment["DISPLAY_PORT"] = str(DISPLAY_PORT)
+        environment["VITE_DISPLAY_PORT"] = str(DISPLAY_PORT)
         # 两个 Vite 的 /api 代理读 JAVA_BACKEND_PORT；不传就会在改端口后仍指 18080
         environment["JAVA_BACKEND_PORT"] = str(JAVA_BACKEND_PORT)
 

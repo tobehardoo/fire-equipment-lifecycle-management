@@ -43,13 +43,31 @@ public class PublicDisplayService {
             entries.add(new SceneBuilding(name, name, x, z, 8 + hash % 3, 7 + (hash / 3) % 3,
                     10 + (hash / 9) % 6 * 2));
         }
-        return new Scene("sample", "sample-v1-" + Integer.toHexString(names.hashCode()), entries);
+        return new Scene("sample", "sample-v1-" + Integer.toHexString(names.hashCode()), entries, null);
+    }
+
+    public Scene publishedScene(SceneCompositionService.Publication publication) {
+        List<SceneBuilding> entries = publication.bindings().stream()
+                .map(item -> new SceneBuilding(item.building(), item.building(), item.x(), item.z(), 8, 8, 10))
+                .toList();
+        return new Scene("published", "release-" + publication.id(), entries,
+                new PublishedModel(publication.sceneType(), publication.bindings(),
+                        "/api/public-display/model?publicationId=" + publication.id()));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Metrics metrics() {
+        return metrics(null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Metrics metrics(Set<String> publishedBuildings) {
         Map<String, MutableBuilding> byName = new LinkedHashMap<>();
-        for (String name : buildings()) byName.put(name, new MutableBuilding(name));
+        for (String name : buildings()) {
+            if (publishedBuildings == null || publishedBuildings.contains(name)) {
+                byName.put(name, new MutableBuilding(name));
+            }
+        }
 
         jdbc.query("""
                 SELECT BTRIM(l.building) AS building, s.category, COUNT(*) AS amount
@@ -123,7 +141,9 @@ public class PublicDisplayService {
         }
     }
 
-    public record Scene(String source, String version, List<SceneBuilding> buildings) {}
+    public record Scene(String source, String version, List<SceneBuilding> buildings, PublishedModel model) {}
+    public record PublishedModel(String sceneType, List<SceneCompositionService.Binding> bindings,
+                                 String modelUrl) {}
     public record SceneBuilding(String key, String label, double x, double z, double width, double depth,
                                 double height) {}
     public record Metrics(OffsetDateTime updatedAt, CampusMetrics campus, List<BuildingMetrics> buildings) {}

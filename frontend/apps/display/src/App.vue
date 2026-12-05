@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import CampusScene from "./CampusScene.vue";
+import PublishedScene from "./PublishedScene.vue";
 import {
   getMetrics,
   getScene,
@@ -139,7 +140,7 @@ onBeforeUnmount(() => {
         <div>
           <p class="eyebrow">园区总览 / 实时态势</p>
           <h1>看见每一栋楼的安全状态<span>.</span></h1>
-          <p class="subtitle">楼栋级消防设施与今日巡检进度 · 三维示意场景</p>
+          <p class="subtitle">楼栋级消防设施与今日巡检进度 · 园区三维场景</p>
         </div>
         <div class="intro-actions">
           <button type="button" class="ghost-button" @click="reload">
@@ -212,12 +213,14 @@ onBeforeUnmount(() => {
             <div class="panel-heading">
               <div>
                 <p class="eyebrow">CAMPUS / 01</p>
-                <h2 id="scene-title">园区三维示意</h2>
+                <h2 id="scene-title">园区三维场景</h2>
               </div>
-              <span class="scene-badge">示例场景</span>
+              <span class="scene-badge">{{ scene.source === "published" ? "已发布模型" : "示例场景" }}</span>
             </div>
             <div v-if="scene.buildings.length" class="scene-frame">
-              <CampusScene
+              <PublishedScene v-if="scene.model" :model="scene.model"
+                :selected-key="selectedKey" @select="select" />
+              <CampusScene v-else
                 :buildings="scene.buildings"
                 :selected-key="selectedKey"
                 @select="select"

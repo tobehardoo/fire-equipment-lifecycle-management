@@ -4,6 +4,7 @@ import { fetchSceneModelFile, getSceneModel, listSceneModels, sceneTypes, setSce
   type SceneModelAsset, type SceneModelDetail } from "../api/sceneModels";
 
 const SceneModelPreview = defineAsyncComponent(() => import("../components/SceneModelPreview.vue"));
+const SceneCompositionEditor = defineAsyncComponent(() => import("../components/SceneCompositionEditor.vue"));
 
 const assets = ref<SceneModelAsset[]>([]);
 const types = ref<Array<{ key: string; label: string }>>([]);
@@ -179,6 +180,8 @@ const typeLabel = (key: string) => types.value.find((item) => item.key === key)?
         </div>
       </template>
     </section>
+
+    <SceneCompositionEditor :selected-asset="detail" />
   </div>
 </template>
 

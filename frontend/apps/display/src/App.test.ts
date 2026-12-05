@@ -4,13 +4,14 @@ import App from "./App.vue";
 import * as api from "./api";
 
 vi.mock("./CampusScene.vue", () => ({ default: { template: '<button data-test="scene-building" @click="$emit(\'select\', \'甲楼\')">在场景中选择甲楼</button>' } }));
+vi.mock("./PublishedScene.vue", () => ({ default: { template: '<button data-test="published-building" @click="$emit(\'select\', \'甲楼\')">在模型中选择甲楼</button>' } }));
 vi.mock("./api", () => ({ getScene: vi.fn(), getMetrics: vi.fn() }));
 
 const sampleScene: api.DisplayScene = {
   source: "sample", version: "sample-v1", buildings: [
     { key: "甲楼", label: "甲楼", x: -9, z: 0, width: 8, depth: 8, height: 16 },
     { key: "乙楼", label: "乙楼", x: 9, z: 0, width: 8, depth: 8, height: 12 },
-  ],
+  ], model: null,
 };
 const sampleMetrics: api.DisplayMetrics = {
   updatedAt: "2026-12-03T10:00:00+08:00",
@@ -45,7 +46,7 @@ it("uses public summaries for building selection and keeps last data visible on 
 });
 
 it("shows a clear empty state when no buildings exist", async () => {
-  vi.mocked(api.getScene).mockResolvedValue({ source: "sample", version: "sample-v1", buildings: [] });
+  vi.mocked(api.getScene).mockResolvedValue({ source: "sample", version: "sample-v1", buildings: [], model: null });
   vi.mocked(api.getMetrics).mockResolvedValue({ ...sampleMetrics, campus: { ...sampleMetrics.campus, buildingCount: 0 } });
   const view = mount(App);
   try {
@@ -55,6 +56,21 @@ it("shows a clear empty state when no buildings exist", async () => {
   } finally {
     view.unmount();
   }
+});
+
+it("uses the published model renderer and preserves building selection", async () => {
+  vi.mocked(api.getScene).mockResolvedValue({ ...sampleScene, source: "published", version: "release-7",
+    model: { sceneType: "campus", modelUrl: "/api/public-display/model?publicationId=7",
+      bindings: [{ building: "甲楼", nodeIndex: 0, x: -9, y: 0, z: 0, rotationY: 0, scale: 1 }] } });
+  vi.mocked(api.getMetrics).mockResolvedValue(sampleMetrics);
+  const view = mount(App);
+  try {
+    await flushPromises();
+    expect(view.text()).toContain("已发布模型");
+    expect(view.find('[data-test="scene-building"]').exists()).toBe(false);
+    await view.get('[data-test="published-building"]').trigger("click");
+    expect(view.text()).toContain("火灾自动报警");
+  } finally { view.unmount(); }
 });
 
 it("keeps a scene failure visible even when metrics succeed, then recovers on retry", async () => {

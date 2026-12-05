@@ -9,9 +9,22 @@ export interface SceneBuilding {
 }
 
 export interface DisplayScene {
-  source: "sample";
+  source: "sample" | "published";
   version: string;
   buildings: SceneBuilding[];
+  model: PublishedModel | null;
+}
+
+export interface SceneBinding {
+  building: string;
+  nodeIndex: number | null;
+  x: number; y: number; z: number;
+  rotationY: number; scale: number;
+}
+export interface PublishedModel {
+  sceneType: "campus" | "building";
+  bindings: SceneBinding[];
+  modelUrl: string;
 }
 
 export interface InspectionProgress { completed: number; pending: number }

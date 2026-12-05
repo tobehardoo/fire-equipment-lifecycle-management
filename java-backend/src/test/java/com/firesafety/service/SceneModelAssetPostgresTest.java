@@ -43,7 +43,7 @@ class SceneModelAssetPostgresTest {
         assertThat(assets.list(1, 20).getRecords()).extracting(SceneModelAssetService.Summary::id)
                 .contains(uploaded.id());
         assertThat(assets.list(1, 20).getRecords().get(0).nodeCount()).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT byte_length(content) FROM scene_model_blob WHERE asset_id=?",
+        assertThat(jdbc.queryForObject("SELECT octet_length(content) FROM scene_model_blob WHERE asset_id=?",
                 Integer.class, uploaded.id())).isEqualTo(model.length);
         assertThat(assets.setEnabled(uploaded.id(), false).enabled()).isFalse();
         jdbc.update("UPDATE system_dict_item SET enabled=false WHERE type_key='scene_type' AND item_key='campus'");

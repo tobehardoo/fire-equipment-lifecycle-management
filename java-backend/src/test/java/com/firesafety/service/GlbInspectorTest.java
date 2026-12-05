@@ -19,6 +19,7 @@ class GlbInspectorTest {
         var result = inspector.inspect(triangle(null));
         assertThat(result.meshCount()).isEqualTo(1);
         assertThat(result.nodes()).containsExactly(new GlbInspector.NodeInfo(0, "甲楼", true));
+        assertThat(result.reachableNodes()).containsExactly(0);
     }
 
     @Test
@@ -39,6 +40,18 @@ class GlbInspectorTest {
         assertThat(json).contains("\"mesh\":0");
         assertThatThrownBy(() -> inspector.inspect(triangleWithJson(json.replace("\"mesh\":0", "\"mesh\":9"))))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("越界");
+    }
+
+    @Test
+    void reportsOrphanNodesOutsideTheDefaultScene() {
+        byte[] data = triangle(null);
+        String json = new String(data, 20, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(12),
+                StandardCharsets.UTF_8).strip();
+        byte[] orphan = triangleWithJson(json.replace("\"nodes\":[{\"name\":\"甲楼\",\"mesh\":0}]",
+                "\"nodes\":[{\"name\":\"甲楼\",\"mesh\":0},{\"name\":\"孤立楼\",\"mesh\":0}]"));
+        var result = inspector.inspect(orphan);
+        assertThat(result.nodes()).hasSize(2);
+        assertThat(result.reachableNodes()).containsExactly(0);
     }
 
     static byte[] triangle(String imagePrefix) {
