@@ -41,6 +41,16 @@ node tests/e2e_workbench_browser.cjs
 
 设施流程的角色分离、重放、分区恢复、证据归档与 MCP 数据范围，另按 [设施验收手册](FACILITY_OPERATIONS.md)运行 `tests/e2e_facility_review.py`。浏览器待办提交与相关联不代替不同角色的整改、复核全流程验收。
 
+### 390 像素扫码巡检
+
+沿用独立库的浏览器验收变量，在演示数据中保留可巡检、未处于整改暂停状态的器材。默认使用 `FE-2026-0001`，可用 `FIRESAFETY_QA_MOBILE_EQUIPMENT` 指定其它合成器材。
+
+```powershell
+node tests/e2e_mobile_inspection_browser.cjs
+```
+
+脚本请求服务端生成的 PNG 标签，再通过扫码输入上传、填写清单并提交，核对巡检历史。390 像素触屏模拟验证页面宽度与操作，不代替实际手机摄像头和现场网络。
+
 ## Agent 流式、产物与审批验收
 
 部署环境需要可用的模型、MCP 和 OpenSandbox。为 Agent 专用账号设置 `FIRESAFETY_QA_AGENT_ACCOUNT`、`FIRESAFETY_QA_AGENT_PASSWORD`。同时提供不同的 `FIRESAFETY_QA_OTHER_ACCOUNT`、`FIRESAFETY_QA_OTHER_PASSWORD` 可验收两个账号之间的会话和异步任务隔离。脚本走真实 Cookie 会话，执行补充信息中断、嵌套中断恢复和合成数据图表任务。
