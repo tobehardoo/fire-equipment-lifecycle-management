@@ -1,13 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import CampusScene from "./CampusScene.vue";
-import PublishedScene from "./PublishedScene.vue";
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   getMetrics,
   getScene,
   type DisplayMetrics,
   type DisplayScene,
 } from "./api";
+
+// Public status and the building list must not wait for WebGL code.
+const sceneModuleOptions = {
+  delay: 0,
+  timeout: 20_000,
+  loadingComponent: { render: () => h("p", { class: "scene-module-status", role: "status" }, "正在加载三维场景…") },
+  errorComponent: { render: () => h("p", { class: "scene-module-status", role: "status" },
+    "三维场景未能加载。仍可从楼栋索引查看数据，刷新页面可重试。") },
+};
+const CampusScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./CampusScene.vue")).default });
+const PublishedScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./PublishedScene.vue")).default });
 
 const scene = ref<DisplayScene | null>(null);
 const metrics = ref<DisplayMetrics | null>(null);

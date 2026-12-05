@@ -255,6 +255,16 @@ button {
   text-align: center;
   color: #a9c0c7;
 }
+.scene-module-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  color: #c3d5d3;
+  text-align: center;
+}
 .scene-caption {
   position: absolute;
   bottom: 16px;

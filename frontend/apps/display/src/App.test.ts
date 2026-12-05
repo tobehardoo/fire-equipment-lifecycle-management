@@ -32,6 +32,7 @@ it("uses public summaries for building selection and keeps last data visible on 
     await flushPromises();
     expect(view.text()).toContain("未解除影响区域");
     expect(view.text()).toContain("1处");
+    await vi.waitFor(() => expect(view.find('[data-test="scene-building"]').exists()).toBe(true));
     await view.get('[data-test="scene-building"]').trigger("click");
     expect(view.text()).toContain("火灾自动报警");
     expect(view.text()).toContain("待巡检 1 项");
@@ -68,6 +69,7 @@ it("uses the published model renderer and preserves building selection", async (
     await flushPromises();
     expect(view.text()).toContain("已发布模型");
     expect(view.find('[data-test="scene-building"]').exists()).toBe(false);
+    await vi.waitFor(() => expect(view.find('[data-test="published-building"]').exists()).toBe(true));
     await view.get('[data-test="published-building"]').trigger("click");
     expect(view.text()).toContain("火灾自动报警");
   } finally { view.unmount(); }
