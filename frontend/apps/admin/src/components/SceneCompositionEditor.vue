@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { getSceneModel, type SceneModelDetail } from "../api/sceneModels";
 import { getActiveScene, getSceneBuildings, getSceneDraft, publishScene, saveSceneDraft,
   type SceneBinding, type SceneDraft, type ScenePublication } from "../api/sceneComposition";
+import SceneDraftPreview from "./SceneDraftPreview.vue";
 
 const props = defineProps<{ selectedAsset: SceneModelDetail | null }>();
 const buildings = ref<string[]>([]);
@@ -10,6 +11,7 @@ const draft = ref<SceneDraft | null>(null);
 const active = ref<ScenePublication | null>(null);
 const model = ref<SceneModelDetail | null>(null);
 const bindings = ref<SceneBinding[]>([]);
+const selectedBuilding = ref<string | null>(null);
 const busy = ref(false);
 const loading = ref(true);
 const error = ref("");
@@ -17,8 +19,12 @@ const notice = ref("");
 const savedState = ref("");
 const currentState = computed(() => JSON.stringify({ assetId: model.value?.id ?? null, bindings: bindings.value }));
 const dirty = computed(() => savedState.value !== currentState.value);
+const nodeConflict = computed(() => {
+  const indices = bindings.value.map((item) => item.nodeIndex).filter((index) => index !== null);
+  return indices.length !== new Set(indices).size;
+});
 const complete = computed(() => buildings.value.length > 0 && bindings.value.length === buildings.value.length
-  && buildings.value.every((name) => bindings.value.some((item) => item.building === name)));
+  && buildings.value.every((name) => bindings.value.some((item) => item.building === name)) && !nodeConflict.value);
 const mode = computed(() => model.value?.sceneType ?? "");
 const displayUrl = import.meta.env.DEV
   ? `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_DISPLAY_PORT || "4200"}/display/`
@@ -33,6 +39,22 @@ function freshBinding(building: string, index: number): SceneBinding {
 function fillBuildings() {
   const previous = new Map(bindings.value.map((item) => [item.building, item]));
   bindings.value = buildings.value.map((name, index) => previous.get(name) ?? freshBinding(name, index));
+  if (!selectedBuilding.value || !buildings.value.includes(selectedBuilding.value)) {
+    selectedBuilding.value = buildings.value[0] ?? null;
+  }
+}
+
+function updateBinding(building: string, point: { x: number; y: number; z: number }, nodeIndex: number | null) {
+  const item = bindings.value.find((binding) => binding.building === building);
+  if (!item || !Object.values(point).every(Number.isFinite)) return;
+  const occupied = nodeIndex === null ? null : bindings.value.find((binding) => binding.building !== building && binding.nodeIndex === nodeIndex);
+  if (occupied) { error.value = `模型节点 #${nodeIndex} 已绑定“${occupied.building}”，请先解除原绑定。`; return; }
+  error.value = "";
+  item.nodeIndex = nodeIndex;
+  item.x = Number(point.x.toFixed(2));
+  item.y = Number(point.y.toFixed(2));
+  item.z = Number(point.z.toFixed(2));
+  selectedBuilding.value = building;
 }
 
 async function reload() {
@@ -45,6 +67,7 @@ async function reload() {
     draft.value = nextDraft;
     active.value = nextActive;
     bindings.value = nextDraft.bindings.map((item) => ({ ...item }));
+    selectedBuilding.value = nextDraft.bindings[0]?.building ?? names[0] ?? null;
     model.value = nextDraft.assetId === null ? null : await getSceneModel(nextDraft.assetId);
     savedState.value = currentState.value;
   } catch (cause) { error.value = cause instanceof Error ? cause.message : "场景草稿加载失败"; }
@@ -64,7 +87,7 @@ function useSelected() {
 }
 
 async function save() {
-  if (!draft.value || !model.value || busy.value) return;
+  if (!draft.value || !model.value || busy.value || nodeConflict.value) return;
   busy.value = true; error.value = ""; notice.value = "";
   try {
     const saved = await saveSceneDraft(draft.value.revision, model.value.id, bindings.value);
@@ -110,7 +133,7 @@ onMounted(reload);
       </div>
       <div class="actions">
         <button type="button" :disabled="!selectedAsset?.enabled || busy" @click="useSelected">选用上方正在预览的模型</button>
-        <button type="button" :disabled="!model || !dirty || busy" @click="save">{{ busy ? "处理中…" : "保存草稿" }}</button>
+        <button type="button" :disabled="!model || !dirty || busy || nodeConflict" @click="save">{{ busy ? "处理中…" : "保存草稿" }}</button>
         <button type="button" class="publish" :disabled="!model || dirty || !complete || busy" @click="publish">发布到大厅</button>
       </div>
       <p v-if="model && !model.enabled" class="alert">此模型已停用，当前草稿不能再发布。</p>
@@ -121,12 +144,17 @@ onMounted(reload);
           <button type="button" :disabled="busy" @click="fillBuildings">补齐已登记楼栋</button>
         </div>
         <p class="hint">坐标单位由模型决定。园区模型坐标用于楼栋标记与视角；单栋模型坐标是每个实例的放置位置，旋转单位为度。</p>
+        <SceneDraftPreview :model="model" :bindings="bindings" :selected-building="selectedBuilding"
+          @select="selectedBuilding = $event"
+          @bind-node="(building, index, point) => updateBinding(building, point, index)"
+          @place="(building, point) => updateBinding(building, point, null)" />
         <div class="table-wrap">
           <table>
             <thead><tr><th>楼栋</th><th v-if="mode === 'campus'">模型节点</th><th>X</th><th>Y</th><th>Z</th><th v-if="mode === 'building'">旋转 Y</th><th v-if="mode === 'building'">缩放</th></tr></thead>
             <tbody>
-              <tr v-for="item in bindings" :key="item.building">
-                <th scope="row">{{ item.building }}</th>
+              <tr v-for="item in bindings" :key="item.building" :class="{ selected: selectedBuilding === item.building }">
+                <th scope="row"><button type="button" class="row-select" :aria-pressed="selectedBuilding === item.building"
+                  @click="selectedBuilding = item.building">{{ item.building }}</button></th>
                 <td v-if="mode === 'campus'">
                   <select v-model="item.nodeIndex" :aria-label="`${item.building} 模型节点`">
                     <option :value="null">坐标标记</option>
@@ -143,6 +171,7 @@ onMounted(reload);
           </table>
         </div>
         <p v-if="!complete" class="hint">发布前需覆盖每一栋已登记楼栋，且绑定不能重复。</p>
+        <p v-if="nodeConflict" class="alert">同一个模型节点不能绑定多栋楼。请在表格中解除重复绑定。</p>
         <p v-if="dirty" class="hint">当前修改尚未保存。保存成功后才能发布。</p>
       </template>
     </template>
@@ -166,6 +195,8 @@ button.publish { color: white; border-color: var(--color-brand); background: var
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 th, td { padding: 8px; border-bottom: 1px solid var(--color-line); text-align: left; white-space: nowrap; }
+tr.selected { background: var(--color-brand-soft); }
+button.row-select { border: 0; background: transparent; color: var(--color-brand-strong); font-weight: 600; }
 select, input { width: 94px; min-height: var(--control-h); padding: 5px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface); }
 select { width: 190px; }
 </style>
