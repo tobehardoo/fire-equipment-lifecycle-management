@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -33,6 +35,7 @@ public class TodoController {
     private final TodoService todoService;
 
     @Operation(summary = "分页查询待办")
+    @BusinessPermission("todo.view")
     @GetMapping("/page")
     public Result<PageResult<TodoView>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -45,12 +48,14 @@ public class TodoController {
     }
 
     @Operation(summary = "待处理待办数量（前端角标）")
+    @BusinessPermission("todo.view")
     @GetMapping("/count")
     public Result<Map<String, Object>> count() {
         return Result.success(Map.of("pending", todoService.countPending()));
     }
 
     @Operation(summary = "处理待办")
+    @BusinessPermission("todo.handle")
     @PostMapping("/{id}/handle")
     @BusinessWrite("inspector")
     public Result<Todo> handle(
@@ -59,6 +64,7 @@ public class TodoController {
     }
 
     @Operation(summary = "立即执行一次到期扫描（演示与手动补扫）")
+    @BusinessPermission("masterdata.manage")
     @PostMapping("/scan")
     @BusinessWrite
     public Result<Map<String, Object>> scan() {

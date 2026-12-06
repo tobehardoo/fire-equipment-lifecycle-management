@@ -54,7 +54,7 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
     }
 
     @Override
-    public Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result) {
+    public Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result, Long todoId) {
         LambdaQueryWrapper<InspectionRecord> wrapper = new LambdaQueryWrapper<>();
         var scope = BusinessDataScope.current();
         if (scope.restricted()) {
@@ -73,7 +73,8 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
         if (result != null) {
             wrapper.eq(InspectionRecord::getResult, result);
         }
-        wrapper.orderByDesc(InspectionRecord::getInspectedAt);
+        if (todoId != null) wrapper.eq(InspectionRecord::getTodoId, todoId);
+        wrapper.orderByDesc(InspectionRecord::getInspectedAt, InspectionRecord::getId);
         return baseMapper.selectPage(page, wrapper);
     }
 

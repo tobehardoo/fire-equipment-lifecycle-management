@@ -50,9 +50,10 @@ PYTHON_EXE = _detect_python()
 BACKEND_HOST = os.environ.get("MYAGENT_BACKEND_HOST", "127.0.0.1")
 BACKEND_PORT = int(os.environ.get("MYAGENT_BACKEND_PORT", "18000"))
 FRONTEND_HOST = os.environ.get("MYAGENT_FRONTEND_HOST", "127.0.0.1")
-# 双前端：admin 与 agent 同时启动（ADR 0009）。旧单应用端口 19000 不再使用。
+# 三个前端：admin、agent 与大厅大屏。旧单应用端口 19000 不再使用。
 ADMIN_PORT = int(os.environ.get("MYAGENT_ADMIN_PORT", "4001"))
 AGENT_PORT = int(os.environ.get("MYAGENT_AGENT_PORT", "4100"))
+DISPLAY_PORT = int(os.environ.get("MYAGENT_DISPLAY_PORT", "4200"))
 JAVA_BACKEND_HOST = os.environ.get("MYAGENT_JAVA_BACKEND_HOST", "127.0.0.1")
 JAVA_BACKEND_PORT = int(os.environ.get("MYAGENT_JAVA_BACKEND_PORT", "18080"))
 JAVA_MAVEN_COMMAND = os.environ.get(
@@ -86,6 +87,8 @@ def build_python_env() -> dict[str, str]:
     environment = os.environ.copy()
     internal_token = environment.get("FIRESAFETY_MCP_TOKEN") or secrets.token_urlsafe(32)
     environment["FIRESAFETY_MCP_TOKEN"] = internal_token
+    # 本地统一启动器默认展示示例场景；云端 Compose 保持显式关闭。
+    environment.setdefault("PUBLIC_DISPLAY_SAMPLE_ENABLED", "true")
     # Python 和 LangGraph 会再次读取 .env，选择统一启动器已经分发的值。
     environment["FIRESAFETY_LAUNCH_MCP_TOKEN"] = internal_token
     environment["FIRESAFETY_AUTH_ORIGIN"] = f"http://{BACKEND_HOST}:{BACKEND_PORT}"
@@ -294,6 +297,7 @@ def main() -> int:
         ensure_port_available(BACKEND_HOST, BACKEND_PORT, "FastAPI")
         ensure_port_available(FRONTEND_HOST, ADMIN_PORT, "Admin 前端")
         ensure_port_available(FRONTEND_HOST, AGENT_PORT, "Agent 前端")
+        ensure_port_available(FRONTEND_HOST, DISPLAY_PORT, "大厅大屏")
         ensure_port_available(JAVA_BACKEND_HOST, JAVA_BACKEND_PORT, "Java ERP 后端")
         ensure_port_available(MCP_HOST, MCP_PORT, "Java ERP MCP")
         ensure_port_available(ASYNC_AGENT_HOST, ASYNC_AGENT_PORT, "异步子 Agent Protocol")
@@ -373,6 +377,8 @@ def main() -> int:
         # Vite 配置读取 ADMIN_PORT / AGENT_PORT；这里必须把 start_web 的端口传下去。
         environment["ADMIN_PORT"] = str(ADMIN_PORT)
         environment["AGENT_PORT"] = str(AGENT_PORT)
+        environment["DISPLAY_PORT"] = str(DISPLAY_PORT)
+        environment["VITE_DISPLAY_PORT"] = str(DISPLAY_PORT)
         # 两个 Vite 的 /api 代理读 JAVA_BACKEND_PORT；不传就会在改端口后仍指 18080
         environment["JAVA_BACKEND_PORT"] = str(JAVA_BACKEND_PORT)
 
@@ -389,6 +395,19 @@ def main() -> int:
             print("Admin frontend failed to become ready.", file=sys.stderr)
             return 1
 
+        display = start_process(
+            "Public Display",
+            [npm_command, "run", "dev:display"],
+            FRONTEND_DIR,
+            environment,
+        )
+        processes.append(display)
+        display_url = f"http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/"
+        print(f"Waiting for Display: {display_url}", flush=True)
+        if not wait_for_http(display_url, display):
+            print("Display frontend failed to become ready.", file=sys.stderr)
+            return 1
+
         agent = start_process(
             "Agent Frontend",
             [npm_command, "run", "dev:agent"],
@@ -402,7 +421,7 @@ def main() -> int:
             print("Agent frontend failed to become ready.", file=sys.stderr)
             return 1
 
-        print(f"Services started. Open: Agent {agent_url} | Admin {admin_url}", flush=True)
+        print(f"Services started. Open: Agent {agent_url} | Admin {admin_url} | Display {display_url}", flush=True)
         print("Press Ctrl+C to stop all services.", flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(1)

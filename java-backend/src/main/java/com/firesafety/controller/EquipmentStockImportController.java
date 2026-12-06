@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessAdminRead;
 import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.Result;
@@ -28,6 +30,7 @@ public class EquipmentStockImportController {
         this.importer = importer;
     }
 
+    @BusinessPermission("masterdata.manage")
     @GetMapping("/template")
     @BusinessAdminRead
     public ResponseEntity<byte[]> template() throws IOException {
@@ -37,12 +40,14 @@ public class EquipmentStockImportController {
                 .body(importer.template());
     }
 
+    @BusinessPermission("masterdata.manage")
     @PostMapping(value = "/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @BusinessWrite
     public Result<EquipmentStockImport.Preview> preview(@RequestParam MultipartFile file) throws IOException {
         return Result.success(importer.preview(read(file)));
     }
 
+    @BusinessPermission("masterdata.manage")
     @PostMapping(value = "/commit", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @BusinessWrite
     public Result<Map<String, Integer>> commit(@RequestParam MultipartFile file) throws IOException {

@@ -3,6 +3,7 @@ package com.firesafety.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.firesafety.auth.BusinessAudit;
 import com.firesafety.auth.BusinessDataScope;
+import com.firesafety.auth.BusinessScopeDirectory;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.enums.EquipmentStatusEnum;
 import com.firesafety.common.enums.LifecycleEventTypeEnum;
@@ -65,12 +66,15 @@ public class InspectionRemediationService {
     private final NamedParameterJdbcTemplate named;
     private final EquipmentItemService items;
     private final LifecycleEventService history;
+    private final BusinessScopeDirectory scopes;
 
-    public InspectionRemediationService(JdbcTemplate jdbc, EquipmentItemService items, LifecycleEventService history) {
+    public InspectionRemediationService(JdbcTemplate jdbc, EquipmentItemService items, LifecycleEventService history,
+                                       BusinessScopeDirectory scopes) {
         this.jdbc = jdbc;
         this.named = new NamedParameterJdbcTemplate(jdbc);
         this.items = items;
         this.history = history;
+        this.scopes = scopes;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -93,6 +97,11 @@ public class InspectionRemediationService {
 
     public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
                                                           boolean overdue, Long itemId) {
+        return page(current, size, open, overdue, itemId, null, null);
+    }
+
+    public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
+            boolean overdue, Long itemId, Long inspectionId, List<InspectionRemediation.Status> status) {
         long pageSize = Math.max(1, Math.min(100, size));
         long pageNumber = Math.max(1, current);
         var scope = BusinessDataScope.current();
@@ -108,6 +117,14 @@ public class InspectionRemediationService {
         if (itemId != null) {
             where.append(" AND r.item_id = :itemId");
             params.addValue("itemId", itemId);
+        }
+        if (inspectionId != null) {
+            where.append(" AND r.inspection_id = :inspectionId");
+            params.addValue("inspectionId", inspectionId);
+        }
+        if (status != null && !status.isEmpty()) {
+            where.append(" AND r.status IN (:statuses)");
+            params.addValue("statuses", status.stream().map(Enum::name).toList());
         }
         if (overdue || Boolean.TRUE.equals(open)) {
             where.append(" AND r.closed_at IS NULL");
@@ -164,17 +181,8 @@ public class InspectionRemediationService {
     }
 
     private List<InspectionRemediation.Assignee> assigneesAt(Long locationId) {
-        return jdbc.query("""
-                SELECT u.id, COALESCE(NULLIF(u.real_name, ''), u.username) AS name
-                FROM app_user u
-                WHERE u.deleted = 0 AND u.status = 1 AND u.role IN ('admin', 'safety_officer', 'inspector')
-                  AND (u.role = 'admin' OR NOT u.limit_to_buildings OR EXISTS (
-                    SELECT 1 FROM business_user_building_scope s
-                    JOIN placement_location loc ON loc.building = s.building AND loc.deleted = 0
-                    WHERE s.user_id = u.id AND loc.id = ?))
-                ORDER BY name, u.id
-                """, (rs, rowNumber) -> new InspectionRemediation.Assignee(rs.getLong("id"), rs.getString("name")),
-                locationId);
+        return scopes.assignees("remediation.work", locationId).stream()
+                .map(user -> new InspectionRemediation.Assignee(user.id(), user.name())).toList();
     }
 
     @Transactional(rollbackFor = Exception.class)

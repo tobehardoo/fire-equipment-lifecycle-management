@@ -14,7 +14,7 @@ import { useTable } from "../hooks/useTable";
 import PurchaseOrderReceipt from "../components/PurchaseOrderReceipt.vue";
 import TablePager from "../components/TablePager.vue";
 
-const { can } = useRole();
+const { canAt } = useRole();
 const { rows, total, page, size, query, loading, error, load, search, goPage, changeSize } =
   useTable<PurchaseOrder, { status: number | null }>(fetchOrders, { status: 30 }, 10);
 
@@ -118,7 +118,7 @@ function onReceipt(receipt: OrderReceipt) {
         :key="selected.id"
         :order="selected"
         :models="models"
-        :can-receive="can('order.receive')"
+        :can-receive="canAt('order.receive', selected.targetLocationId ?? null)"
         @close="closeDetails"
         @busy="submitting = $event"
         @received="onReceipt"

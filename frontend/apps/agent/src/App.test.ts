@@ -140,6 +140,16 @@ describe("Agent 登录入口与交付物", () => {
     }
   });
 
+  it("旧角色字段为管理员但当前无平台任职时不能切换详细模式", async () => {
+    const wrapper = mountThread("admin", [{ id: "lookup", role: "tool", tool_name: "risk_report",
+      tool_status: "done", args: '{"limit":3}', text: "工具明细" }], false);
+    try {
+      await flushPromises();
+      expect(wrapper.find("button[aria-label='切换详细模式']").exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('"limit":3');
+    } finally { wrapper.unmount(); }
+  });
+
   it("普通账号看不到详细模式，也不展示意外收到的工具明细", async () => {
     const wrapper = mountThread("inspector", [{
       id: "lookup", role: "tool", tool_name: "risk_report", tool_status: "calling",
@@ -182,9 +192,9 @@ describe("Agent 登录入口与交付物", () => {
     }
   });
 
-  function mountThread(role: string, messages: Array<Record<string, unknown>>) {
+  function mountThread(role: string, messages: Array<Record<string, unknown>>, platformAdmin = role === "admin") {
     localStorage.setItem("fire-safety.current-thread-id", "thread-1");
-    vi.mocked(api.getCurrentUser).mockResolvedValueOnce({ user_id: "u-1", username: "巡检员", role } as Awaited<ReturnType<typeof api.getCurrentUser>>);
+    vi.mocked(api.getCurrentUser).mockResolvedValueOnce({ user_id: "u-1", username: "巡检员", role, platform_admin: platformAdmin } as Awaited<ReturnType<typeof api.getCurrentUser>>);
     vi.mocked(api.getSessions).mockResolvedValueOnce([{ threadId: "thread-1", title: "合规报告", createdAt: "" }]);
     vi.mocked(api.getSessionMessages).mockResolvedValueOnce({ messages, interrupt: null });
     return mount(App, { global: { plugins: [createPinia()] } });

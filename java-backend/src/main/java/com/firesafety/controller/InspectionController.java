@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessActor;
 import com.firesafety.auth.BusinessWrite;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -29,6 +31,7 @@ public class InspectionController {
     private final InspectionService inspectionService;
 
     @Operation(summary = "提交巡检记录")
+    @BusinessPermission("inspection.submit")
     @PostMapping("/create")
     @BusinessWrite("inspector")
     public Result<InspectionRecord> create(@RequestBody InspectionRequest request) {
@@ -37,17 +40,20 @@ public class InspectionController {
     }
 
     @Operation(summary = "分页查询巡检记录")
+    @BusinessPermission("inspection.view")
     @GetMapping("/page")
     public Result<PageResult<InspectionRecord>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "器材ID") @RequestParam(required = false) Long itemId,
-            @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result) {
+            @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result,
+            @RequestParam(required = false) Long todoId) {
         Page<InspectionRecord> page = new Page<>(current, size);
-        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result)));
+        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result, todoId)));
     }
 
     @Operation(summary = "获取单条巡检记录")
+    @BusinessPermission("inspection.view")
     @GetMapping("/get/{id}")
     public Result<InspectionRecord> getById(@Parameter(description = "记录ID") @PathVariable Long id) {
         InspectionRecord record = inspectionService.getRecord(id);

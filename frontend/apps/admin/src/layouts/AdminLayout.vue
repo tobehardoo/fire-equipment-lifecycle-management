@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { Permission } from "@shared/src/role";
 import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
+import { visiblePages } from "../navigation";
 import "../styles/enterprise.css";
 
 const route = useRoute();
@@ -16,8 +16,10 @@ const BADGE_POLL_MS = 60_000;
 let badgeTimer: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
-  badge.refresh();
-  badgeTimer = setInterval(() => badge.refresh(), BADGE_POLL_MS);
+  if (auth.allow("todo.view")) badge.refresh();
+  badgeTimer = setInterval(() => {
+    if (auth.allow("todo.view")) badge.refresh();
+  }, BADGE_POLL_MS);
 });
 
 onUnmounted(() => {
@@ -27,35 +29,7 @@ onUnmounted(() => {
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
-const navItems: Array<{ to: string; label: string; permission?: Permission; permissions?: Permission[] }> = [
-  { to: "/facility-operations", label: "设施运行与停用" },
-  { to: "/facility-catalog", label: "消防设施档案" },
-  { to: "/equipment", label: "器材台账" },
-  { to: "/purchase-requests", label: "采购申请" },
-  {
-    to: "/approvals",
-    label: "审批",
-    // 安全员审批、采购员转单，两者都要能看到入口
-    permissions: ["request.approve", "request.convert"],
-  },
-  { to: "/purchase-orders", label: "采购单", permission: "order.receive" },
-  { to: "/todos", label: "待办" }, // B5: 挂 /api/todos/count 角标
-  { to: "/mobile-inspection", label: "扫码巡检", permission: "inspection.submit" },
-  { to: "/remediations", label: "巡检整改" },
-  { to: "/coverage", label: "点位配备" },
-  { to: "/dashboard", label: "合规看板" },
-  { to: "/trends", label: "合规趋势" },
-  { to: "/equipment-setup", label: "台账导入与巡检设置", permission: "masterdata.manage" },
-  { to: "/business-administration", label: "权限与审计", permission: "masterdata.manage" },
-];
-
-// 菜单与路由守卫使用同一套角色权限。
-const visibleNav = computed(() =>
-  navItems.filter((item) => {
-    if (item.permissions) return item.permissions.some((permission) => auth.allow(permission));
-    return !item.permission || auth.allow(item.permission);
-  }),
-);
+const visibleNav = computed(() => visiblePages(auth.allow, auth.access?.menus));
 
 async function signOut() {
   await auth.signOut();
@@ -102,8 +76,8 @@ async function signOut() {
         </div>
       </header>
 
-      <p v-if="auth.isReadOnly" class="readonly">
-        当前账号在业务库中没有人员档案，或业务库暂时不可用——已降级为只读，所有处置与审批动作不可用。
+      <p v-if="auth.accessError && route.name !== 'access'" class="readonly" role="alert">
+        {{ auth.accessError }}
       </p>
 
       <main class="body">

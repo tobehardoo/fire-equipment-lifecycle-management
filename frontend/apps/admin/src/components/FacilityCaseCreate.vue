@@ -44,6 +44,7 @@ watch(() => form.facilityId, async (id) => {
 
 async function submit() {
   if (saving.value || loading.value || form.facilityId === null || !form.circuitIds.length || !form.summary.trim()) return;
+  if (!props.systems.some((system) => system.id === form.facilityId)) return;
   const base = { facilityId: form.facilityId, circuitIds: form.circuitIds, summary: form.summary.trim() };
   error.value = "";
   if (isPlanned.value && (!form.windowStart || !form.windowEnd || form.windowEnd <= form.windowStart || !form.assigneeId || !form.measures.trim() || !form.dueAt)) {

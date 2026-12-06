@@ -43,7 +43,7 @@ python -B -m eval.run --observations eval-run.json --output eval-score.json --re
 
 ## 启动隔离环境后的性能采样
 
-采样复用未绑定业务人员的 `FIRESAFETY_QA_AGENT_ACCOUNT` 和 `FIRESAFETY_QA_AGENT_PASSWORD`。把 `FIRESAFETY_QA_BASE_URL` 指向明确连接独立演示库的同源回环入口。脚本登录后仅请求台账分页、待办数量和风险报告三个 GET。
+用 `FIRESAFETY_QA_AGENT_ACCOUNT` 和 `FIRESAFETY_QA_AGENT_PASSWORD` 指定独立演示库中的专用只读账号。账号须绑定业务人员，由测试部门任职只授予 `equipment.view`、`todo.view` 和 `dashboard.view`；脚本先查实际权限，不接受未绑定账号、平台管理员或附带其它权限的账号。把 `FIRESAFETY_QA_BASE_URL` 指向明确连接独立演示库的同源回环入口。脚本登录后仅请求台账分页、待办数量和风险报告三个 GET。
 
 ```powershell
 $env:FIRESAFETY_QA_BASE_URL = "http://127.0.0.1:8080"

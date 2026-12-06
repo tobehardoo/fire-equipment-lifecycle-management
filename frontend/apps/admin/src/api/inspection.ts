@@ -1,7 +1,24 @@
-import { postJson, requestJson } from "@shared/src/http";
-import { unwrap, type ApiResult } from "@shared/src/result";
+import { postJson, requestJson, requestResult } from "@shared/src/http";
+import { toQuery, unwrap, type ApiResult, type PageResult } from "@shared/src/result";
 
 export type InspectionResult = 1 | 2;
+
+export interface InspectionRecord {
+  id: number;
+  itemId: number;
+  todoId?: number | null;
+  inspectedAt: string;
+  result: InspectionResult;
+  anomalyDesc?: string | null;
+}
+
+export function listInspections(query: { current: number; size: number; todoId?: number }) {
+  return requestResult<PageResult<InspectionRecord>>(`/api/inspections/page?${toQuery(query)}`);
+}
+
+export function getInspection(id: number) {
+  return requestResult<InspectionRecord>(`/api/inspections/get/${id}`);
+}
 
 export interface InspectionDraft {
   equipment_no: string | null;

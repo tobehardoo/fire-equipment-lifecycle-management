@@ -3,12 +3,15 @@ package com.firesafety.common.exception;
 import com.firesafety.common.Result;
 import com.firesafety.common.enums.ResultCode;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -74,6 +77,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleUnreadableRequest() {
         return Result.paramError("请求体格式错误，请检查字段类型及日期格式");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Result<Void> handleUploadTooLarge() {
+        return Result.paramError("上传文件超过服务端 16 MiB 上限");
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Result<Void>> handleResponseStatus(ResponseStatusException e) {
+        int status = e.getStatusCode().value();
+        return ResponseEntity.status(e.getStatusCode())
+                .body(Result.error(status, e.getReason() == null ? "资源不可用" : e.getReason()));
     }
 
     @ExceptionHandler(Exception.class)

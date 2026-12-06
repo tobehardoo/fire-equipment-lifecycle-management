@@ -19,6 +19,9 @@ public class TodoView extends Todo {
     /** 器材当前点位名；未绑定点位时为 null。 */
     private String locationName;
 
+    /** 器材当前点位 ID，用于按待办所在点位显示可执行操作。 */
+    private Long locationId;
+
     public String getEquipmentNo() {
         return equipmentNo;
     }
@@ -41,5 +44,13 @@ public class TodoView extends Todo {
 
     public void setLocationName(String locationName) {
         this.locationName = locationName;
+    }
+
+    public Long getLocationId() {
+        return locationId;
+    }
+
+    public void setLocationId(Long locationId) {
+        this.locationId = locationId;
     }
 }

@@ -18,19 +18,21 @@ import EquipmentDetailDrawer from "../components/EquipmentDetailDrawer.vue";
 import InspectionDraftInput from "../components/InspectionDraftInput.vue";
 import TablePager from "../components/TablePager.vue";
 
+const props = defineProps<{ inspectionOnly?: boolean }>();
+const emit = defineEmits<{ inspected: [todo: TodoView] }>();
 const badge = useTodoBadgeStore();
-const { can } = useRole();
+const { canAt } = useRole();
 const [messageApi, messageHolder] = message.useMessage();
 
 // 默认只看待处理：待办页的第一屏应该是"现在该做什么"
 const INITIAL_QUERY = {
   status: 0 as number | null,
-  todoType: null as string | null,
+  todoType: (props.inspectionOnly ? "INSPECTION" : null) as string | null,
   priority: null as number | null,
 };
 
 const { rows, total, page, size, query, loading, error, load, search, reset, goPage, changeSize } =
-  useTable<TodoView, typeof INITIAL_QUERY>((params) => fetchTodos(params), INITIAL_QUERY, 10);
+  useTable<TodoView, typeof INITIAL_QUERY>((params) => fetchTodos(props.inspectionOnly ? { ...params, todoType: "INSPECTION" } : params), INITIAL_QUERY, 10);
 
 onMounted(async () => {
   await load();
@@ -71,7 +73,7 @@ const inspection = reactive({
   saving: false,
   fromDraft: false,
 });
-const canSubmitInspection = computed(() => can("inspection.submit") && !inspection.saving
+const canSubmitInspection = computed(() => canAt("inspection.submit", inspection.row?.locationId ?? null) && !inspection.saving
   && (inspection.result === 1 || (inspection.result === 2 && inspection.reason.trim().length > 0)));
 
 function showEquipment(itemId: number) {
@@ -80,7 +82,7 @@ function showEquipment(itemId: number) {
 }
 
 function openInspection(row: TodoView) {
-  if (row.status !== 0 || row.todoType !== "INSPECTION" || !can("inspection.submit")) return;
+  if (row.status !== 0 || row.todoType !== "INSPECTION" || !canAt("inspection.submit", row.locationId ?? null)) return;
   Object.assign(inspection, { open: true, row, result: null, reason: "", photo: null, error: "", fromDraft: false });
 }
 
@@ -109,7 +111,8 @@ async function saveInspection() {
     });
     inspection.open = false;
     messageApi.success("巡检记录已提交");
-    showEquipment(row.itemId);
+    emit("inspected", row);
+    if (!props.inspectionOnly) showEquipment(row.itemId);
     await Promise.all([load(), badge.refresh()]);
   } catch (cause) {
     inspection.error = cause instanceof Error ? cause.message : "提交巡检失败";
@@ -119,7 +122,7 @@ async function saveInspection() {
 }
 
 async function handle(row: TodoView) {
-  if (handling.id !== null || row.status !== 0 || row.todoType === "INSPECTION" || !can("todo.handle")) return;
+  if (handling.id !== null || row.status !== 0 || row.todoType === "INSPECTION" || !canAt("todo.handle", row.locationId ?? null)) return;
   handling.id = row.id;
   try {
     await handleTodo(row.id);
@@ -146,7 +149,7 @@ function dueText(row: TodoView) {
         @clear="query.status = null">
         <a-select-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value">{{ s.label }}</a-select-option>
       </a-select>
-      <a-select v-model:value="query.todoType" placeholder="待办类型" allow-clear style="width: 150px"
+      <a-select v-if="!inspectionOnly" v-model:value="query.todoType" placeholder="待办类型" allow-clear style="width: 150px"
         @clear="query.todoType = null">
         <a-select-option v-for="t in typeOptions" :key="t.value" :label="t.label" :value="t.value">{{ t.label }}</a-select-option>
       </a-select>
@@ -183,7 +186,7 @@ function dueText(row: TodoView) {
           </template>
           <template v-else-if="column.key === 'action'">
             <a-button
-              v-if="record.status === 0 && record.todoType === 'INSPECTION' && can('inspection.submit')"
+              v-if="record.status === 0 && record.todoType === 'INSPECTION' && canAt('inspection.submit', record.locationId ?? null)"
               type="link"
               size="small"
               @click="openInspection(record)"
@@ -191,7 +194,7 @@ function dueText(row: TodoView) {
               记录巡检
             </a-button>
             <a-button
-              v-else-if="record.status === 0 && record.todoType !== 'INSPECTION' && can('todo.handle')"
+              v-else-if="record.status === 0 && record.todoType !== 'INSPECTION' && canAt('todo.handle', record.locationId ?? null)"
               type="link"
               size="small"
               :loading="handling.id === record.id"

@@ -30,6 +30,7 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
             patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"),
             patch("api.agent_settings.require_http_user", AsyncMock(return_value={"user_id": "u-admin"})),
             patch("api.agent_settings.is_admin_user", admin),
+            patch("api.agent_settings.audit_agent_settings_change", AsyncMock()) as audit,
             patch("api.agent_settings.check_connection", AsyncMock(return_value="连接正常")) as check,
         ):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
@@ -43,6 +44,8 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(status["deepseek"], {"model": "deepseek-chat", "key_configured": True})
                 self.assertTrue(status["search"]["token_configured"])
                 self.assertNotIn("private", patch_result.text)
+                audit.assert_awaited_once()
+                self.assertEqual(audit.call_args.args[1], ["chart", "deepseek", "search"])
 
                 result = await client.post("/agent-settings/test/chart", json={"chart": {"url": "http://localhost:1122/next"}})
                 self.assertEqual(result.json(), {"ok": True, "message": "连接正常"})

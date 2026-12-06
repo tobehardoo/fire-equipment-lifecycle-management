@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import java.util.List;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -29,6 +32,7 @@ class BusinessAccessTest {
 
     @BeforeEach
     void setUp() {
+        when(scopes.authority(any())).thenReturn(BusinessAuthority.EMPTY);
         mvc = MockMvcBuilders.standaloneSetup(new PurchaseController(purchase), new MobileInspectionController(mobile))
                 .addInterceptors(new BusinessAccess(sessions, audit, scopes, new ObjectMapper(), "internal-test-key"))
                 .build();
@@ -52,7 +56,10 @@ class BusinessAccessTest {
 
     @Test
     void authenticatedActorOverridesClientInput() throws Exception {
-        when(sessions.resolve("myagent_session=test")).thenReturn(new BusinessActor(16L, "safety_officer"));
+        var actor = new BusinessActor(16L, "safety_officer");
+        when(sessions.resolve("myagent_session=test")).thenReturn(actor);
+        when(scopes.authority(actor)).thenReturn(BusinessAuthority.fromGrants(List.of(
+                new BusinessAuthority.Grant("request.approve", false, true, null))));
         when(purchase.approve(9L, 16L)).thenReturn(new PurchaseRequest());
         mvc.perform(post("/api/purchase-requests/9/approve")
                 .header("Cookie", "myagent_session=test").param("approverId", "1"))
@@ -99,12 +106,42 @@ class BusinessAccessTest {
 
     @Test
     void mcpWriteRequiresItsPersistedConfirmation() throws Exception {
-        when(sessions.resolve("myagent_session=test")).thenReturn(new BusinessActor(16L, "purchaser"));
+        var actor = new BusinessActor(16L, "purchaser");
+        when(sessions.resolve("myagent_session=test")).thenReturn(actor);
+        when(scopes.authority(actor)).thenReturn(BusinessAuthority.fromGrants(List.of(
+                new BusinessAuthority.Grant("request.convert", false, true, null))));
         mvc.perform(post("/api/purchase-requests/9/convert")
                 .header("Cookie", "myagent_session=test")
                 .header("X-Firesafety-Mcp", "internal-test-key")
                 .header("X-Firesafety-Agent-Tool", "purchase_order_convert")
                 .param("supplierId", "3")).andExpect(status().isForbidden());
+        verifyNoInteractions(purchase, audit);
+    }
+
+    @Test
+    void operationReceivesItsOwnBuildingScopeAndSupportsCustomRoles() throws Exception {
+        var actor = new BusinessActor(27L, null);
+        when(sessions.resolve("myagent_session=custom")).thenReturn(actor);
+        when(scopes.authority(actor)).thenReturn(BusinessAuthority.fromGrants(List.of(
+                new BusinessAuthority.Grant("request.view", false, false, 11L),
+                new BusinessAuthority.Grant("request.view", false, false, 22L),
+                new BusinessAuthority.Grant("request.approve", false, false, 22L))));
+        when(purchase.approve(9L, 27L)).thenAnswer(invocation -> {
+            assertThat(BusinessDataScope.current().locationIds()).containsExactly(22L);
+            assertThat(BusinessDataScope.current().allowsLocation(11L)).isFalse();
+            return new PurchaseRequest();
+        });
+
+        mvc.perform(post("/api/purchase-requests/9/approve")
+                .header("Cookie", "myagent_session=custom")).andExpect(status().isOk());
+        verify(purchase).approve(9L, 27L);
+    }
+
+    @Test
+    void legacyAdminRoleCannotBypassRevokedEffectivePermission() throws Exception {
+        when(sessions.resolve("myagent_session=revoked")).thenReturn(new BusinessActor(1L, "admin"));
+        mvc.perform(post("/api/purchase-requests/9/approve")
+                .header("Cookie", "myagent_session=revoked")).andExpect(status().isForbidden());
         verifyNoInteractions(purchase, audit);
     }
 }

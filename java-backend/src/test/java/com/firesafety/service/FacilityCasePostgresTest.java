@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.firesafety.auth.BusinessDataScope;
+import com.firesafety.auth.BusinessScopeDirectory;
+import com.firesafety.auth.SystemAccessMigration;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.FacilityCase.*;
 import org.junit.jupiter.api.AfterAll;
@@ -48,6 +50,7 @@ class FacilityCasePostgresTest {
     private static JdbcTemplate jdbc;
     private static FacilityTopologyService topology;
     private static FacilityCaseService cases;
+    private static SystemAccessMigration accessMigration;
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
@@ -70,7 +73,7 @@ class FacilityCasePostgresTest {
         var dataSource = new DriverManagerDataSource(url, username, password);
         var schema = new ResourceDatabasePopulator(new ClassPathResource("db/schema.sql"),
                 new ClassPathResource("db/enterprise.sql"), new ClassPathResource("db/facility-topology.sql"),
-                new ClassPathResource("db/facility-operations.sql"));
+                new ClassPathResource("db/facility-operations.sql"), new ClassPathResource("db/system-access.sql"));
         schema.setSqlScriptEncoding("UTF-8");
         schema.execute(dataSource);
 
@@ -81,11 +84,14 @@ class FacilityCasePostgresTest {
         spring.registerBean(NamedParameterJdbcTemplate.class, () -> new NamedParameterJdbcTemplate(dataSource));
         spring.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
-        spring.register(Transactions.class, FacilityTopologyService.class, FacilityCaseQueries.class, FacilityCaseService.class);
+        spring.register(Transactions.class, FacilityTopologyService.class, FacilityCaseQueries.class, FacilityCaseService.class,
+                BusinessScopeDirectory.class, SystemAccessMigration.class);
         spring.refresh();
         jdbc = spring.getBean(JdbcTemplate.class);
         topology = spring.getBean(FacilityTopologyService.class);
         cases = spring.getBean(FacilityCaseService.class);
+        accessMigration = spring.getBean(SystemAccessMigration.class);
+        accessMigration.initialize();
     }
 
     @AfterEach
@@ -109,9 +115,13 @@ class FacilityCasePostgresTest {
         var reported = report(demo);
         long id = reported.summary().id();
         assertThat(area(demo.east()).openCount()).isZero();
+        assertThat(cases.page(null, "FAULT", "INTAKE", 1, 100).getRecords()).extracting(Summary::id).contains(id);
 
         var verified = cases.verify(id, new VerifyRequest(selected(reported.candidates()), "现场核实"), demo.supervisor());
         assertThat(verified.summary().approvalStatus()).isEqualTo("UNSUBMITTED");
+        assertThat(cases.page(null, "FAULT", "INTAKE", 1, 100).getRecords()).extracting(Summary::id).doesNotContain(id);
+        assertThat(cases.page(null, "FAULT", "PLAN", 1, 100).getRecords()).extracting(Summary::id).contains(id);
+        assertThat(cases.page(null, "FAULT", "WORK", 1, 100).getRecords()).extracting(Summary::id).contains(id);
         assertThat(area(demo.east()).openCount()).isEqualTo(2);
         assertThat(area(demo.west()).openCount()).isEqualTo(1);
         var pending = cases.plan(id, new PlanRequest(null, null, null, demo.worker(), "安排值班巡查",
@@ -123,6 +133,8 @@ class FacilityCasePostgresTest {
         var r1 = verified.impacts().stream().filter(item -> item.circuitId() == demo.r1()).map(Impact::id).toList();
         var r2 = verified.impacts().stream().filter(item -> item.circuitId() == demo.r2()).map(Impact::id).toList();
         cases.work(id, new WorkRequest(r1, "第一回路复验通过", true, null, null, null), demo.worker());
+        assertThat(cases.page(null, "FAULT", "RESTORE", 1, 100).getRecords()).extracting(Summary::id).contains(id);
+        assertThat(cases.page(null, "FAULT", "WORK", 1, 100).getRecords()).extracting(Summary::id).contains(id);
         assertThatThrownBy(() -> cases.restore(id, new RestoreRequest(r1, null), demo.worker()))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("以外");
         assertThat(area(demo.east()).openCount()).isEqualTo(2);
@@ -323,6 +335,7 @@ class FacilityCasePostgresTest {
         topology.replaceCoverage(system, r2, List.of(east), 0L);
         long worker = user("worker-" + token, "现场处置人", "safety_officer");
         long supervisor = user("supervisor-" + token, "安全确认人", "safety_officer");
+        accessMigration.initialize();
         return new Fixture(location, system, r1, r2, east, west, worker, supervisor);
     }
 

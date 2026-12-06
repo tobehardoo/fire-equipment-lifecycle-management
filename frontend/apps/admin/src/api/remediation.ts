@@ -72,6 +72,8 @@ export function listRemediations(query: {
   open?: boolean;
   overdue?: boolean;
   itemId?: number | null;
+  inspectionId?: number;
+  status?: RemediationStatus | `${RemediationStatus},${RemediationStatus}`;
 }): Promise<PageResult<RemediationSummary>> {
   return requestResult(`${root}/page?${toQuery(query)}`);
 }

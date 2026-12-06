@@ -77,7 +77,7 @@ export function resumeChat(request: ResumeRequest, handlers: SseHandlers & { onS
 }
 
 export async function getCurrentUser(signal?: AbortSignal) {
-  return requestJson<{ user_id: string; username: string; role?: string | null }>("/auth/me", { signal });
+  return requestJson<{ user_id: string; username: string; role?: string | null; platform_admin?: boolean }>("/auth/me", { signal });
 }
 
 /** 后端 Session 是 snake_case；在接口边界一次性转成前端命名，与 admin 的 toCurrentUser 同一模式。 */

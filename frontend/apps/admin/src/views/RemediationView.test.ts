@@ -1,3 +1,4 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, expect, it, vi } from "vitest";
@@ -38,6 +39,7 @@ it("安全员可从待复验记录提交复验结果，刷新后显示已闭合"
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u-test", username: "safety01", role: "safety_officer", businessUserId: 4 };
+  grantTestPermissions(["remediation.assign", "remediation.work", "remediation.review"]);
   const wrapper = mount(RemediationView, { global: { plugins: [pinia, router] } });
   await flushPromises();
 

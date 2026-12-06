@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessAdminRead;
 import com.firesafety.auth.BusinessMemberRead;
 import com.firesafety.auth.BusinessWrite;
@@ -34,6 +36,7 @@ public class MobileInspectionController {
         this.service = service;
     }
 
+    @BusinessPermission("inspection.view")
     @GetMapping("/lookup")
     @BusinessMemberRead
     public Result<Lookup> lookup(@RequestParam String equipmentNo) {
@@ -41,6 +44,7 @@ public class MobileInspectionController {
         return Result.success(new Lookup(asset, service.checklist(asset.modelId()), service.recent(asset.id())));
     }
 
+    @BusinessPermission("inspection.submit")
     @PostMapping(value = "/decode", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @BusinessWrite("inspector")
     public Result<Lookup> decode(@RequestParam MultipartFile file) throws IOException {
@@ -50,12 +54,14 @@ public class MobileInspectionController {
         return lookup(EquipmentLabel.decode(file.getBytes()));
     }
 
+    @BusinessPermission("inspection.view")
     @GetMapping("/label")
     @BusinessMemberRead
     public ResponseEntity<byte[]> label(@RequestParam String equipmentNo) {
         return image(MediaType.IMAGE_PNG, EquipmentLabel.render(service.lookup(equipmentNo).equipmentNo()));
     }
 
+    @BusinessPermission("inspection.view")
     @GetMapping("/photos/{itemId}/{inspectionId}")
     @BusinessMemberRead
     public ResponseEntity<byte[]> photo(@PathVariable long itemId, @PathVariable long inspectionId) {
@@ -64,18 +70,21 @@ public class MobileInspectionController {
                 : image(MediaType.parseMediaType(photo.contentType()), photo.content());
     }
 
+    @BusinessPermission("inspection.submit")
     @PostMapping("/submit")
     @BusinessWrite("inspector")
     public Result<InspectionRecord> submit(@RequestBody MobileInspectionService.Submission submission) {
         return Result.success(service.submit(submission));
     }
 
+    @BusinessPermission("masterdata.manage")
     @GetMapping("/checklists/{modelId}")
     @BusinessAdminRead
     public Result<List<String>> checklist(@PathVariable long modelId) {
         return Result.success(service.checklist(modelId));
     }
 
+    @BusinessPermission("masterdata.manage")
     @PutMapping("/checklists/{modelId}")
     @BusinessWrite
     public Result<Void> setChecklist(@PathVariable long modelId, @RequestBody ChecklistSettings settings) {

@@ -9,7 +9,8 @@ import {
 
 const props = defineProps<{
   remediation: RemediationSummary;
-  canManage: boolean;
+  canAssign: boolean;
+  canReview: boolean;
   canDoWork: boolean;
   assignees: RemediationAssignee[];
   assigneesError: string;
@@ -63,7 +64,7 @@ function submitReview() {
 <template>
   <div class="remediation-actions">
     <details
-      v-if="canManage && (remediation.status === 'REPORTED' || remediation.status === 'ASSIGNED')"
+      v-if="canAssign && (remediation.status === 'REPORTED' || remediation.status === 'ASSIGNED')"
       :open="remediation.status === 'REPORTED'"
     >
       <summary>{{ remediation.status === "REPORTED" ? "指派整改" : "调整指派" }}</summary>
@@ -92,7 +93,7 @@ function submitReview() {
 
     <form
       v-if="remediation.status === 'ASSIGNED' &&
-        (remediation.disposition === 'SCRAP' ? canManage : canDoWork)"
+        (remediation.disposition === 'SCRAP' ? canReview : canDoWork)"
       :aria-label="remediation.disposition === 'SCRAP' ? '报批报废' : '提交整改'"
       @submit.prevent="submitWork"
     >
@@ -116,7 +117,7 @@ function submitReview() {
       </fieldset>
     </form>
 
-    <form v-if="remediation.status === 'REVIEW' && canManage" aria-label="提交复验" @submit.prevent="submitReview">
+    <form v-if="remediation.status === 'REVIEW' && canReview" aria-label="提交复验" @submit.prevent="submitReview">
       <fieldset :disabled="busy">
         <legend>提交复验</legend>
         <div class="review-options" role="group" aria-label="复验结论">

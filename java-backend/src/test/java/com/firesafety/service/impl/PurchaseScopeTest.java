@@ -89,6 +89,25 @@ class PurchaseScopeTest {
         verifyNoInteractions(models, flowMapper, requestMapper);
     }
 
+    @Test
+    void workbenchLookupKeepsRequestFilterAndLocationScopeOnBothQueries() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new PurchaseController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        when(requestMapper.selectViewPage(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.eq(6L), org.mockito.ArgumentMatchers.eq(List.of(10L))))
+                .thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>());
+        when(orderMapper.selectPageWithTarget(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(6L),
+                org.mockito.ArgumentMatchers.eq(List.of(10L))))
+                .thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>());
+        for (String path : List.of("/api/purchase-requests/page", "/api/purchase-orders/page")) {
+            mvc.perform(get(path).param("requestId", "6").requestAttr(BusinessDataScope.class.getName(), scope))
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.total").value(0));
+        }
+    }
+
     private PurchaseOrder outsideOrder() {
         var request = new PurchaseRequest();
         request.setTargetLocationId(20L);

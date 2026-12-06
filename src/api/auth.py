@@ -6,6 +6,7 @@ import base64
 import asyncio
 import hashlib
 import html
+import json
 import logging
 import os
 import secrets
@@ -22,7 +23,7 @@ from typing import Any
 
 import psycopg
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
@@ -141,8 +142,17 @@ class AuthRepository:
         try:
             with self._connect_erp() as connection:
                 record = connection.execute(
-                    "SELECT id, role FROM app_user "
-                    "WHERE id = %s AND deleted = 0 AND status = 1",
+                    """
+                    SELECT u.id, u.role, EXISTS (
+                        SELECT 1 FROM system_assignment a
+                        JOIN system_role r ON r.role_key = a.role_key AND r.enabled AND r.platform
+                        JOIN system_role_permission rp ON rp.role_key = r.role_key
+                        JOIN system_permission p ON p.permission_key = rp.permission_key AND p.platform
+                        WHERE a.user_id = u.id AND a.department_id IS NULL
+                          AND p.permission_key = 'system.manage'
+                    ) AS platform_admin
+                    FROM app_user u WHERE u.id = %s AND u.deleted = 0 AND u.status = 1
+                    """,
                     (business_user_id,),
                 ).fetchone()
         except psycopg.Error as error:
@@ -150,28 +160,33 @@ class AuthRepository:
             return None
         if record is None:
             return None
-        return {"id": record["id"], "role": record["role"]}
+        return {"id": record["id"], "role": record["role"], "platform_admin": record["platform_admin"]}
 
     def bind_business_account(
         self, account: str, business_username: str, *, password_hash: str | None = None,
+        allow_inactive: bool = False,
+        actor_user_id: str | None = None,
     ) -> bool:
-        """由本地运维将已验证的认证账号与启用的业务人员绑定。"""
+        """绑定认证账号；系统管理可先绑定停用中的新业务人员，再显式启用。"""
         with self._connect_erp() as connection:
             business_user = connection.execute(
-                "SELECT id FROM app_user WHERE username = %s AND deleted = 0 AND status = 1",
-                (business_username,),
+                "SELECT id FROM app_user WHERE username = %s AND deleted = 0 AND (status = 1 OR %s)",
+                (business_username, allow_inactive),
             ).fetchone()
         if business_user is None:
             return False
         business_user_id = business_user["id"]
         with self._connect() as connection:
-            if password_hash is not None:
-                return connection.execute(
-                    "INSERT INTO auth_users (user_id, account, password_hash, business_user_id) "
-                    "VALUES (%s, %s, %s, %s) ON CONFLICT (account) DO NOTHING",
-                    (f"u-{uuid.uuid4().hex}", account, password_hash, business_user_id),
-                ).rowcount == 1
             with connection.transaction():
+                if password_hash is not None:
+                    created = connection.execute(
+                        "INSERT INTO auth_users (user_id, account, password_hash, business_user_id) "
+                        "VALUES (%s, %s, %s, %s) ON CONFLICT (account) DO NOTHING",
+                        (f"u-{uuid.uuid4().hex}", account, password_hash, business_user_id),
+                    ).rowcount == 1
+                    if created and actor_user_id:
+                        self._audit_managed(connection, actor_user_id, "create", account, business_user_id)
+                    return created
                 result = connection.execute(
                     "UPDATE auth_users SET business_user_id = %s WHERE account = %s "
                     "AND (business_user_id IS NULL OR business_user_id = %s) RETURNING user_id",
@@ -181,7 +196,17 @@ class AuthRepository:
                     return False
                 # 绑定后重新登录，避免把已有会话的权限静默升级。
                 connection.execute("DELETE FROM auth_sessions WHERE user_id = %s", (result["user_id"],))
+                if actor_user_id:
+                    self._audit_managed(connection, actor_user_id, "bind", account, business_user_id)
         return True
+
+    @staticmethod
+    def _audit_managed(connection: psycopg.Connection, actor_user_id: str, action: str,
+                       account: str, business_user_id: int) -> None:
+        connection.execute("""
+                INSERT INTO auth_admin_audit(actor_user_id,action,target_account,business_user_id)
+                VALUES (%s,%s,%s,%s)
+                """, (actor_user_id, action, account, business_user_id))
 
     def ensure_initialized(self) -> None:
         """创建认证库和表；此方法可重复调用且不覆盖已有用户。"""
@@ -231,6 +256,17 @@ class AuthRepository:
                     "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at "
                     "ON auth_sessions (expires_at)"
                 )
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS auth_admin_audit (
+                        id bigserial PRIMARY KEY,
+                        actor_user_id varchar(38) NOT NULL,
+                        action varchar(20) NOT NULL,
+                        target_account varchar(20) NOT NULL,
+                        business_user_id bigint NOT NULL,
+                        changed_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                connection.execute("ALTER TABLE auth_admin_audit ADD COLUMN IF NOT EXISTS details_json jsonb")
             self._initialized = True
 
     def create_user(self, account: str, password_hash: str) -> dict[str, str] | None:
@@ -299,6 +335,63 @@ class AuthRepository:
                 "DELETE FROM auth_sessions WHERE session_hash = %s", (_hash_session_token(token),)
             )
 
+    def managed_accounts(self) -> list[dict]:
+        with self._connect() as connection:
+            return list(connection.execute("""
+                    SELECT account,business_user_id FROM auth_users
+                    WHERE business_user_id IS NOT NULL ORDER BY account
+                    """).fetchall())
+
+    def reset_managed_password(self, business_user_id: int, password_hash: str,
+                               actor_user_id: str | None = None) -> bool:
+        with self._connect() as connection:
+            with connection.transaction():
+                account = connection.execute("""
+                        UPDATE auth_users SET password_hash=%s WHERE business_user_id=%s
+                        RETURNING user_id,account
+                        """, (password_hash, business_user_id)).fetchone()
+                if account is None:
+                    return False
+                connection.execute("DELETE FROM auth_sessions WHERE user_id=%s", (account["user_id"],))
+                if actor_user_id:
+                    self._audit_managed(connection, actor_user_id, "reset_password", account["account"], business_user_id)
+        return True
+
+    def managed_audit(self, current: int = 1, size: int = 20, action: str = "",
+                      target_account: str = "") -> dict:
+        filters = []
+        values: list[Any] = []
+        if action:
+            filters.append("action=%s")
+            values.append(action)
+        if target_account:
+            filters.append("POSITION(LOWER(%s) IN LOWER(target_account))>0")
+            values.append(target_account)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        with self._connect() as connection:
+            total = connection.execute("SELECT count(*) AS count FROM auth_admin_audit" + where,
+                                       values).fetchone()["count"]
+            rows = list(connection.execute("""
+                    SELECT id,actor_user_id,action,target_account,business_user_id,details_json,changed_at
+                    FROM auth_admin_audit
+                    """ + where + " ORDER BY id DESC LIMIT %s OFFSET %s",
+                    [*values, size, (current - 1) * size]).fetchall())
+            return {"current": current, "size": size, "total": total,
+                    "pages": (total + size - 1) // size, "records": rows}
+
+    def record_agent_settings_change(self, actor_user_id: str, business_user_id: int,
+                                     fields: list[str]) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                    INSERT INTO auth_admin_audit(actor_user_id,action,target_account,business_user_id,details_json)
+                    VALUES (%s,'agent_settings','agent-settings',%s,%s::jsonb)
+                    """, (actor_user_id, business_user_id, json.dumps({"fields": fields})))
+
+
+async def audit_agent_settings_change(user: dict, fields: list[str]) -> None:
+    await asyncio.to_thread(_repository.record_agent_settings_change,
+                            user["user_id"], user["business_user_id"], fields)
+
 
 _repository = AuthRepository()
 
@@ -348,9 +441,9 @@ async def _repository_call(method, *args):
 
 
 async def is_admin_user(user: dict[str, Any]) -> bool:
-    """根据当前业务目录角色判断已登录用户是否具有管理员权限。"""
+    """每次按平台任职与 system.manage 动作检查管理员，不信任旧角色字段。"""
     identity = await _repository_call(_repository.find_business_identity, user.get("business_user_id"))
-    return identity is not None and identity.get("role") == "admin"
+    return identity is not None and identity.get("platform_admin") is True
 
 
 async def _ensure_repository() -> None:
@@ -433,12 +526,13 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 
 def _auth_response(user: dict, identity: dict | None) -> AuthResponse:
-    """组装登录响应：认证身份 + 业务身份（未建档时为 None，前端降级只读）。"""
+    """保留经认证绑定的业务编号，由业务服务检查该人员的当前任职和启用状态。"""
     return AuthResponse(
         user_id=user["user_id"],
         username=user.get("account") or user.get("username"),
         role=identity["role"] if identity else None,
-        business_user_id=identity["id"] if identity else None,
+        business_user_id=user.get("business_user_id"),
+        platform_admin=bool(identity and identity.get("platform_admin")),
     )
 
 
@@ -524,6 +618,98 @@ async def logout(request: Request, response: Response) -> Response:
     # 直接返回注入的 Response 时，路由装饰器的 status_code 不会覆盖默认 200。
     response.status_code = 204
     return response
+
+
+async def _require_management_admin(request: Request) -> dict:
+    user = await require_http_user(request)
+    if not await is_admin_user(user):
+        raise HTTPException(status_code=403, detail="仅平台管理员可以管理账号")
+    return user
+
+
+async def _management_payload(request: Request) -> dict:
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > 4096:
+            raise HTTPException(status_code=413, detail="账号管理请求过长")
+        payload.extend(chunk)
+    try:
+        data = json.loads(payload)
+    except (ValueError, UnicodeError, RecursionError):
+        raise HTTPException(status_code=422, detail="账号管理请求格式无效") from None
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="账号管理请求格式无效")
+    return data
+
+
+@router.get("/admin/accounts")
+async def list_managed_accounts(request: Request, response: Response) -> list[dict]:
+    await _require_management_admin(request)
+    response.headers["Cache-Control"] = "no-store"
+    return await _repository_call(_repository.managed_accounts)
+
+
+@router.post("/admin/accounts", status_code=201)
+async def create_managed_account(request: Request) -> dict:
+    actor = await _require_management_admin(request)
+    data = await _management_payload(request)
+    account, business_username, password = data.get("account"), data.get("business_username"), data.get("password")
+    if not isinstance(account, str) or not re.fullmatch(r"\d{6,20}", account) \
+            or not isinstance(business_username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{2,50}", business_username) \
+            or not isinstance(password, str) or not 8 <= len(password) <= 64:
+        raise HTTPException(status_code=422, detail="账号、业务用户名或密码格式无效")
+    try:
+        created = await asyncio.to_thread(_repository.bind_business_account, account, business_username,
+                                          password_hash=_hash_password(password), allow_inactive=True,
+                                          actor_user_id=actor["user_id"])
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="账号或业务人员已绑定") from None
+    if not created:
+        raise HTTPException(status_code=409, detail="业务人员不存在或账号已存在")
+    return {"account": account, "business_username": business_username}
+
+
+@router.post("/admin/accounts/bind")
+async def bind_managed_account(request: Request) -> dict:
+    actor = await _require_management_admin(request)
+    data = await _management_payload(request)
+    account, business_username = data.get("account"), data.get("business_username")
+    if not isinstance(account, str) or not re.fullmatch(r"\d{6,20}", account) \
+            or not isinstance(business_username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{2,50}", business_username):
+        raise HTTPException(status_code=422, detail="账号或业务用户名格式无效")
+    try:
+        bound = await asyncio.to_thread(_repository.bind_business_account, account, business_username,
+                                        allow_inactive=True, actor_user_id=actor["user_id"])
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="业务人员已绑定其他账号") from None
+    if not bound:
+        raise HTTPException(status_code=409, detail="账号不存在、业务人员不存在或账号已绑定其他人员")
+    return {"account": account, "business_username": business_username}
+
+
+@router.post("/admin/accounts/{business_user_id}/reset-password")
+async def reset_managed_password(business_user_id: int, request: Request) -> dict:
+    actor = await _require_management_admin(request)
+    data = await _management_payload(request)
+    password = data.get("password")
+    if business_user_id <= 0 or not isinstance(password, str) or not 8 <= len(password) <= 64:
+        raise HTTPException(status_code=422, detail="业务人员或密码格式无效")
+    changed = await asyncio.to_thread(_repository.reset_managed_password, business_user_id,
+                                      _hash_password(password), actor["user_id"])
+    if not changed:
+        raise HTTPException(status_code=404, detail="业务人员尚未绑定认证账号")
+    return {"reset": True}
+
+
+@router.get("/admin/audit")
+async def managed_account_audit(request: Request, response: Response,
+                                current: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
+                                action: str = Query("", max_length=100),
+                                target_account: str = Query("", max_length=100)) -> dict:
+    await _require_management_admin(request)
+    response.headers["Cache-Control"] = "no-store"
+    return await _repository_call(_repository.managed_audit, current, size,
+                                  action.strip(), target_account.strip())
 
 
 def request_dependency(request: Request) -> Request:

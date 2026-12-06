@@ -27,6 +27,42 @@ python -B tests/e2e_business_review.py
 
 首次可用脚本记录 HTTP 和状态断言，再在新演示数据上用界面复演。脚本已处理的 `FE-2026-0001` 会推进日期，完整复跑要使用重新初始化的独立演示库。
 
+## 工作台浏览器验收
+
+在新建演示库中启动同源后台入口，准备用于该库的测试管理员和至少一项可提交的巡检待办。脚本在浏览器中发起采购，确认审批和转单，再登记两台中的一台并核对收货批次和待收余量；随后提交一个巡检待办，核对关联记录与待复核队列；最后检查设施四个阶段可切换。禁止在原业务库或生产环境运行。
+
+```powershell
+$env:FIRESAFETY_QA_BASE_URL = "http://127.0.0.1:4401"
+$env:FIRESAFETY_QA_ALLOW_WRITES = "isolated-demo-db"
+# 按本文件配置 QA_ADMIN 账号与密码。Node 需能加载已安装的 playwright，
+# 或用 QA_PLAYWRIGHT 指定 Playwright 模块路径；默认用本机 Edge。
+node tests/e2e_workbench_browser.cjs
+```
+
+设施流程的角色分离、重放、分区恢复、证据归档与 MCP 数据范围，另按 [设施验收手册](FACILITY_OPERATIONS.md)运行 `tests/e2e_facility_review.py`。浏览器待办提交与相关联不代替不同角色的整改、复核全流程验收。
+
+### 同账号跨楼栋授权与即时撤权
+
+沿用独立库的浏览器验收变量。该测试会创建临时角色、部门、人员及采购单据，并在测试后停用自己创建的账号。禁止对生产使用。
+
+```powershell
+node tests/e2e_scoped_purchase_browser.cjs
+```
+
+验收期望：同一账号可读两栋楼；A 楼审批按钮不可见、接口拒绝；B 楼审批通过。平台撤去 B 楼审批任职后，无需注销，同一会话立即被服务端拒绝；刷新后仍可查看 B 楼记录，但审批按钮消失。
+可选重启复验：将 `FIRESAFETY_QA_RESTART_BARRIER` 设为一个全新的绝对临时目录。脚本在同一登录会话确认 B 楼已撤权后创建 `revocation-confirmed`；此时只重启隔离 Java，保留两个演示 PostgreSQL 数据库及认证服务，确认 Java 初始化完成后在该目录创建 `java-ready`（UTF-8 文本 `ready` 加一个 LF）。脚本会用原 Cookie 核对认证账号与业务身份，重新验证后端拒绝和页面不显示审批。脚本最长等待 120 秒。完成后删除临时目录；禁止用于生产或原业务库。
+
+
+### 390 像素扫码巡检
+
+沿用独立库的浏览器验收变量，在演示数据中保留可巡检、未处于整改暂停状态的器材。默认使用 `FE-2026-0001`，可用 `FIRESAFETY_QA_MOBILE_EQUIPMENT` 指定其它合成器材。
+
+```powershell
+node tests/e2e_mobile_inspection_browser.cjs
+```
+
+脚本请求服务端生成的 PNG 标签，再通过扫码输入上传、填写清单并提交，核对巡检历史。390 像素触屏模拟验证页面宽度与操作，不代替实际手机摄像头和现场网络。
+
 ## Agent 流式、产物与审批验收
 
 部署环境需要可用的模型、MCP 和 OpenSandbox。为 Agent 专用账号设置 `FIRESAFETY_QA_AGENT_ACCOUNT`、`FIRESAFETY_QA_AGENT_PASSWORD`。同时提供不同的 `FIRESAFETY_QA_OTHER_ACCOUNT`、`FIRESAFETY_QA_OTHER_PASSWORD` 可验收两个账号之间的会话和异步任务隔离。脚本走真实 Cookie 会话，执行补充信息中断、嵌套中断恢复和合成数据图表任务。

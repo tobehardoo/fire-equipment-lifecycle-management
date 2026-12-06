@@ -21,10 +21,12 @@ public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
 
     @Select("""
             <script>
-            SELECT o.* FROM purchase_order o
-            JOIN purchase_request r ON r.id = o.request_id AND r.deleted = 0
+            SELECT o.*, r.target_location_id AS target_location_id FROM purchase_order o
+            LEFT JOIN purchase_request r ON r.id = o.request_id AND r.deleted = 0
             WHERE o.deleted = 0
             <if test='status != null'>AND o.status = #{status}</if>
+            <if test='requestId != null'>AND o.request_id = #{requestId}</if>
+            <if test='locationIds != null'>
             <choose>
                 <when test='locationIds.isEmpty()'>AND 1 = 0</when>
                 <otherwise>
@@ -34,11 +36,12 @@ public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
                     </foreach>
                 </otherwise>
             </choose>
+            </if>
             ORDER BY o.order_time DESC, o.id DESC
             </script>
             """)
-    Page<PurchaseOrder> selectScopedPage(Page<PurchaseOrder> page, @Param("status") Integer status,
-                                         @Param("locationIds") List<Long> locationIds);
+    Page<PurchaseOrder> selectPageWithTarget(Page<PurchaseOrder> page, @Param("status") Integer status,
+                                         @Param("requestId") Long requestId, @Param("locationIds") List<Long> locationIds);
 
     /**
      * 物理删除订单（绕过 @TableLogic 软删除，直接从数据库删除）

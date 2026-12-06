@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.firesafety.auth.BusinessMemberRead;
@@ -28,12 +30,14 @@ public class FacilityCaseEvidenceController {
         this.json = json;
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping
     @BusinessMemberRead
     public Result<JsonNode> manifest(@PathVariable long caseId) throws IOException {
         return Result.success(json.readTree(cases.archive(caseId)));
     }
 
+    @BusinessPermission("facility.view")
     @GetMapping("/export")
     @BusinessMemberRead
     public ResponseEntity<byte[]> export(@PathVariable long caseId) throws IOException {

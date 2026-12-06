@@ -17,7 +17,7 @@ function toCurrentUser(body: AuthBody): CurrentUser {
   return {
     userId: body.user_id,
     username: body.username,
-    // 未知角色一律视为 null（只读），不接受后端返回约定外的取值。
+    // 旧角色用于身份展示，实际业务权限由 /api/access/me 返回。
     role: isRole(body.role) ? body.role : null,
     businessUserId: body.business_user_id ?? null,
   };

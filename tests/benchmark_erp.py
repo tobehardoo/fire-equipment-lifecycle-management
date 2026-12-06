@@ -19,6 +19,9 @@ import httpx
 from e2e_project_review import credentials_for, login, qa_base_url
 
 
+READ_ONLY_PERMISSIONS = frozenset({"equipment.view", "todo.view", "dashboard.view"})
+
+
 ROUTES = {
     "equipment_page": "/api/equipment-items/page?current=1&size=10",
     "todo_count": "/api/todos/count",
@@ -131,6 +134,21 @@ async def measure(client: httpx.AsyncClient, workload: Workload) -> dict[str, An
     }
 
 
+async def require_benchmark_reader(client: httpx.AsyncClient, actor: Mapping[str, Any]) -> None:
+    if not actor.get("business_user_id"):
+        raise SystemExit("性能采样需要绑定业务人员的专用只读演示账号。")
+    response = await client.get("/api/access/me")
+    response.raise_for_status()
+    raw = response.json()
+    access = raw.get("data") if isinstance(raw, dict) and raw.get("code") == 200 else None
+    permissions = access.get("permissions") if isinstance(access, dict) else None
+    if (not isinstance(access, dict) or access.get("platformAdmin") is not False
+            or not isinstance(permissions, list)
+            or not all(isinstance(value, str) for value in permissions)
+            or set(permissions) != READ_ONLY_PERMISSIONS):
+        raise SystemExit("性能采样账号必须且只能具备 equipment.view、todo.view 和 dashboard.view。")
+
+
 async def _run(workload: Workload) -> dict[str, Any]:
     origin = benchmark_origin()
     credentials = credentials_for("AGENT")
@@ -141,8 +159,7 @@ async def _run(workload: Workload) -> dict[str, Any]:
         base_url=origin, limits=limits, timeout=workload.timeout, trust_env=False, follow_redirects=False,
     ) as client:
         actor = await login(client, "AGENT", credentials)
-        if actor.get("business_user_id") is not None or "business_user_id" not in actor:
-            raise SystemExit("采样使用已登录且未绑定业务人员的只读演示账号。")
+        await require_benchmark_reader(client, actor)
         return await measure(client, workload)
 
 

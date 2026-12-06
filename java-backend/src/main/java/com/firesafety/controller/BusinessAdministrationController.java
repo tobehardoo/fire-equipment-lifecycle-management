@@ -1,5 +1,7 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessPermission;
+
 import com.firesafety.auth.BusinessAdminRead;
 import com.firesafety.auth.BusinessScopeDirectory;
 import com.firesafety.auth.BusinessWrite;
@@ -29,12 +31,14 @@ public class BusinessAdministrationController {
         this.audit = audit;
     }
 
+    @BusinessPermission("system.manage")
     @GetMapping("/scopes")
     @BusinessAdminRead
     public Result<BusinessScopeDirectory.Directory> scopes() {
         return Result.success(directory.directory());
     }
 
+    @BusinessPermission("system.manage")
     @PutMapping("/scopes/{userId}")
     @BusinessWrite
     public Result<Void> replaceScope(@PathVariable long userId, @Valid @RequestBody ScopeChange change) {
@@ -42,6 +46,7 @@ public class BusinessAdministrationController {
         return Result.success();
     }
 
+    @BusinessPermission("system.manage")
     @GetMapping("/audit")
     @BusinessAdminRead
     public Result<PageResult<AuditHistoryService.Entry>> history(

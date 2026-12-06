@@ -30,7 +30,8 @@ public interface TodoMapper extends BaseMapper<Todo> {
             + "<otherwise> AND i.location_id IN "
             + "<foreach collection='locationIds' item='locationId' separator=',' open='(' close=')'>"
             + "#{locationId}</foreach></otherwise></choose></if>";
-    String VIEW_QUERY = "SELECT t.*, i.equipment_no AS equipment_no, m.name AS model_name, l.name AS location_name "
+    String VIEW_QUERY = "SELECT t.*, i.equipment_no AS equipment_no, m.name AS model_name, "
+            + "i.location_id AS location_id, l.name AS location_name "
             + "FROM todo t "
             + "LEFT JOIN equipment_item i ON i.id = t.item_id "
             + "LEFT JOIN equipment_model m ON m.id = i.model_id AND m.deleted = 0 "

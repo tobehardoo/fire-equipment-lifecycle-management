@@ -84,13 +84,13 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
     }
 
     @Override
-    public PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId) {
+    public PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId, Long requestId) {
         long pageSize = size > 0 ? size : 10;
         long pageNo = current > 0 ? current : 1;
         Page<PurchaseRequestView> page = new Page<>(pageNo, pageSize);
         // 审批界面要的是"谁提的、什么型号、装到哪"，一次 JOIN 取齐，避免前端再拼一遍
         var scope = BusinessDataScope.current();
-        return PageResult.from(requestMapper.selectViewPage(page, status, modelId,
+        return PageResult.from(requestMapper.selectViewPage(page, status, modelId, requestId,
                 scope.restricted() ? scope.locationIds() : null));
     }
 
@@ -235,17 +235,9 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
     }
 
     @Override
-    public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status) {
+    public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId) {
         var scope = BusinessDataScope.current();
-        if (scope.restricted()) {
-            return orderMapper.selectScopedPage(page, status, scope.locationIds());
-        }
-        LambdaQueryWrapper<PurchaseOrder> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) {
-            wrapper.eq(PurchaseOrder::getStatus, status);
-        }
-        wrapper.orderByDesc(PurchaseOrder::getOrderTime);
-        return orderMapper.selectPage(page, wrapper);
+        return orderMapper.selectPageWithTarget(page, status, requestId, scope.restricted() ? scope.locationIds() : null);
     }
 
     @Override

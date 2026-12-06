@@ -22,7 +22,7 @@ const interruptData = computed(() => store.interrupt as any);
 // 模板里统一读这些 computed，避免 Pinia/composable 中 ref 的自动解包层级不一致
 const sessions = computed(() => runtime.sessions.value);
 const user = computed(() => runtime.currentUser.value);
-const isAdmin = computed(() => user.value?.role === "admin");
+const isAdmin = computed(() => user.value?.platformAdmin === true);
 const showDetails = computed(() => isAdmin.value && detailed.value);
 const thread = computed(() => runtime.threadId.value);
 const checking = computed(() => runtime.isChecking.value);

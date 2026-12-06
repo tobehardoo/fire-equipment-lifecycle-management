@@ -37,6 +37,10 @@ public class PurchaseOrder extends BaseEntity {
     @TableField("request_id")
     private Long requestId;
 
+    /** 来源申请的目标点位；列表查询通过 JOIN 填充，不写入订单表。 */
+    @TableField(exist = false)
+    private Long targetLocationId;
+
     /**
      * 供应商ID
      */
@@ -164,6 +168,14 @@ public class PurchaseOrder extends BaseEntity {
 
     public void setRequestId(Long requestId) {
         this.requestId = requestId;
+    }
+
+    public Long getTargetLocationId() {
+        return targetLocationId;
+    }
+
+    public void setTargetLocationId(Long targetLocationId) {
+        this.targetLocationId = targetLocationId;
     }
 
     public Long getSupplierId() {

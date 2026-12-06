@@ -15,7 +15,6 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.Set;
 
 @Component
@@ -46,15 +45,19 @@ public class BusinessAccess implements HandlerInterceptor {
         if (!(handler instanceof HandlerMethod method) || "OPTIONS".equals(request.getMethod())) {
             return true;
         }
+        if (READ_METHODS.contains(request.getMethod()) && method.hasMethodAnnotation(PublicDisplayRead.class)) {
+            return true;
+        }
         boolean mcp = trustedMcp(request.getHeader("X-Firesafety-Mcp"));
         boolean read = READ_METHODS.contains(request.getMethod());
-        boolean adminRead = read && method.hasMethodAnnotation(BusinessAdminRead.class);
-        boolean memberRead = read && method.hasMethodAnnotation(BusinessMemberRead.class);
+        boolean ownAccess = read && method.hasMethodAnnotation(BusinessSelfRead.class);
+        BusinessPermission declared = method.getMethodAnnotation(BusinessPermission.class);
+        String action = declared == null ? null : declared.value();
         String cookie = request.getHeader(HttpHeaders.COOKIE);
-        String readGrant = mcp && read && !adminRead ? request.getHeader("X-Firesafety-Read-Grant") : null;
-        if (mcp && read && !adminRead && cookie == null && readGrant == null) {
-            return (!memberRead && !scopes.requiresBusinessIdentity())
-                    || reject(response, 403, "当前机构要求已绑定的业务人员身份");
+        String readGrant = mcp && read && !BusinessPermissionCatalog.platform(action)
+                ? request.getHeader("X-Firesafety-Read-Grant") : null;
+        if (mcp && read && cookie == null && readGrant == null) {
+            return reject(response, 403, "当前机构要求已绑定的业务人员身份");
         }
         BusinessActor actor;
         try {
@@ -67,22 +70,23 @@ public class BusinessAccess implements HandlerInterceptor {
             return reject(response, 401, "请先登录");
         }
         request.setAttribute(BusinessActor.ATTRIBUTE, actor);
-        if (adminRead && (actor.id() == null || !"admin".equals(actor.role()))) {
-            return reject(response, 403, "仅管理员可查看此数据");
+        if (ownAccess) {
+            return true;
         }
-        if (read && actor.id() == null && (memberRead || scopes.requiresBusinessIdentity())) {
+        if (actor.id() == null) {
             return reject(response, 403, "当前机构要求已绑定的业务人员身份");
         }
-        if (actor.id() != null) {
-            request.setAttribute(BusinessDataScope.ATTRIBUTE, scopes.forActor(actor));
+        BusinessAuthority authority = scopes.authority(actor);
+        request.setAttribute(BusinessAuthority.ATTRIBUTE, authority);
+        if (action == null || !BusinessPermissionCatalog.contains(action) || !authority.allows(action)) {
+            return reject(response, 403, "当前任职未获得此操作权限");
         }
+        request.setAttribute(BusinessDataScope.ATTRIBUTE, authority.scope(action));
         if (read) {
             return true;
         }
-        BusinessWrite permission = method.getMethodAnnotation(BusinessWrite.class);
-        if (permission == null || actor.id() == null ||
-                (!"admin".equals(actor.role()) && !Arrays.asList(permission.value()).contains(actor.role()))) {
-            return reject(response, 403, "当前角色无权执行此操作");
+        if (!method.hasMethodAnnotation(BusinessWrite.class)) {
+            return reject(response, 403, "当前接口没有声明写入权限");
         }
         String tool = mcp ? request.getHeader("X-Firesafety-Agent-Tool") : null;
         if (mcp && (tool == null || tool.isBlank())) {

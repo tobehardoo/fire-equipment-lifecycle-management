@@ -47,7 +47,7 @@ export function normalize(raw: Record<string, unknown>): ChatMessage {
  */
 export function useChatRuntime() {
   const store = useChatStore();
-  const currentUser = ref<{ userId: string; username: string; role?: string | null } | null>(null);
+  const currentUser = ref<{ userId: string; username: string; role?: string | null; platformAdmin: boolean } | null>(null);
   const threadId = ref<string | null>(null);
   const sessions = ref<api.Session[]>([]);
   const isChecking = ref(true);
@@ -221,7 +221,8 @@ export function useChatRuntime() {
     try {
       const user = await api.getCurrentUser(controller.signal);
       if (controller.signal.aborted) return;
-      currentUser.value = { userId: user.user_id, username: user.username, role: user.role };
+      currentUser.value = { userId: user.user_id, username: user.username, role: user.role,
+        platformAdmin: user.platform_admin === true };
       await refreshSessions();
       if (controller.signal.aborted) return;
       const saved = localStorage.getItem(THREAD_KEY);

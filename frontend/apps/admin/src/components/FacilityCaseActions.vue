@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import { useAuthStore } from "../stores/auth";
+import type { Permission } from "@shared/src/role";
 import type { FacilityCoverage } from "../api/facilities";
 import { facilityImpactLabels, facilityTime, getFacilityAssignees, submitFacilityCaseAction,
   type FacilityAssignee, type FacilityCaseAction, type FacilityCaseDetails } from "../api/facilityOperations";
@@ -25,7 +26,12 @@ const actionLabels: Record<FacilityCaseAction, string> = {
   VERIFY: "核实影响范围", PLAN: "提交处置方案", APPROVE: "审批停用方案", EXECUTE: "确认实际停用",
   CANCEL: "取消停用", WORK: "提交复验记录", RESTORE: "确认恢复", CLOSE: "结案归档",
 };
-const available = computed(() => (Object.keys(actionLabels) as FacilityCaseAction[]).filter((action) => props.detail.allowedActions.includes(action)));
+const actionPermissions: Record<FacilityCaseAction, Permission> = {
+  VERIFY: "facility.verify", PLAN: "facility.plan", APPROVE: "facility.approve", EXECUTE: "facility.execute",
+  CANCEL: "facility.execute", WORK: "facility.work", RESTORE: "facility.restore", CLOSE: "facility.close",
+};
+const available = computed(() => (Object.keys(actionLabels) as FacilityCaseAction[]).filter((action) =>
+  props.detail.allowedActions.includes(action) && auth.allow(actionPermissions[action])));
 const newest = computed(() => props.detail.versions.find((version) => version.version === props.detail.summary.latestVersion));
 const planningWindow = computed(() => active.value === "PLAN" && props.detail.summary.kind === "PLANNED");
 const pairChoices = computed<FacilityCoverage[]>(() => active.value === "PLAN" && props.detail.summary.kind === "FAULT"

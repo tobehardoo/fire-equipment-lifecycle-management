@@ -20,11 +20,14 @@ import { useRole } from "../hooks/useRole";
 import { useTable } from "../hooks/useTable";
 import { useAuthStore } from "../stores/auth";
 
+const props = defineProps<{ workbenchCaseId?: number }>();
+const emit = defineEmits<{ updated: [detail: RemediationDetail]; busy: [value: boolean] }>();
 const route = useRoute();
 const auth = useAuthStore();
 const { can } = useRole();
-const canManage = computed(() => can("equipment.dispose"));
-const canDoWork = computed(() => (canManage.value || can("inspection.submit"))
+const canAssign = computed(() => detail.value != null && can("remediation.assign", detail.value.remediation.locationId));
+const canReview = computed(() => detail.value != null && can("remediation.review", detail.value.remediation.locationId));
+const canDoWork = computed(() => detail.value != null && can("remediation.work", detail.value.remediation.locationId)
   && auth.user?.businessUserId != null
   && auth.user.businessUserId === detail.value?.remediation.assigneeId);
 const filters = [
@@ -54,11 +57,17 @@ const pane = reactive({
 });
 let detailSequence = 0;
 
-watch(() => route.query.itemId, (value) => {
+watch(() => pane.saving, (value) => emit("busy", value));
+watch(() => props.workbenchCaseId, (value) => {
+  if (value != null) void openDetail(value);
+}, { immediate: true });
+watch(() => route?.query.itemId, (value) => {
+  if (props.workbenchCaseId != null) return;
   query.value.itemId = asId(value);
   void search();
 }, { immediate: true });
-watch(() => route.query.caseId, (value) => {
+watch(() => route?.query.caseId, (value) => {
+  if (props.workbenchCaseId != null) return;
   const id = asId(value);
   if (id != null) void openDetail(id);
 }, { immediate: true });
@@ -84,7 +93,7 @@ async function openDetail(id: number) {
     if (seq !== detailSequence) return;
     detail.value = result;
     pane.revision += 1;
-    if (canManage.value && ["REPORTED", "ASSIGNED"].includes(result.remediation.status)) {
+    if (canAssign.value && ["REPORTED", "ASSIGNED"].includes(result.remediation.status)) {
       try {
         const options = await getRemediationAssignees(id);
         if (seq === detailSequence) assignees.value = options;
@@ -106,12 +115,21 @@ async function applyAction(
 ) {
   const id = pane.id;
   if (id == null || pane.saving) return;
+  const allowed = action === "assign" ? canAssign.value : action === "work" ? canDoWork.value : canReview.value;
+  if (!allowed) return;
   Object.assign(pane, { saving: true, saveError: "" });
   try {
     const photoBase64 = await encodeInspectionPhoto(photo);
     await submitRemediationAction(id, action, { ...payload, ...(photoBase64 ? { photoBase64 } : {}) });
-    await Promise.all([pane.id === id ? openDetail(id) : Promise.resolve(), load()]);
-    if (!rows.value.length && page.value > 1) await goPage(page.value - 1);
+    if (props.workbenchCaseId != null) {
+      if (pane.id === id) {
+        await openDetail(id);
+        if (detail.value && pane.id === id) emit("updated", detail.value);
+      }
+    } else {
+      await Promise.all([pane.id === id ? openDetail(id) : Promise.resolve(), load()]);
+      if (!rows.value.length && page.value > 1) await goPage(page.value - 1);
+    }
   } catch (cause) {
     if (pane.id === id) pane.saveError = errorText(cause, "提交整改操作失败");
   } finally {
@@ -148,8 +166,8 @@ function eventSummary(event: RemediationEvent): string[] {
 </script>
 
 <template>
-  <section class="remediations">
-    <div class="worklist" :aria-busy="loading">
+  <section class="remediations" :class="{ embedded: workbenchCaseId != null }">
+    <div v-if="workbenchCaseId == null" class="worklist" :aria-busy="loading">
       <header class="list-head">
         <div class="filters" role="group" aria-label="整改状态">
           <button v-for="filter in filters" :key="filter.value" type="button"
@@ -204,7 +222,7 @@ function eventSummary(event: RemediationEvent): string[] {
           <div><dt>处置方式</dt><dd>{{ detail.remediation.disposition ? DISPOSITION_LABELS[detail.remediation.disposition] : "待分派" }}</dd></div>
         </dl>
         <p v-if="pane.saveError" class="callout" role="alert">{{ pane.saveError }}</p>
-        <RemediationActions :key="pane.revision" :remediation="detail.remediation" :can-manage="canManage"
+        <RemediationActions :key="pane.revision" :remediation="detail.remediation" :can-assign="canAssign" :can-review="canReview"
           :can-do-work="canDoWork" :assignees="assignees" :assignees-error="pane.assigneesError"
           :busy="pane.saving" @submit="applyAction" />
         <h3 class="history-title">处置记录与证据</h3>
@@ -230,6 +248,7 @@ function eventSummary(event: RemediationEvent): string[] {
   gap: var(--space-4);
   align-items: start;
 }
+.remediations.embedded { grid-template-columns: minmax(0, 1fr); }
 .worklist, .case-pane {
   min-width: 0;
   background: var(--color-surface);

@@ -262,6 +262,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("api.auth", level="WARNING"):
             self.assertIsNone(repository.find_business_identity(7))
 
+    async def test_inactive_business_identity_retains_verified_binding_for_authorization(self) -> None:
+        created = self.repository.create_user("123456", auth._hash_password("secure-pass"))
+        self.repository.users["123456"]["business_user_id"] = 7
+        token = self.repository.create_session(created["user_id"])
+
+        current = await auth.get_current_user(make_request_with_cookie(token))
+
+        self.assertIsNone(current.role)
+        self.assertEqual(current.business_user_id, 7)
+
+
 class IdentityGuardTests(unittest.IsolatedAsyncioTestCase):
     """业务端点身份必须以会话为准，不能被请求参数伪造。"""
 

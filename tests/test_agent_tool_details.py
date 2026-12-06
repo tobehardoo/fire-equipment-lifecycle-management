@@ -53,7 +53,7 @@ class ToolDetailsTests(unittest.IsolatedAsyncioTestCase):
         repository = SimpleNamespace(
             ensure_initialized=lambda: None,
             find_session_user=lambda token: {"user_id": token, "username": token, "business_user_id": token},
-            find_business_identity=lambda user_id: {"role": user_id},
+            find_business_identity=lambda user_id: {"role": user_id, "platform_admin": user_id == "admin"},
         )
         self.enterContext(patch("api.auth._repository", repository))
         app = FastAPI()

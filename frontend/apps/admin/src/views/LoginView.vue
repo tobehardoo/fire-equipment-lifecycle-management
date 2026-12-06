@@ -2,6 +2,7 @@
 import { computed, reactive } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
+import { landingPath } from "../navigation";
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -20,7 +21,7 @@ async function submit() {
   const target =
     typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")
       ? redirect
-      : "/equipment";
+      : landingPath(auth.allow);
   await router.replace(target);
 }
 </script>
@@ -64,7 +65,7 @@ async function submit() {
       >
         登录
       </a-button>
-      <p class="hint">角色由业务库决定，管理员改角色后刷新页面即生效。</p>
+      <p class="hint">访问权限由部门任职和角色共同决定，切换页面时重新确认。</p>
     </div>
   </div>
 </template>

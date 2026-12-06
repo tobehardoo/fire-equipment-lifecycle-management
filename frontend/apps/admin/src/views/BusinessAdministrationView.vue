@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from "vue";
 import { ROLE_LABELS, isRole } from "@shared/src/role";
 import { fetchAudit, fetchScopeDirectory, saveScope, type AuditEntry, type ScopeDirectory } from "../api/enterprise";
 
+defineProps<{ auditOnly?: boolean }>();
+
 const directory = ref<ScopeDirectory>();
 const selected = ref<number | "">("");
 const restricted = ref(false);
@@ -70,7 +72,7 @@ onMounted(() => {
 
 <template>
   <div class="operations-stack">
-    <section class="operations-card operations-stack">
+    <section v-if="!auditOnly" class="operations-card operations-stack">
       <div><h2>楼栋数据范围</h2><p v-if="directory?.businessIdentityRequired">当前业务查询要求账号已绑定业务人员。</p></div>
       <label>业务人员<select v-model="selected" :disabled="scopeBusy" @change="selectScope">
         <option value="">请选择人员</option>

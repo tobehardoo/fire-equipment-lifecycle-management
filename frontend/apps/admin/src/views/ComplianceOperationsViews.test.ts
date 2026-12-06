@@ -1,3 +1,4 @@
+import { grantTestPermissions } from "../test/access";
 import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, expect, it, vi } from "vitest";
@@ -25,6 +26,7 @@ it("空点位也显示配备缺口，筛选后仅保留缺口点位", async () =
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().user = { userId: "u-test", username: "safety01", role: "safety_officer", businessUserId: 4 };
+  grantTestPermissions(["equipment.dispose", "request.create", "dashboard.view"]);
   const wrapper = mount(CoverageView, { global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub } } });
   try {
     await flushPromises();
