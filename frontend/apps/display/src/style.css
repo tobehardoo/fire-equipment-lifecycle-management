@@ -490,3 +490,45 @@ button {
     flex-direction: column;
   }
 }
+
+.overview-actions {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  display: flex;
+  gap: 8px;
+}
+.overview-button-inline {
+  background: #0c2734db;
+}
+.floor-drilldown {
+  margin-top: 18px;
+}
+.floor-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 24px 12px;
+}
+.floor-pill {
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #2c5260;
+  background: #153744;
+  color: #cfe0e5;
+  font-size: 12px;
+}
+.floor-pill.active {
+  border-color: #38bdf8;
+  background: #0284c7;
+  color: #ffffff;
+}
+.floor-counts {
+  margin: 0 24px 10px;
+  font-size: 12px;
+  color: #9fc0c9;
+}
+.status-tag.normal { color: #4ade80; }
+.status-tag.dueSoon { color: #fbbf24; }
+.status-tag.overdue { color: #f87171; }
+.status-tag.abnormal { color: #c084fc; }

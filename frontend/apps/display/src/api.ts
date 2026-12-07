@@ -8,11 +8,29 @@ export interface SceneBuilding {
   height: number;
 }
 
+export interface SceneFloorMarker {
+  locationId: number;
+  label: string;
+  area: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SceneFloor {
+  building: string;
+  floor: string;
+  label: string;
+  modelUrl: string | null;
+  markers: SceneFloorMarker[];
+}
+
 export interface DisplayScene {
   source: "sample" | "published";
   version: string;
   buildings: SceneBuilding[];
   model: PublishedModel | null;
+  floors?: SceneFloor[];
 }
 
 export interface SceneBinding {
@@ -28,11 +46,31 @@ export interface PublishedModel {
 }
 
 export interface InspectionProgress { completed: number; pending: number }
+export type MarkerRiskStatus = "normal" | "dueSoon" | "overdue" | "abnormal";
+export interface MarkerStatus {
+  locationId: number;
+  status: MarkerRiskStatus;
+  total: number;
+  normal: number;
+  dueSoon: number;
+  overdue: number;
+  abnormal: number;
+}
+export interface FloorMetrics {
+  floor: string;
+  total: number;
+  normal: number;
+  dueSoon: number;
+  overdue: number;
+  abnormal: number;
+  markers: MarkerStatus[];
+}
 export interface BuildingMetrics {
   key: string;
   facilitySystems: number;
   categories: { code: string; label: string; count: number }[];
   inspection: InspectionProgress;
+  floors?: FloorMetrics[];
 }
 export interface DisplayMetrics {
   updatedAt: string;

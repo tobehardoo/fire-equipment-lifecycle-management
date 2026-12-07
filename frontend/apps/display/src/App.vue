@@ -17,10 +17,13 @@ const sceneModuleOptions = {
 };
 const CampusScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./CampusScene.vue")).default });
 const PublishedScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./PublishedScene.vue")).default });
+const FloorScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./FloorScene.vue")).default });
 
 const scene = ref<DisplayScene | null>(null);
 const metrics = ref<DisplayMetrics | null>(null);
 const selectedKey = ref<string | null>(null);
+const selectedFloorKey = ref<string | null>(null);
+const selectedMarkerId = ref<number | null>(null);
 const autoTour = ref(true);
 const loading = ref(true);
 const sceneError = ref("");
@@ -38,6 +41,22 @@ const buildingMetrics = computed(() =>
 );
 const selectedMetrics = computed(() =>
   selectedScene.value ? buildingMetrics.value.get(selectedScene.value.key) : undefined,
+);
+const buildingFloors = computed(() => {
+  if (!selectedScene.value) return [];
+  return (scene.value?.floors ?? []).filter((item) => item.building === selectedScene.value?.key);
+});
+const selectedFloor = computed(() =>
+  selectedFloorKey.value
+    ? buildingFloors.value.find((item) => item.floor === selectedFloorKey.value) ?? null
+    : null,
+);
+const selectedFloorMetrics = computed(() => {
+  if (!selectedFloor.value || !selectedMetrics.value?.floors) return undefined;
+  return selectedMetrics.value.floors.find((item) => item.floor === selectedFloor.value?.floor);
+});
+const floorMarkerStatuses = computed(() =>
+  new Map((selectedFloorMetrics.value?.markers ?? []).map((item) => [item.locationId, item])),
 );
 const inspection = computed(
   () => selectedScene.value ? selectedMetrics.value?.inspection : metrics.value?.campus.inspection,
@@ -115,7 +134,29 @@ async function reload() {
 
 function select(key: string) {
   selectedKey.value = key;
+  selectedFloorKey.value = null;
+  selectedMarkerId.value = null;
   autoTour.value = false;
+}
+
+function selectFloor(floor: string | null) {
+  selectedFloorKey.value = floor;
+  selectedMarkerId.value = null;
+  autoTour.value = false;
+}
+
+function returnToOverview() {
+  selectedFloorKey.value = null;
+  selectedMarkerId.value = null;
+  selectedKey.value = null;
+  autoTour.value = false;
+}
+
+function statusLabel(status: string | undefined): string {
+  if (status === "abnormal") return "异常";
+  if (status === "overdue") return "超期";
+  if (status === "dueSoon") return "临期";
+  return "正常";
 }
 
 function nextTour() {
@@ -123,6 +164,8 @@ function nextTour() {
   const items = scene.value.buildings;
   const index = items.findIndex((item) => item.key === selectedKey.value);
   selectedKey.value = items[(index + 1) % items.length].key;
+  selectedFloorKey.value = null;
+  selectedMarkerId.value = null;
 }
 
 function toggleTour() {
@@ -244,7 +287,11 @@ onBeforeUnmount(() => {
               <span class="scene-badge">{{ scene.source === "published" ? "已发布模型" : "示例场景" }}</span>
             </div>
             <div v-if="scene.buildings.length" class="scene-frame">
-              <PublishedScene v-if="scene.model" :model="scene.model"
+              <FloorScene v-if="selectedFloor" :floor="selectedFloor"
+                :statuses="selectedFloorMetrics?.markers ?? []"
+                :selected-location-id="selectedMarkerId"
+                @select-marker="selectedMarkerId = $event" />
+              <PublishedScene v-else-if="scene.model" :model="scene.model"
                 :selected-key="selectedKey" @select="select" />
               <CampusScene v-else
                 :buildings="scene.buildings"
@@ -252,19 +299,27 @@ onBeforeUnmount(() => {
                 @select="select"
               />
               <div class="scene-caption">
-                点选场景中的楼栋或下方卡片，查看公开信息
+                {{ selectedFloor
+                  ? `${selectedFloor.building} · ${selectedFloor.label || selectedFloor.floor} 点位分布`
+                  : "点选场景中的楼栋或下方卡片，查看公开信息" }}
               </div>
-              <button
-                v-if="selectedKey"
-                class="overview-button"
-                type="button"
-                @click="
-                  selectedKey = null;
-                  autoTour = false;
-                "
-              >
-                返回全景 ↗
-              </button>
+              <div v-if="selectedKey" class="overview-actions">
+                <button
+                  v-if="selectedFloor"
+                  class="overview-button-inline"
+                  type="button"
+                  @click="selectFloor(null)"
+                >
+                  返回楼栋全景
+                </button>
+                <button
+                  class="overview-button-inline"
+                  type="button"
+                  @click="returnToOverview"
+                >
+                  返回全景 ↗
+                </button>
+              </div>
             </div>
             <div v-else class="empty-scene">
               尚无已登记楼栋。请在后台维护楼栋与设施档案。
@@ -330,6 +385,44 @@ onBeforeUnmount(() => {
                   </li>
                 </ul>
                 <p v-else class="no-categories">此楼栋暂无设施分类数据。</p>
+                <div v-if="buildingFloors.length" class="floor-drilldown">
+                  <div class="category-heading">
+                    <span>楼层点位下钻</span>
+                    <strong>{{ buildingFloors.length }} <small>层</small></strong>
+                  </div>
+                  <div class="floor-pills">
+                    <button
+                      v-for="fl in buildingFloors"
+                      :key="fl.floor"
+                      type="button"
+                      :class="['floor-pill', { active: selectedFloorKey === fl.floor }]"
+                      @click="selectFloor(fl.floor)"
+                    >
+                      {{ fl.label || fl.floor }}
+                    </button>
+                  </div>
+                  <div v-if="selectedFloor" class="floor-marker-summary">
+                    <p class="floor-counts">
+                      正常 {{ selectedFloorMetrics?.normal ?? 0 }} ·
+                      临期 {{ selectedFloorMetrics?.dueSoon ?? 0 }} ·
+                      超期 {{ selectedFloorMetrics?.overdue ?? 0 }} ·
+                      异常 {{ selectedFloorMetrics?.abnormal ?? 0 }}
+                    </p>
+                    <ul v-if="selectedFloor.markers.length" class="category-list">
+                      <li
+                        v-for="marker in selectedFloor.markers"
+                        :key="marker.locationId"
+                        :class="{ selected: selectedMarkerId === marker.locationId }"
+                      >
+                        <span>{{ marker.label }}<small v-if="marker.area"> · {{ marker.area }}</small></span>
+                        <strong :class="['status-tag', floorMarkerStatuses.get(marker.locationId)?.status ?? 'normal']">
+                          {{ statusLabel(floorMarkerStatuses.get(marker.locationId)?.status) }}
+                        </strong>
+                      </li>
+                    </ul>
+                    <p v-else class="no-categories">该楼层暂未绑定器材点位。</p>
+                  </div>
+                </div>
               </template>
               <p v-else class="no-categories">
                 设施分类按楼栋展示。请从场景或下方列表选择楼栋。

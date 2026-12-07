@@ -5,6 +5,7 @@ import * as api from "./api";
 
 vi.mock("./CampusScene.vue", () => ({ default: { template: '<button data-test="scene-building" @click="$emit(\'select\', \'甲楼\')">在场景中选择甲楼</button>' } }));
 vi.mock("./PublishedScene.vue", () => ({ default: { template: '<button data-test="published-building" @click="$emit(\'select\', \'甲楼\')">在模型中选择甲楼</button>' } }));
+vi.mock("./FloorScene.vue", () => ({ default: { props: ["floor", "statuses"], template: '<div data-test="floor-scene">{{ floor.building }}-{{ floor.floor }}</div>' } }));
 vi.mock("./api", () => ({ getScene: vi.fn(), getMetrics: vi.fn() }));
 
 const sampleScene: api.DisplayScene = {
@@ -144,6 +145,83 @@ it("does not replace newer results with an older response from the same endpoint
     await flushPromises();
     expect(view.text()).toContain("sample-new");
     expect(detail.text()).toContain("9 套");
+  } finally {
+    view.unmount();
+  }
+});
+
+it("supports drilling from building into floor markers and returning to building/campus overview", async () => {
+  vi.mocked(api.getScene).mockResolvedValue({
+    ...sampleScene,
+    source: "published",
+    version: "release-10",
+    model: {
+      sceneType: "campus",
+      modelUrl: "/api/public-display/model?publicationId=10",
+      bindings: [{ building: "甲楼", nodeIndex: 0, x: -9, y: 0, z: 0, rotationY: 0, scale: 1 }],
+    },
+    floors: [
+      {
+        building: "甲楼",
+        floor: "1F",
+        label: "一层",
+        modelUrl: "/api/public-display/floor-model?publicationId=10&building=%E7%94%B2%E6%A5%BC&floor=1F",
+        markers: [{ locationId: 101, label: "东门消火栓", area: "东区", x: 1, y: 0, z: 2 }],
+      },
+      {
+        building: "甲楼",
+        floor: "2F",
+        label: "二层",
+        modelUrl: null,
+        markers: [{ locationId: 102, label: "配电间", area: "西区", x: -2, y: 0, z: 1 }],
+      },
+    ],
+  });
+  vi.mocked(api.getMetrics).mockResolvedValue({
+    ...sampleMetrics,
+    buildings: [
+      {
+        ...sampleMetrics.buildings[0],
+        floors: [
+          {
+            floor: "1F",
+            total: 2,
+            normal: 1,
+            dueSoon: 0,
+            overdue: 1,
+            abnormal: 0,
+            markers: [{ locationId: 101, status: "overdue", total: 2, normal: 1, dueSoon: 0, overdue: 1, abnormal: 0 }],
+          },
+          {
+            floor: "2F",
+            total: 1,
+            normal: 1,
+            dueSoon: 0,
+            overdue: 0,
+            abnormal: 0,
+            markers: [{ locationId: 102, status: "normal", total: 1, normal: 1, dueSoon: 0, overdue: 0, abnormal: 0 }],
+          },
+        ],
+      },
+      sampleMetrics.buildings[1],
+    ],
+  });
+  const view = mount(App);
+  try {
+    await flushPromises();
+    await vi.waitFor(() => expect(view.find('[data-test="published-building"]').exists()).toBe(true));
+    await view.get('[data-test="published-building"]').trigger("click");
+    expect(view.text()).toContain("楼层点位下钻");
+    const floorBtn = view.findAll("button.floor-pill").find((b) => b.text().includes("一层"))!;
+    await floorBtn.trigger("click");
+    await vi.waitFor(() => expect(view.find('[data-test="floor-scene"]').exists()).toBe(true));
+    expect(view.get('[data-test="floor-scene"]').text()).toBe("甲楼-1F");
+    expect(view.text()).toContain("东门消火栓");
+    expect(view.text()).toContain("超期");
+    const backBuilding = view.findAll("button").find((b) => b.text().includes("返回楼栋全景"))!;
+    await backBuilding.trigger("click");
+    expect(view.find('[data-test="floor-scene"]').exists()).toBe(false);
+    expect(view.find('[data-test="published-building"]').exists()).toBe(true);
   } finally {
     view.unmount();
   }
