@@ -18,6 +18,7 @@ from start_web import (
     async_agent_protocol_command,
     build_python_env,
     ensure_port_available,
+    hybrid_ssh_tunnel_command,
     java_backend_command,
     terminate_processes,
     wait_for_http,
@@ -152,3 +153,25 @@ class EnsurePortAvailableTests(unittest.TestCase):
             ensure_port_available("127.0.0.1", port, "受控测试服务")
         finally:
             terminate_processes([process])
+
+    def test_hybrid_ssh_tunnel_command_disabled_by_default(self) -> None:
+        self.assertIsNone(hybrid_ssh_tunnel_command({}))
+        self.assertIsNone(hybrid_ssh_tunnel_command({"HYBRID_SSH_ENABLED": "true"}))
+
+    def test_hybrid_ssh_tunnel_command_builds_key_only_forwarding(self) -> None:
+        cmd = hybrid_ssh_tunnel_command({
+            "HYBRID_SSH_ENABLED": "true",
+            "HYBRID_SSH_HOST": "8.134.88.61",
+            "HYBRID_SSH_USER": "root",
+            "HYBRID_SSH_PORT": "22",
+            "HYBRID_SSH_KEY_PATH": "~/.ssh/deepseekagent_ecs_ed25519",
+            "HYBRID_SSH_KNOWN_HOSTS": "~/.ssh/deepseekagent_ecs_known_hosts",
+            "HYBRID_SSH_DB_LOCAL_PORT": "15432",
+            "HYBRID_SSH_SANDBOX_LOCAL_PORT": "18083",
+        })
+        self.assertIsNotNone(cmd)
+        assert cmd is not None
+        self.assertIn("BatchMode=yes", cmd)
+        self.assertIn("127.0.0.1:15432:127.0.0.1:5432", cmd)
+        self.assertIn("127.0.0.1:18083:127.0.0.1:18083", cmd)
+        self.assertEqual(cmd[-1], "root@8.134.88.61")

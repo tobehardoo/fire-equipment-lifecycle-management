@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -175,6 +175,68 @@ def wait_for_http(url: str, process: subprocess.Popen[str], timeout: float = 60)
     return False
 
 
+def is_tcp_listening(host: str, port: int, timeout: float = 0.5) -> bool:
+    """检查目标 TCP 端口是否已处于监听状态。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_for_tcp(host: str, port: int, process: subprocess.Popen[str], timeout: float = 20.0) -> bool:
+    """等待本地转发端口就绪，或子进程提前退出时立即返回 False。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return False
+        if is_tcp_listening(host, port):
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def hybrid_ssh_tunnel_command(env: Mapping[str, str] | None = None) -> list[str] | None:
+    """按环境变量构建混合云 SSH 端口转发命令（仅使用公钥认证，不接受密码）。"""
+    source = os.environ if env is None else env
+    enabled = source.get("HYBRID_SSH_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    host = source.get("HYBRID_SSH_HOST", "").strip()
+    if not enabled or not host:
+        return None
+    user = source.get("HYBRID_SSH_USER", "root").strip() or "root"
+    port = source.get("HYBRID_SSH_PORT", "22").strip() or "22"
+    db_local = source.get("HYBRID_SSH_DB_LOCAL_PORT", "15432").strip() or "15432"
+    sb_local = source.get("HYBRID_SSH_SANDBOX_LOCAL_PORT", "18083").strip() or "18083"
+    command = [
+        "ssh",
+        "-N",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-p",
+        port,
+    ]
+    key_path = source.get("HYBRID_SSH_KEY_PATH", "").strip()
+    if key_path:
+        command.extend(["-i", str(Path(key_path).expanduser())])
+    known_hosts = source.get("HYBRID_SSH_KNOWN_HOSTS", "").strip()
+    if known_hosts:
+        command.extend(["-o", f"UserKnownHostsFile={Path(known_hosts).expanduser()}"])
+    command.extend([
+        "-L",
+        f"127.0.0.1:{db_local}:127.0.0.1:5432",
+        "-L",
+        f"127.0.0.1:{sb_local}:127.0.0.1:18083",
+        f"{user}@{host}",
+    ])
+    return command
+
+
 def ensure_port_available(host: str, port: int, service_name: str) -> None:
     """确认服务目标端口可绑定。
 
@@ -318,6 +380,22 @@ def main() -> int:
         signal.signal(signal.SIGTERM, handle_signal)
 
     try:
+        tunnel_cmd = hybrid_ssh_tunnel_command()
+        if tunnel_cmd is not None:
+            db_local_port = int(os.environ.get("HYBRID_SSH_DB_LOCAL_PORT", "15432"))
+            if is_tcp_listening("127.0.0.1", db_local_port):
+                print(f"Cloud SSH tunnel port 127.0.0.1:{db_local_port} already listening; reusing.", flush=True)
+            else:
+                if shutil.which("ssh") is None:
+                    print("OpenSSH (ssh) not found; cannot establish hybrid SSH tunnel.", file=sys.stderr)
+                    return 1
+                ssh_tunnel = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment)
+                processes.append(ssh_tunnel)
+                print(f"Waiting for Cloud SSH Tunnel: 127.0.0.1:{db_local_port}", flush=True)
+                if not wait_for_tcp("127.0.0.1", db_local_port, ssh_tunnel, timeout=20):
+                    print("Cloud SSH Tunnel failed to become ready.", file=sys.stderr)
+                    return 1
+
         java_backend = start_process(
             "Java ERP Backend",
             java_backend_command(),
