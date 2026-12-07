@@ -37,7 +37,8 @@
 | 13 | 阶段 A4：将后台旧独立路由（`purchase-requests`/`approvals`/`purchase-orders`/`todos`/`remediations`）收敛重定向至采购/巡检工作台并支持 `stage` 参数；更新 `navigation.ts`、`rolePermissionTree.ts`、侧栏待办角标与跳转链接，并移除遗留 React 原型 `frontend/prototypes/proui` 及脚本。`typecheck:admin`、前端全量 158 项单测与三端构建通过。 | `89e674c` | 浏览器 E2E 回归待后续统一复验；下一轮推进 A5（优化前端构建分包）。 |
 | 14 | 阶段 A5：在 `@fe/admin` 与 `@fe/display` 的 `vite.config.ts` 配置 `manualChunks` 拆分 `vendor-vue`、`vendor-antd`、`vendor-three`、`vendor-three-addons`；`@fe/admin` 入口 JS 由 891.99 kB 降至 16.24 kB（gzip 6.98 kB），`@fe/display` 入口由 75.49 kB 降至 10.80 kB（gzip 5.01 kB）。三端构建、类型检查与全量单测通过。 | `6df855c` | 阶段 A（A1–A5）全部完成，进入阶段 B（轻量级楼层 3D 点位下钻）。 |
 | 15 | 阶段 B1：新增 `db/scene-floor.sql` 扩展草稿与发布快照 `floor_bindings`；`SystemAccessMigration` 播种 `scene_type=floor` 字典；`SceneModelAssetService` 归档校验覆盖楼层引用；`SceneCompositionService/Controller` 增加楼层与 `placement_location` 标记校验及 `/locations` 接口；`PublicDisplayService/Controller` 增加 `/floor-model` 与匿名楼层/点位状态投影。Java 134 项测试（含 Postgres Testcontainers）0 失败。 | `095ede6` | 结清第 15 轮后先执行第 11–15 轮严格审核，再推进 B2（后台场景编辑器支持楼层点位绑定）。 |
-| 16 | 阶段 B2：扩展 `sceneComposition.ts` 支持 `floorBindings` 与 `/locations`；新增 `SceneFloorPreview.vue`（支持 3D `floor` GLB 与 2.5D 平面底图点击放置点位）；更新 `SceneCompositionEditor.vue` 支持按楼栋导入/增删楼层、绑定 `floor` 模型及 `placement_location` 坐标标记。`@fe/admin` 类型检查、58 项单测与构建通过。 | 待本轮提交记录 | 下一轮推进 B3（大厅大屏实现楼栋 → 楼层下钻交互与状态着色）。 |
+| 16 | 阶段 B2：扩展 `sceneComposition.ts` 支持 `floorBindings` 与 `/locations`；新增 `SceneFloorPreview.vue`（支持 3D `floor` GLB 与 2.5D 平面底图点击放置点位）；更新 `SceneCompositionEditor.vue` 支持按楼栋导入/增删楼层、绑定 `floor` 模型及 `placement_location` 坐标标记。`@fe/admin` 类型检查、58 项单测与构建通过。 | `2ed2ed2` | 下一轮推进 B3（大厅大屏实现楼栋 → 楼层下钻交互与状态着色）。 |
+| 17 | 阶段 B3：扩展大屏 `api.ts` 支持楼层与点位状态字段；新增懒加载 `FloorScene.vue`（支持 3D `floor` GLB 渲染与 2.5D 平面降级、正常/临期/超期/异常状态着色）；更新 `App.vue` 支持楼栋 → 楼层下钻、状态明细与返回楼栋/园区全景。`@fe/display` 类型检查、9 项单测与构建通过。 | `0735edf` | 阶段 B（B1–B3）代码与单测/构建完成；真实/离线生成园区与楼层 GLB 的浏览器视觉验收待阶段 C2 合并执行（未运行时验证）。 |
 
 ### 第 5 轮后的严格审核
 
