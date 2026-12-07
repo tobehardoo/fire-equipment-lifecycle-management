@@ -22,6 +22,7 @@ from langgraph.types import Command
 
 from agent.schema import ChatRequest, ChatResponse, ProcurementContext, ResumeChatRequest
 from agent.tools.erp_access import ErpRun, approved_actions, erp_run
+from agent.trace_recorder import LocalTraceSession
 from api.agent_loader import agent_loader
 from api.agent_settings import router as agent_settings_router
 from api.async_tasks import extract_async_task_id, router as async_tasks_router
@@ -473,6 +474,7 @@ async def _stream_response_unlocked(
     pending_interrupts: dict[str, dict[str, Any]] = {}
     answer_parts: list[str] = []
     assistant_message_id: str | None = None
+    trace = LocalTraceSession(thread_id)
 
     def _tool_event_id(tool_chunk: dict[str, Any], message_id: str) -> str:
         """
@@ -550,10 +552,28 @@ async def _stream_response_unlocked(
             if _is_internal_middleware_stream(metadata):
                 continue
             source = _get_stream_source(chunk, metadata)
-            if _is_subagent_stream(source):
-                continue
             message_id = str(getattr(token, "id", None) or uuid.uuid4())
             tool_chunks = _get_tool_chunks(token)
+            if trace.enabled:
+                trace.observe_token(token, message_id)
+                for tc in tool_chunks:
+                    trace.observe_tool_chunk(
+                        source=source,
+                        tool_call_id=_tool_event_id(tc, message_id),
+                        tool_name=tc.get("name"),
+                        args=tc.get("args"),
+                        serialize_args=_serialize_tool_args,
+                    )
+                if _is_tool_result(token):
+                    trace.observe_tool_result(
+                        source=source,
+                        tool_call_id=str(getattr(token, "tool_call_id", "")),
+                        tool_name=str(getattr(token, "name", "MCP 工具")),
+                        status="error" if getattr(token, "status", None) == "error" else "done",
+                        content=content_to_text(getattr(token, "content", "")),
+                    )
+            if _is_subagent_stream(source):
+                continue
 
             for tool_chunk in tool_chunks:
                 assistant_message_id = None
@@ -682,13 +702,15 @@ async def _stream_response_unlocked(
             yield _create_sse_message(event)
         for tool_call_id in pending_tool_ids:
             yield _create_sse_message({"type": "tool_end", "tool_call_id": tool_call_id})
+        answer_text = "".join(answer_parts)
+        trace.flush_turn(answer=answer_text, interrupts=list(pending_interrupts.values()))
         yield _create_sse_message(
             {
                 "type": "done",
                 "thread_id": thread_id,
                 "user_id": request.user_id,
                 "username": username,
-                "content": "".join(answer_parts),
+                "content": answer_text,
                 "interrupted": bool(pending_interrupts),
             }
         )
