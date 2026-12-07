@@ -40,6 +40,11 @@
 | 16 | 阶段 B2：扩展 `sceneComposition.ts` 支持 `floorBindings` 与 `/locations`；新增 `SceneFloorPreview.vue`（支持 3D `floor` GLB 与 2.5D 平面底图点击放置点位）；更新 `SceneCompositionEditor.vue` 支持按楼栋导入/增删楼层、绑定 `floor` 模型及 `placement_location` 坐标标记。`@fe/admin` 类型检查、58 项单测与构建通过。 | `2ed2ed2` | 下一轮推进 B3（大厅大屏实现楼栋 → 楼层下钻交互与状态着色）。 |
 | 17 | 阶段 B3：扩展大屏 `api.ts` 支持楼层与点位状态字段；新增懒加载 `FloorScene.vue`（支持 3D `floor` GLB 渲染与 2.5D 平面降级、正常/临期/超期/异常状态着色）；更新 `App.vue` 支持楼栋 → 楼层下钻、状态明细与返回楼栋/园区全景。`@fe/display` 类型检查、9 项单测与构建通过。 | `0735edf` | 阶段 B（B1–B3）代码与单测/构建完成；真实/离线生成园区与楼层 GLB 的浏览器视觉验收待阶段 C2 合并执行（未运行时验证）。 |
 
+### 阶段 C 阻塞记录（2026-12-07）
+
+- **C1（80 条真实 Agent 评测）**：`.env` 中 `LANGSMITH_API_KEY` 与 `LANGSMITH_TRACING` 为空，且云主机 `8.134.88.61:22` SSH 探测挂起超时，暂无法运行隔离环境实测与追踪采集（未验收）。
+- **C2（混合云真实模型 E2E 与性能压测）**：仓库内无真实 `.glb` 模型资产；本地未安装 `playwright`（`Cannot find module 'playwright'`）；云端 SSH/OpenSandbox 连通性待恢复（未验收）。
+
 ### 第 5 轮后的严格审核
 
 - **范围**：`c6a34e2..330b981` 内的 5 笔交付，逐项对照大厅实施计划、验收手册与前端设计门槛。审阅代码差异并通过 `git diff --check`。无迁移或业务写入逻辑改动；新增写入验收只允许显式启用的回环独立库，实际使用独立测试账号与数据库。
