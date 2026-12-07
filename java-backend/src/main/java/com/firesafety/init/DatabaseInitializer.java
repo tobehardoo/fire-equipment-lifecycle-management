@@ -39,7 +39,8 @@ public class DatabaseInitializer implements ApplicationRunner {
     private static final List<String> SCHEMA_LOCATIONS = List.of("db/schema.sql", "db/enterprise.sql",
             "db/remediation.sql", "db/coverage.sql", "db/purchase-receipt.sql",
             "db/facility-topology.sql", "db/facility-operations.sql", "db/system-access.sql",
-            "db/scene-model-assets.sql", "db/scene-composition.sql", "db/scene-floor.sql");
+            "db/scene-model-assets.sql", "db/scene-composition.sql", "db/scene-floor.sql",
+            "db/scene-minio.sql");
 
     private final JdbcTemplate jdbcTemplate;
     private final DataSource dataSource;

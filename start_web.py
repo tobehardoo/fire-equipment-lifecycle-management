@@ -207,6 +207,8 @@ def hybrid_ssh_tunnel_command(env: Mapping[str, str] | None = None) -> list[str]
     port = source.get("HYBRID_SSH_PORT", "22").strip() or "22"
     db_local = source.get("HYBRID_SSH_DB_LOCAL_PORT", "15432").strip() or "15432"
     sb_local = source.get("HYBRID_SSH_SANDBOX_LOCAL_PORT", "18083").strip() or "18083"
+    minio_local = source.get("HYBRID_SSH_MINIO_LOCAL_PORT", "").strip()
+    forward_db = source.get("HYBRID_SSH_FORWARD_DB", "true").strip().lower() in {"1", "true", "yes", "on"}
     command = [
         "ssh",
         "-N",
@@ -229,9 +231,11 @@ def hybrid_ssh_tunnel_command(env: Mapping[str, str] | None = None) -> list[str]
     known_hosts = source.get("HYBRID_SSH_KNOWN_HOSTS", "").strip()
     if known_hosts:
         command.extend(["-o", f"UserKnownHostsFile={Path(known_hosts).expanduser()}"])
+    if forward_db:
+        command.extend(["-L", f"127.0.0.1:{db_local}:127.0.0.1:5432"])
+    if minio_local:
+        command.extend(["-L", f"127.0.0.1:{minio_local}:127.0.0.1:9000"])
     command.extend([
-        "-L",
-        f"127.0.0.1:{db_local}:127.0.0.1:5432",
         "-L",
         f"127.0.0.1:{sb_local}:127.0.0.1:18083",
         f"{user}@{host}",
@@ -384,17 +388,22 @@ def main() -> int:
     try:
         tunnel_cmd = hybrid_ssh_tunnel_command()
         if tunnel_cmd is not None:
-            db_local_port = int(os.environ.get("HYBRID_SSH_DB_LOCAL_PORT", "15432"))
-            if is_tcp_listening("127.0.0.1", db_local_port):
-                print(f"Cloud SSH tunnel port 127.0.0.1:{db_local_port} already listening; reusing.", flush=True)
+            forward_db = os.environ.get("HYBRID_SSH_FORWARD_DB", "true").strip().lower() in {"1", "true", "yes", "on"}
+            probe_port = int(
+                os.environ.get("HYBRID_SSH_DB_LOCAL_PORT", "15432")
+                if forward_db
+                else os.environ.get("HYBRID_SSH_SANDBOX_LOCAL_PORT", "18083")
+            )
+            if is_tcp_listening("127.0.0.1", probe_port):
+                print(f"Cloud SSH tunnel port 127.0.0.1:{probe_port} already listening; reusing.", flush=True)
             else:
                 if shutil.which("ssh") is None:
                     print("OpenSSH (ssh) not found; cannot establish hybrid SSH tunnel.", file=sys.stderr)
                     return 1
                 ssh_tunnel = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment)
                 processes.append(ssh_tunnel)
-                print(f"Waiting for Cloud SSH Tunnel: 127.0.0.1:{db_local_port}", flush=True)
-                if not wait_for_tcp("127.0.0.1", db_local_port, ssh_tunnel, timeout=20):
+                print(f"Waiting for Cloud SSH Tunnel: 127.0.0.1:{probe_port}", flush=True)
+                if not wait_for_tcp("127.0.0.1", probe_port, ssh_tunnel, timeout=20):
                     print("Cloud SSH Tunnel failed to become ready.", file=sys.stderr)
                     return 1
 

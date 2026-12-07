@@ -30,3 +30,9 @@ firesafety:
     insert-sample-data: ${FIRESAFETY_INIT_INSERT_SAMPLE_DATA:false}
   scene-model:
     total-byte-limit: ${FIRESAFETY_SCENE_MODEL_TOTAL_BYTE_LIMIT:268435456}
+  minio:
+    enabled: ${FIRESAFETY_MINIO_ENABLED:false}
+    endpoint: ${FIRESAFETY_MINIO_ENDPOINT:http://127.0.0.1:9000}
+    access-key: ${FIRESAFETY_MINIO_ACCESS_KEY:firesafety}
+    secret-key: ${FIRESAFETY_MINIO_SECRET_KEY:}
+    bucket: ${FIRESAFETY_MINIO_BUCKET:firesafety-assets}

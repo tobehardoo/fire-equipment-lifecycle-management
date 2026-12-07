@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.firesafety.common.PageResult;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,14 +28,22 @@ public class SceneModelAssetService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final GlbInspector inspector;
+    private final ObjectStorageService storage;
 
     @Value("${firesafety.scene-model.total-byte-limit:268435456}")
     private long totalByteLimit;
 
     public SceneModelAssetService(JdbcTemplate jdbc, ObjectMapper mapper, GlbInspector inspector) {
+        this(jdbc, mapper, inspector, null);
+    }
+
+    @Autowired
+    public SceneModelAssetService(JdbcTemplate jdbc, ObjectMapper mapper, GlbInspector inspector,
+                                  ObjectStorageService storage) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.inspector = inspector;
+        this.storage = storage;
     }
 
     @Transactional
@@ -78,12 +87,19 @@ public class SceneModelAssetService {
         if (usedBytes > totalByteLimit - content.length) {
             throw new BusinessException(ResultCode.BUSINESS_ERROR, "模型资产总容量不足，请归档未引用的停用模型");
         }
+        String digest = sha256(content);
         long id = jdbc.queryForObject("""
                 INSERT INTO scene_model_asset(name,scene_type,original_filename,byte_length,sha256,nodes,mesh_count,uploaded_by)
                 VALUES (?,?,?,?,?,?::jsonb,?,?) RETURNING id
-                """, Long.class, label, sceneType, filename, content.length, sha256(content), nodes,
+                """, Long.class, label, sceneType, filename, content.length, digest, nodes,
                 inspection.meshCount(), actorId);
-        jdbc.update("INSERT INTO scene_model_blob(asset_id,content) VALUES (?,?)", id, content);
+        if (storage != null && storage.isEnabled()) {
+            String objectKey = storage.putObject("scene-models/" + id + "-" + digest + ".glb", content,
+                    "model/gltf-binary");
+            jdbc.update("UPDATE scene_model_asset SET storage_object_key=? WHERE id=?", objectKey, id);
+        } else {
+            jdbc.update("INSERT INTO scene_model_blob(asset_id,content) VALUES (?,?)", id, content);
+        }
         return get(id);
     }
 
@@ -94,8 +110,7 @@ public class SceneModelAssetService {
 
     private long usedBytes() {
         return jdbc.queryForObject("""
-                SELECT COALESCE(SUM(a.byte_length),0) FROM scene_model_blob b
-                JOIN scene_model_asset a ON a.id=b.asset_id
+                SELECT COALESCE(SUM(byte_length),0) FROM scene_model_asset WHERE archived_at IS NULL
                 """, Long.class);
     }
 
@@ -141,6 +156,20 @@ public class SceneModelAssetService {
 
     @Transactional(readOnly = true)
     public byte[] content(long id) {
+        String objectKey;
+        try {
+            objectKey = jdbc.queryForObject("""
+                    SELECT storage_object_key FROM scene_model_asset WHERE id=? AND archived_at IS NULL
+                    """, String.class, id);
+        } catch (EmptyResultDataAccessException missing) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
+        }
+        if (objectKey != null && !objectKey.isBlank()) {
+            if (storage == null || !storage.isEnabled()) {
+                throw new IllegalStateException("模型保存在 MinIO 对象存储，但当前未启用 MinIO");
+            }
+            return storage.getObject(objectKey);
+        }
         try {
             return jdbc.queryForObject("""
                     SELECT b.content FROM scene_model_blob b JOIN scene_model_asset a ON a.id=b.asset_id
@@ -186,11 +215,18 @@ public class SceneModelAssetService {
                 )
                 """, Boolean.class, id, id, id, id));
         if (referenced) throw invalid("模型已被草稿或发布版本引用，不能归档");
-        if (jdbc.update("DELETE FROM scene_model_blob WHERE asset_id=?", id) != 1) {
+        String objectKey = jdbc.queryForObject(
+                "SELECT storage_object_key FROM scene_model_asset WHERE id=?", String.class, id);
+        if (objectKey != null && !objectKey.isBlank()) {
+            if (storage != null && storage.isEnabled()) {
+                storage.deleteObject(objectKey);
+            }
+            jdbc.update("DELETE FROM scene_model_blob WHERE asset_id=?", id);
+        } else if (jdbc.update("DELETE FROM scene_model_blob WHERE asset_id=?", id) != 1) {
             throw new IllegalStateException("模型资产文件缺失，归档已取消");
         }
         jdbc.update("""
-                UPDATE scene_model_asset SET archived_at=CURRENT_TIMESTAMP,archived_by=?,updated_at=CURRENT_TIMESTAMP
+                UPDATE scene_model_asset SET storage_object_key=NULL,archived_at=CURRENT_TIMESTAMP,archived_by=?,updated_at=CURRENT_TIMESTAMP
                 WHERE id=?
                 """, actorId, id);
         return get(id);

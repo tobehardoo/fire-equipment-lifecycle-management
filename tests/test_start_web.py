@@ -175,3 +175,17 @@ class EnsurePortAvailableTests(unittest.TestCase):
         self.assertIn("127.0.0.1:15432:127.0.0.1:5432", cmd)
         self.assertIn("127.0.0.1:18083:127.0.0.1:18083", cmd)
         self.assertEqual(cmd[-1], "root@8.134.88.61")
+
+    def test_hybrid_ssh_tunnel_supports_minio_without_db_forwarding(self) -> None:
+        cmd = hybrid_ssh_tunnel_command({
+            "HYBRID_SSH_ENABLED": "true",
+            "HYBRID_SSH_HOST": "8.134.88.61",
+            "HYBRID_SSH_FORWARD_DB": "false",
+            "HYBRID_SSH_MINIO_LOCAL_PORT": "19000",
+            "HYBRID_SSH_SANDBOX_LOCAL_PORT": "18083",
+        })
+        self.assertIsNotNone(cmd)
+        assert cmd is not None
+        self.assertNotIn("127.0.0.1:15432:127.0.0.1:5432", cmd)
+        self.assertIn("127.0.0.1:19000:127.0.0.1:9000", cmd)
+        self.assertIn("127.0.0.1:18083:127.0.0.1:18083", cmd)

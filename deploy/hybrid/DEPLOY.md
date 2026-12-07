@@ -1,28 +1,29 @@
-# 混合部署手册（数据库 + 沙箱上云，应用留本地）
+# 混合部署手册（本地 Docker PostgreSQL + 云端 OpenSandbox 与 MinIO）
 
-面向阿里云 99 元/年 ECS（2 核 2G / 3M 固定带宽）。本地保留 FastAPI、Java 后端、MCP、
-异步 Agent 与前端开发服务；云主机只承载 PostgreSQL 与 OpenSandbox。决策记录见
-`docs/adr/0008-hybrid-cloud-topology.md`，全栈上云的替代方案见 `../DEPLOY.md`。
+面向阿里云 99 元/年 ECS（2 核 2G / 3M 固定带宽）。本地运行 PostgreSQL（Docker `fire-equipment-local-pg`）与 FastAPI、Java 后端、MCP、异步 Agent 及前端开发服务；云主机承载 OpenSandbox 与 MinIO 对象存储（通过 `start_web.py` 的 SSH 隧道按需转发 `18083` 与 `19000` -> `9000`）。决策记录见 `docs/adr/0008-hybrid-cloud-topology.md`，全栈上云的替代方案见 `../DEPLOY.md`。
 
 ## 1. 架构与端口
 
 ```
 本地开发机                                阿里云 2C2G
 ┌─────────────────────────────┐          ┌──────────────────────────┐
-│ start_web.py                │          │ postgres 容器  :5432 ←──┼── 三个库
-│  ├─ FastAPI    :18000 ──────┼─ 公网 ──→ │                          │
-│  ├─ java       :18080 ──────┼─ 公网 ──→ │ OpenSandbox    :18083 ←──┼── systemd 宿主机进程
-│  ├─ mcp        :18081       │          │   └─ 沙箱容器（按需创建）│
-│  ├─ async-agent:18082 ──────┼─ 公网 ──→ │                          │
-│  └─ 前端 dev   :4000/4001   │          │                          │
+│ Docker: fire-equipment-     │          │                          │
+│         local-pg     :5432  │          │                          │
+│ start_web.py                │          │                          │
+│  ├─ FastAPI    :18000       │          │                          │
+│  ├─ java       :18080 ──────┼─ SSH ───→ │ MinIO          :9000     │
+│  ├─ mcp        :18081       │ (19000)  │   └─ 对象存储 firesafety-assets
+│  ├─ async-agent:18082 ──────┼─ SSH ───→ │ OpenSandbox    :18083    │
+│  └─ 前端 dev   :4001/4100/4200│ (18083)│   └─ 沙箱容器（按需创建）│
 └─────────────────────────────┘          └──────────────────────────┘
 ```
 
 | 组件 | 位置 | 监听 | 对外 | 说明 |
 |---|---|---|---|---|
-| postgres 容器 | 云 | 5432 | **是（限来源 IP）** | 三库：`fire_safety_db`、`langgraph_db`、`myagent_auth` |
-| OpenSandbox 服务端 | 云（宿主机进程） | 18083 | **是（限来源 IP + API key）** | systemd 托管，按需创建沙箱容器 |
-| 全部应用服务 | 本地 | — | 否 | 经公网连云上的 5432 与 18083 |
+| postgres 容器 | 本地 Docker | 5432 | 否 | 三库：`fire_safety_db`、`langgraph_db`、`myagent_auth` |
+| MinIO 容器 | 云（Docker） | 127.0.0.1:9000 / 9001 | **经 SSH 隧道转发至本地 19000** | 存储 `.glb`、图片与视频等大对象，桶名 `firesafety-assets` |
+| OpenSandbox 服务端 | 云（宿主机进程） | 127.0.0.1:18083 | **经 SSH 隧道转发至本地 18083** | systemd 托管，按需创建沙箱容器 |
+| 全部应用服务 | 本地 | — | 否 | 经本地 5432 与 SSH 隧道访问云端 9000/18083 |
 
 ## 2. 内存预算（为什么 2G 够了）
 
