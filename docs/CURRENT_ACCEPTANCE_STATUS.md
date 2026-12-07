@@ -1,6 +1,8 @@
-# 现行规划验收记录（2026-12-05）
+# 现行规划验收记录（2026-12-07 更新）
 
-范围以 [大厅与后台建设计划](LOBBY_DISPLAY_AND_ADMIN_PLAN.md)、[验收手册](ACCEPTANCE_RUNBOOK.md)及 [前端设计门槛](FRONTEND_DESIGN_STANDARD.md)为准。以下本机结果来自独立 PostgreSQL 演示库或专用测试容器，不等同于预发布、生产或目标 ECS 验收。
+范围以统一总计划 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、[验收手册](ACCEPTANCE_RUNBOOK.md) 及 [前端设计门槛](FRONTEND_DESIGN_STANDARD.md)为准。以下本机结果来自独立 PostgreSQL 演示库或专用测试容器，不等同于预发布、生产或目标 ECS 验收。
+
+> **2026-12-07 规划收口说明**：已合并多分支工作区至 `main` 并启用 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)。后续自动续轮按阶段 A（工程基线加固与入口收敛）→ 阶段 B（轻量级楼层 3D 点位下钻）→ 阶段 C（80 条真实 Agent 评测与混合云压测）→ 阶段 D（Apple Design 三端视觉重设计）依次推进。
 
 | 项目 | 本次结果 | 待完成 |
 | --- | --- | --- |
