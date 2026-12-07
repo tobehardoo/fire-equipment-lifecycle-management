@@ -39,3 +39,14 @@
 - **运行复查**：Java 132/132（包括专用 PostgreSQL 权限、系统管理和大屏测试）；前端 155/155、三端类型检查与生产构建通过；Python 303 通过、2 项因 Windows 无符号链接权限跳过；两种 Compose 配置校验通过。
 - **真实浏览器／接口复验**：工作台、窄屏扫码、跨楼授权撤销、16 MiB 上传边界全部复跑通过；生产大屏复跑无模型、合成示例、合成发布 GLB 和渲染模块失败四种状态，模块失败不影响楼栋索引。
 - **结论**：本机范围未发现阻断性回归。大包告警仍存在；不得把本机测试当作指定预发布、真实园区、ECS 性能或手机摄像头验收。真实 Agent 评测和 Apple Design 未验收。下轮优先补跑 Windows 跳过的符号链接用例。
+
+### 第 10 轮后的严格审核
+
+- **范围**：`330b981..a9c7619` 内的第 6–10 轮交付（Linux 符号链接复验、大屏作用域与刷新乱序修复、双节点园区发布浏览器复验、Java 重启撤权保持复验、分支合并收口及 Python 离线测试隔离），对照 `DEVELOPMENT_PLAN.md`、`LOBBY_DISPLAY_AND_ADMIN_PLAN.md` 与 `ACCEPTANCE_RUNBOOK.md`。
+- **运行复查**：
+  - `git diff --check` 清理 `DEVELOPMENT_PLAN.md` 尾随空格后无格式错误。
+  - Java：`mvn -f java-backend/pom.xml test` 运行 123 项、0 失败、23 项 Testcontainers PostgreSQL 测试因本机无 Docker 跳过（未运行时验证）。
+  - 前端：三端 `typecheck`（`agent` / `admin` / `display`）全部通过；`npm test` 157/157 通过（`@fe/agent` 93、`@fe/admin` 56、`@fe/display` 8）；三端 `npm run build` 成功（`admin` 893.23 kB、`OrbitControls` 650.82 kB、`display` `three.module` 586.16 kB 大包告警仍待阶段 A5 处理）。
+  - Python：无手工环境变量下全量单测 307 项中 305 通过、2 项 Windows 符号链接权限跳过（第 6 轮已于 Ubuntu WSL 互补通过）。
+- **未验收边界**：本机无 Docker，未复跑 PostgreSQL Testcontainers、真实 Edge 浏览器、OpenSandbox 与真实模型评测。
+- **结论**：第 6–10 轮未发现阻断性回归；进入第 11 轮推进阶段 A2（恢复基础 GitHub Actions CI 流水线）。

@@ -1,6 +1,6 @@
 # 消防器材全生命周期管理系统 — 统一开发计划清单
 
-> **状态**：现行权威总计划（2026-12-07 启用，取代 [REBUILD_PLAN.md](REBUILD_PLAN.md) 与 [LOBBY_DISPLAY_AND_ADMIN_PLAN.md](LOBBY_DISPLAY_AND_ADMIN_PLAN.md) 中的分散规划）。  
+> **状态**：现行权威总计划（2026-12-07 启用，取代 [REBUILD_PLAN.md](REBUILD_PLAN.md) 与 [LOBBY_DISPLAY_AND_ADMIN_PLAN.md](LOBBY_DISPLAY_AND_ADMIN_PLAN.md) 中的分散规划）。
 > **定位**：面向单一园区/校园的消防器材全生命周期合规管理与类政务数字化展示平台，服务于毕业设计答辩、作品集展示与完整闭环交付。
 
 ---
