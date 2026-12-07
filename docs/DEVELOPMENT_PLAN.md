@@ -50,7 +50,7 @@
   - **依赖**：无。
   - **验收标准**：独立启动 Java JAR 不再默认向空库写入演示数据；文档内无失效相对路径。
 
-- [ ] **A4. 收敛后台旧路由与清理原型残留**
+- [x] **A4. 收敛后台旧路由与清理原型残留**
   - **任务**：将 [router/index.ts](../frontend/apps/admin/src/router/index.ts) 中的旧版独立页面路由（`/purchase-requests`、`/approvals`、`/purchase-orders`、`/todos`、`/remediations`）重定向至三大工作台对应阶段 Tab，清理重复视图与冗余测试；删除遗留 React 原型目录 `frontend/prototypes/proui` 及 `frontend/package.json` 中的 `prototype:proui` 脚本。
   - **依赖**：无。
   - **验收标准**：后台菜单与路由无功能重复入口；三大工作台 E2E 回归（`tests/e2e_workbench_browser.cjs`、`tests/e2e_scoped_purchase_browser.cjs`）通过；`npm test && npm run build` 通过。

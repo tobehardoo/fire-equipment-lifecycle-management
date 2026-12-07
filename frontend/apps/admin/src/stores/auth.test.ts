@@ -46,7 +46,7 @@ describe("current server permissions", () => {
     expect(auth.allowAt("equipment.dispose", 11)).toBe(false);
     expect(auth.allowAt("equipment.dispose", 22)).toBe(true);
     expect(auth.allowAt("equipment.dispose", null)).toBe(false);
-    expect(visiblePages(auth.allow).map((page) => page.to)).toEqual(["/equipment", "/purchase-workbench", "/purchase-requests", "/approvals"]);
+    expect(visiblePages(auth.allow).map((page) => page.to)).toEqual(["/equipment", "/purchase-workbench"]);
   });
 
   it("clears an old grant during refresh and reflects its revocation", async () => {
@@ -116,15 +116,15 @@ describe("current server permissions", () => {
     expect(fetchAccess).toHaveBeenCalledOnce();
   });
 
-  it("requires both procurement read and an action grant before exposing approvals", async () => {
+  it("requires procurement or order read before exposing purchase workbench", async () => {
     const auth = useAuthStore();
     auth.user = account;
     auth.access = grants(["request.approve"]);
-    expect(visiblePages(auth.allow).some((page) => page.to === "/approvals")).toBe(false);
+    expect(visiblePages(auth.allow).some((page) => page.to === "/purchase-workbench")).toBe(false);
     auth.access = grants(["request.view"]);
-    expect(visiblePages(auth.allow).some((page) => page.to === "/approvals")).toBe(false);
-    auth.access = grants(["request.view", "request.approve"]);
-    expect(visiblePages(auth.allow).some((page) => page.to === "/approvals")).toBe(true);
+    expect(visiblePages(auth.allow).some((page) => page.to === "/purchase-workbench")).toBe(true);
+    auth.access = grants(["order.view"]);
+    expect(visiblePages(auth.allow).some((page) => page.to === "/purchase-workbench")).toBe(true);
   });
 
   it("uses registered menu labels and order without granting extra pages", () => {

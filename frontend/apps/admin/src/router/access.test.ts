@@ -69,3 +69,20 @@ it("keeps the model asset page behind its dedicated platform permission", async 
   await router.push("/scene-models");
   expect(router.currentRoute.value.path).toBe("/scene-models");
 });
+
+it("redirects legacy standalone routes to unified workbenches with stage queries", async () => {
+  vi.mocked(fetchAccess).mockResolvedValue({
+    roles: [], permissions: ["request.view", "remediation.view"],
+    scopes: {
+      "request.view": { restricted: true, locationIds: [22] },
+      "remediation.view": { restricted: true, locationIds: [22] },
+    }, platformAdmin: false,
+  });
+  const router = routerForPermissions();
+  await router.push("/approvals");
+  expect(router.currentRoute.value.path).toBe("/purchase-workbench");
+  expect(router.currentRoute.value.query).toEqual({ stage: "approval" });
+  await router.push("/remediations?caseId=15");
+  expect(router.currentRoute.value.path).toBe("/inspection-workbench");
+  expect(router.currentRoute.value.query).toEqual({ stage: "remediation", caseId: "15" });
+});

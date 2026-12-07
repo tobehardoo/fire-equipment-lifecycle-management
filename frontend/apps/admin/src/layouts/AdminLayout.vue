@@ -53,7 +53,7 @@ async function signOut() {
           active-class="on"
         >
           <span>{{ item.label }}</span>
-          <span v-if="item.to === '/todos' && badge.pending > 0" class="nav-badge alert">
+          <span v-if="item.to === '/inspection-workbench' && badge.pending > 0" class="nav-badge alert">
             {{ badge.pending }}
           </span>
         </RouterLink>

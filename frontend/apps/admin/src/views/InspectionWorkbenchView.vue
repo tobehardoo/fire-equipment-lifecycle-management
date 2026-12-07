@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { getInspection, listInspections, type InspectionRecord } from "../api/inspection";
 import { getRemediation, listRemediations, REMEDIATION_EVENT_LABELS, REMEDIATION_STATUS_LABELS,
   type RemediationDetail, type RemediationSummary } from "../api/remediation";
@@ -17,8 +18,17 @@ const stages = [
 ] as const;
 type Stage = (typeof stages)[number];
 type Row = { key: string; label: string; inspection?: InspectionRecord; remediation?: RemediationSummary };
+const route = useRoute();
+const stageKeys = new Set<Stage["key"]>(stages.map((stage) => stage.key));
+function stageFromQuery(value: unknown): Stage["key"] | undefined {
+  return typeof value === "string" && stageKeys.has(value as Stage["key"]) ? (value as Stage["key"]) : undefined;
+}
 const granted = computed(() => stages.filter((stage) => can(stage.read)));
-const selectedStage = ref<Stage["key"]>("todo");
+const selectedStage = ref<Stage["key"]>(stageFromQuery(route?.query?.stage) ?? "todo");
+watch(() => route?.query?.stage, (value) => {
+  const next = stageFromQuery(value);
+  if (next) selectedStage.value = next;
+});
 const active = computed(() => granted.value.find((stage) => stage.key === selectedStage.value) ?? granted.value[0]);
 const rows = ref<Row[]>([]);
 const counts = ref<Partial<Record<Stage["key"], number>>>({});

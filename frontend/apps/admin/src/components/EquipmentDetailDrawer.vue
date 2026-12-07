@@ -146,7 +146,7 @@ watch(
               <div v-for="line in detailLines(event.detail)" :key="line">{{ line }}</div>
             </div>
             <a v-if="event.relatedType === 'INSPECTION_REMEDIATION' && event.relatedId"
-              :href="`${adminBase}remediations?caseId=${event.relatedId}`">
+              :href="`${adminBase}inspection-workbench?stage=remediation&caseId=${event.relatedId}`">
               查看整改记录
             </a>
           </div>

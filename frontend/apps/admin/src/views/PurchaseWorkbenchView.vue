@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { fetchModelOptions, type Option } from "../api/equipment";
 import { approveRequest, convertRequest, fetchOrders, fetchRequests, fetchSuppliers, rejectRequest,
   REQUEST_STATUS_LABELS, ORDER_STATUS_LABELS, type PurchaseOrder, type PurchaseRequestView,
@@ -18,8 +19,17 @@ const stages = [
 type Stage = (typeof stages)[number];
 type QueueRow = { id: number; requestId?: number | null; number: string; note: string; request?: PurchaseRequestView; order?: PurchaseOrder };
 type Queue = { total: number; records: QueueRow[] };
+const route = useRoute();
+const stageKeys = new Set<Stage["key"]>(stages.map((stage) => stage.key));
+function stageFromQuery(value: unknown): Stage["key"] | undefined {
+  return typeof value === "string" && stageKeys.has(value as Stage["key"]) ? (value as Stage["key"]) : undefined;
+}
 const visible = computed(() => stages.filter((stage) => can(stage.read)));
-const activeKey = ref<Stage["key"]>("request");
+const activeKey = ref<Stage["key"]>(stageFromQuery(route?.query?.stage) ?? "request");
+watch(() => route?.query?.stage, (value) => {
+  const next = stageFromQuery(value);
+  if (next) activeKey.value = next;
+});
 const active = computed(() => visible.value.find((stage) => stage.key === activeKey.value) ?? visible.value[0]);
 const counts = ref<Partial<Record<Stage["key"], number>>>({});
 const page = ref(1);

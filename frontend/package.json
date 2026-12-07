@@ -12,7 +12,6 @@
     "dev:admin": "npm run dev -w @fe/admin",
     "dev:agent": "npm run dev -w @fe/agent",
     "dev:display": "npm run dev -w @fe/display",
-    "prototype:proui": "npm --prefix prototypes/proui run dev",
     "build": "npm run build:agent && npm run build:admin && npm run build:display",
     "build:admin": "npm run build -w @fe/admin",
     "build:agent": "npm run build -w @fe/agent",

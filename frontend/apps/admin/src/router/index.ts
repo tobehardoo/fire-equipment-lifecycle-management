@@ -55,20 +55,17 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "purchase-requests",
             name: "purchase-requests",
-            component: () => import("../views/PurchaseRequestView.vue"),
-            meta: { title: "采购申请", subtitle: "发起补库、新增点位或报废替换" },
+            redirect: { path: "/purchase-workbench", query: { stage: "request" } },
           },
           {
             path: "approvals",
             name: "approvals",
-            component: () => import("../views/ApprovalView.vue"),
-            meta: { title: "审批" },
+            redirect: { path: "/purchase-workbench", query: { stage: "approval" } },
           },
           {
             path: "purchase-orders",
             name: "purchase-orders",
-            component: () => import("../views/PurchaseOrderView.vue"),
-            meta: { title: "采购单", subtitle: "查看采购明细并登记器材入库" },
+            redirect: { path: "/purchase-workbench", query: { stage: "receipt" } },
           },
           {
             path: "inspection-workbench",
@@ -79,8 +76,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "todos",
             name: "todos",
-            component: () => import("../views/TodoView.vue"),
-            meta: { title: "待办" },
+            redirect: { path: "/inspection-workbench", query: { stage: "todo" } },
           },
           {
             path: "dashboard",
@@ -91,8 +87,10 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "remediations",
             name: "remediations",
-            component: () => import("../views/RemediationView.vue"),
-            meta: { title: "巡检整改" },
+            redirect: (to) => ({
+              path: "/inspection-workbench",
+              query: { stage: "remediation", ...(to.query.caseId ? { caseId: to.query.caseId } : {}) },
+            }),
           },
           {
             path: "coverage",

@@ -19,8 +19,6 @@ export interface PermissionGroup {
 
 const ACTION_MENU: Record<string, string> = {
   "facility.catalog.manage": "facility-catalog",
-  "request.approve": "approvals",
-  "request.convert": "approvals",
   "masterdata.manage": "equipment-setup",
 };
 
@@ -28,11 +26,20 @@ const DOMAIN_MENU: Record<string, string> = {
   facility: "facility-operations",
   equipment: "equipment",
   inspection: "mobile-inspection",
-  remediation: "remediations",
-  todo: "todos",
-  request: "purchase-requests",
-  order: "purchase-orders",
+  remediation: "inspection-workbench",
+  todo: "inspection-workbench",
+  request: "purchase-workbench",
+  order: "purchase-workbench",
   dashboard: "dashboard",
+};
+
+const ACTION_PREREQUISITES: Record<string, string[]> = {
+  "request.approve": ["request.view"],
+  "request.convert": ["request.view"],
+  "order.receive": ["order.view"],
+  "remediation.assign": ["remediation.view"],
+  "remediation.submit": ["remediation.view"],
+  "remediation.review": ["remediation.view"],
 };
 
 export function rolePermissionTree(menus: ManagedMenu[], permissions: ManagementOverview["permissions"]): PermissionGroup[] {
@@ -73,7 +80,10 @@ export function toggleMenuPermissions(selected: string[], menu: MenuPermissionNo
 
 function requiredPagePermissions(key: string): string[] {
   const menu = ACTION_MENU[key] ?? DOMAIN_MENU[key.split(".")[0] ?? ""];
-  return ADMIN_PAGES.find((page) => page.to === `/${menu}`)?.permissions.filter((permission) => permission !== key) ?? [];
+  const pageRequirements = ADMIN_PAGES.find((page) => page.to === `/${menu}`)?.permissions ?? [];
+  const prerequisites = new Set([...pageRequirements, ...(ACTION_PREREQUISITES[key] ?? [])]);
+  prerequisites.delete(key);
+  return [...prerequisites];
 }
 
 export function toggleRolePermission(selected: string[], key: string, checked: boolean): string[] {

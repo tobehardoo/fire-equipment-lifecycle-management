@@ -146,11 +146,11 @@ async function submit() {
           拍摄二维码<input type="file" accept="image/jpeg,image/png" capture="environment" :disabled="loading" @change="scan" />
         </label>
       </form>
-      <RouterLink class="operations-link" to="/todos">返回待办</RouterLink>
+      <RouterLink class="operations-link" :to="{ path: '/inspection-workbench', query: { stage: 'todo' } }">返回待办</RouterLink>
     </section>
     <p v-if="error" class="operations-error" role="alert">{{ error }}</p>
     <p v-if="success" class="operations-success" role="status">
-      {{ success }} <RouterLink v-if="remediationId" class="operations-link" :to="{ path: '/remediations', query: { caseId: remediationId } }">查看整改</RouterLink>
+      {{ success }} <RouterLink v-if="remediationId" class="operations-link" :to="{ path: '/inspection-workbench', query: { stage: 'remediation', caseId: remediationId } }">查看整改</RouterLink>
     </p>
     <template v-if="lookup">
       <section class="operations-card field-asset">
