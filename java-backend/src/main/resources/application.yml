@@ -27,6 +27,6 @@ firesafety:
     sample-enabled: ${PUBLIC_DISPLAY_SAMPLE_ENABLED:false}
   init:
     enabled: true
-    insert-sample-data: true
+    insert-sample-data: ${FIRESAFETY_INIT_INSERT_SAMPLE_DATA:false}
   scene-model:
     total-byte-limit: ${FIRESAFETY_SCENE_MODEL_TOTAL_BYTE_LIMIT:268435456}

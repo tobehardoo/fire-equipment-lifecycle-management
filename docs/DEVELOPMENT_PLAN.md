@@ -45,7 +45,7 @@
   - **依赖**：A1。
   - **验收标准**：每次 Push / PR 自动触发且全绿；Java Testcontainers 用例在 CI 中实际执行而非跳过。
 
-- [ ] **A3. 配置安全默认值与文档链接修复**
+- [x] **A3. 配置安全默认值与文档链接修复**
   - **任务**：将 `java-backend/src/main/resources/application.yml` 中 `firesafety.init.insert-sample-data` 默认值改为 `${FIRESAFETY_INIT_INSERT_SAMPLE_DATA:false}`（`start_web.py` 本地开发按需显式开启）；修复 `deploy/DEPLOY.md` 中失效的 `../doc/PUBLIC_DISPLAY.md` 链接。
   - **依赖**：无。
   - **验收标准**：独立启动 Java JAR 不再默认向空库写入演示数据；文档内无失效相对路径。

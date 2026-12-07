@@ -48,7 +48,7 @@ public class DatabaseInitializer implements ApplicationRunner {
     @Value("${firesafety.init.enabled:true}")
     private boolean initEnabled;
 
-    @Value("${firesafety.init.insert-sample-data:true}")
+    @Value("${firesafety.init.insert-sample-data:false}")
     private boolean insertSampleData;
 
     public DatabaseInitializer(JdbcTemplate jdbcTemplate, DataSource dataSource, SystemAccessMigration accessMigration) {
