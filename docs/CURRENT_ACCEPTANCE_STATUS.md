@@ -33,7 +33,9 @@
 | 9 | 在全新 PostgreSQL 16.13、真实 FastAPI Cookie 与 Java 中复验跨楼授权；撤销 B 楼审批后实际停止并重启 Java，等数据库初始化完成。同一会话身份未变，API 继续拒绝，刷新后审批按钮仍不可用；临时服务和数据库已清理。 | `test(access): verify revocation survives Java restart` | 本机复验不替代指定预发布旧库迁移；下一轮等待可访问的真实验收条件。 |
 | 10 | 阶段 A1：新增 `src/agent/env.py`（`load_project_dotenv`），使 `agent.config` 与 `api.auth` 尊重 `PYTHON_DOTENV_DISABLED`；新增 `tests/__init__.py` 默认隔离 `.env` 与模型凭据及 `tests/test_env_isolation.py`。无手工环境变量下全量 Python 单测 307 项中 305 通过、2 跳过（Windows 符号链接权限）。 | `a9c7619` | 结清第 10 轮后先执行第 6–10 轮严格审核，再推进 A2（恢复 CI）。 |
 | 11 | 阶段 A2：恢复 `.github/workflows/ci.yml`，配置 `java-test`（`ubuntu-24.04` + Maven Testcontainers）、`python-test`（离线单测 + `eval.run --smoke`）和 `frontend-test`（三端 typecheck/test/build）；本地 YAML 解析校验通过。 | `a5ec461` | 远端 GitHub Actions Runner 实际触发与 Testcontainers 执行待推送后验证（未运行时验证）；下一轮推进 A3。 |
-| 12 | 阶段 A3：将 `application.yml` 与 `DatabaseInitializer` 中 `insert-sample-data` 默认值收口为 `false`（由 `FIRESAFETY_INIT_INSERT_SAMPLE_DATA` 显式开启），并修复 `deploy/DEPLOY.md` 失效链接 `../doc/PUBLIC_DISPLAY.md` → `../docs/PUBLIC_DISPLAY.md`；Java 编译与单元测试通过。 | 待本轮提交记录 | 下一轮推进 A4（收敛后台旧路由与清理 `proui` 原型残留）。 |
+| 12 | 阶段 A3：将 `application.yml` 与 `DatabaseInitializer` 中 `insert-sample-data` 默认值收口为 `false`（由 `FIRESAFETY_INIT_INSERT_SAMPLE_DATA` 显式开启），并修复 `deploy/DEPLOY.md` 失效链接 `../doc/PUBLIC_DISPLAY.md` → `../docs/PUBLIC_DISPLAY.md`；Java 编译与单元测试通过。 | `008a32e` | 下一轮推进 A4（收敛后台旧路由与清理 `proui` 原型残留）。 |
+| 13 | 阶段 A4：将后台旧独立路由（`purchase-requests`/`approvals`/`purchase-orders`/`todos`/`remediations`）收敛重定向至采购/巡检工作台并支持 `stage` 参数；更新 `navigation.ts`、`rolePermissionTree.ts`、侧栏待办角标与跳转链接，并移除遗留 React 原型 `frontend/prototypes/proui` 及脚本。`typecheck:admin`、前端全量 158 项单测与三端构建通过。 | `89e674c` | 浏览器 E2E 回归待后续统一复验；下一轮推进 A5（优化前端构建分包）。 |
+| 14 | 阶段 A5：在 `@fe/admin` 与 `@fe/display` 的 `vite.config.ts` 配置 `manualChunks` 拆分 `vendor-vue`、`vendor-antd`、`vendor-three`、`vendor-three-addons`；`@fe/admin` 入口 JS 由 891.99 kB 降至 16.24 kB（gzip 6.98 kB），`@fe/display` 入口由 75.49 kB 降至 10.80 kB（gzip 5.01 kB）。三端构建、类型检查与全量单测通过。 | 待本轮提交记录 | 阶段 A（A1–A5）全部完成，可按 `DEVELOPMENT_PLAN.md` 进入阶段 B（轻量级楼层 3D 点位下钻）或阶段 C（外部实测）。 |
 
 ### 第 5 轮后的严格审核
 

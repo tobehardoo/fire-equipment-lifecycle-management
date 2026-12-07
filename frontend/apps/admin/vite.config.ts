@@ -16,6 +16,37 @@ export default defineConfig({
       "@shared": fileURLToPath(new URL("../../packages/shared", import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/three/examples") || id.includes("node_modules\\three\\examples")) {
+            return "vendor-three-addons";
+          }
+          if (id.includes("node_modules/three") || id.includes("node_modules\\three")) {
+            return "vendor-three";
+          }
+          if (
+            id.includes("node_modules/ant-design-vue") ||
+            id.includes("node_modules\\ant-design-vue") ||
+            id.includes("node_modules/@ant-design") ||
+            id.includes("node_modules\\@ant-design")
+          ) {
+            return "vendor-antd";
+          }
+          if (
+            id.includes("node_modules/vue") ||
+            id.includes("node_modules\\vue") ||
+            id.includes("node_modules/pinia") ||
+            id.includes("node_modules\\pinia")
+          ) {
+            return "vendor-vue";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: Number(process.env.ADMIN_PORT || "4001"),
     strictPort: true,

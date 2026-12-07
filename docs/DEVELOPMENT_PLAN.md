@@ -55,7 +55,7 @@
   - **依赖**：无。
   - **验收标准**：后台菜单与路由无功能重复入口；三大工作台 E2E 回归（`tests/e2e_workbench_browser.cjs`、`tests/e2e_scoped_purchase_browser.cjs`）通过；`npm test && npm run build` 通过。
 
-- [ ] **A5. 优化前端构建分包**
+- [x] **A5. 优化前端构建分包**
   - **任务**：在 `@fe/admin` 与 `@fe/display` 的 Vite 配置中通过 `manualChunks` 拆分 `three`、Ant Design Vue 等大型依赖，缓解单包 > 500 kB 加载压力。
   - **依赖**：A4。
   - **验收标准**：`npm run build` 正常产出，首屏入口 JS 体积较当前（893 kB）显著下降，功能无回归。
