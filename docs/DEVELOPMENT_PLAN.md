@@ -10,7 +10,10 @@
 1. **已定基线与技术栈**
    - **三端前端（`frontend/`）**：Vue 3 + Ant Design Vue + Three.js（`@fe/admin`、`@fe/agent`、`@fe/display`）。
    - **双后端 + Agent**：Spring Boot ERP（`java-backend/`）+ FastAPI/LangGraph/MCP（`src/`）+ PostgreSQL（三库共用单实例）+ OpenSandbox。
-   - **主部署拓扑**：保留 **混合云（[deploy/hybrid/](../deploy/hybrid/DEPLOY.md)）** 作为主拓扑（云上承载 PostgreSQL 与 OpenSandbox，本地开发机运行应用进程）；暂不改造 `async-agent` 的 `langgraph_cli dev` 运行方式。
+   - **主部署拓扑**：采用 **本地数据库 + 云端算力/存储混合架构**：
+     - **本地运行（本机 + 本地 Docker）**：PostgreSQL（三库同实例，彻底消除公网/SSH 波动对核心业务与会话的影响）及全部应用进程（Java ERP、FastAPI、MCP、Async Agent、三端前端）。
+     - **云端 ECS（`8.134.88.61`）**：OpenSandbox（代码/报告沙箱执行）+ MinIO 对象存储（存储图片、`.glb` 模型文件、视频等非结构化数据）。
+     - 暂不改造 `async-agent` 的 `langgraph_cli dev` 运行方式。
 2. **明确不做的事项（防膨胀红线）**
    - 不在系统内自建「运行时大模型实时生成 GLB」管道（统一采用离线生成/建模后通过现有模型资产库上传）。
    - 不开发自由 CAD 级楼层轮廓编辑器与三维空间碰撞检测。
@@ -83,9 +86,14 @@
 
 ---
 
-### 阶段 C：核心外部实测与性能验收门禁（必须完成，预计 4–6 天）
+### 阶段 C：核心外部实测、云端存储与性能验收门禁（必须完成，预计 4–6 天）
 
 > 目标：补齐毕设答辩与工程交付最核心的真实数据证据，严禁以合成冒烟或本机估算替代。
+
+- [ ] **C0. 接入云端 MinIO 对象存储**
+  - **任务**：在云主机部署 MinIO 服务（或兼容 S3 端点），并在后端接入 MinIO 客户端，用于统一存储图片、`.glb` 模型文件与视频等大对象，数据库仅保留元数据与对象键。
+  - **依赖**：云主机端口/网络可用。
+  - **验收标准**：支持 `.glb` 模型与图片上传至云端 MinIO 并经后端校验下载，配额与权限边界不变。
 
 - [ ] **C1. 完成 80 条 Agent 评测集真实模型实测**
   - **任务**：按 [EVALUATION.md](EVALUATION.md) 在混合云/隔离演示环境接入真实 DeepSeek 模型、MCP 与 OpenSandbox，启用 LangSmith 追踪，完整执行 `eval/cases.json` 全部 80 条用例（工具选择 30、参数抽取 25、越权与幻觉 15、多轮与恢复 10）。
