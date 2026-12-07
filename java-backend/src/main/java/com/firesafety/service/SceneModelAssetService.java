@@ -173,9 +173,18 @@ public class SceneModelAssetService {
         if (asset.archivedAt() != null) return asset;
         if (asset.enabled()) throw invalid("请先停用模型资产再归档");
         boolean referenced = Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM scene_composition_draft WHERE asset_id=?)
-                    OR EXISTS(SELECT 1 FROM scene_composition_publication WHERE asset_id=?)
-                """, Boolean.class, id, id));
+                SELECT EXISTS(
+                    SELECT 1 FROM scene_composition_draft
+                    WHERE asset_id=? OR EXISTS(
+                        SELECT 1 FROM jsonb_array_elements(floor_bindings) AS f WHERE (f->>'assetId')::bigint=?
+                    )
+                ) OR EXISTS(
+                    SELECT 1 FROM scene_composition_publication
+                    WHERE asset_id=? OR EXISTS(
+                        SELECT 1 FROM jsonb_array_elements(floor_bindings) AS f WHERE (f->>'assetId')::bigint=?
+                    )
+                )
+                """, Boolean.class, id, id, id, id));
         if (referenced) throw invalid("模型已被草稿或发布版本引用，不能归档");
         if (jdbc.update("DELETE FROM scene_model_blob WHERE asset_id=?", id) != 1) {
             throw new IllegalStateException("模型资产文件缺失，归档已取消");

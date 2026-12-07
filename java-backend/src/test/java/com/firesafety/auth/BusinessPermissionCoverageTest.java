@@ -55,6 +55,6 @@ class BusinessPermissionCoverageTest {
             }
         }
         assertThat(protectedRoutes).isGreaterThan(90);
-        assertThat(publicDisplayRoutes).isEqualTo(3);
+        assertThat(publicDisplayRoutes).isEqualTo(4);
     }
 }

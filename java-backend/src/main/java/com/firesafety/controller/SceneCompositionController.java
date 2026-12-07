@@ -35,6 +35,13 @@ public class SceneCompositionController {
 
     @BusinessPermission("lobby.model.manage")
     @BusinessAdminRead
+    @GetMapping("/locations")
+    public Result<List<SceneCompositionService.LocationOption>> locations() {
+        return Result.success(scenes.locations());
+    }
+
+    @BusinessPermission("lobby.model.manage")
+    @BusinessAdminRead
     @GetMapping("/draft")
     public Result<SceneCompositionService.Draft> draft() {
         return Result.success(scenes.draft());
@@ -45,7 +52,7 @@ public class SceneCompositionController {
     @PutMapping("/draft")
     public Result<SceneCompositionService.Draft> save(@Valid @RequestBody DraftChange change) {
         return Result.success(scenes.save(change.revision(), change.assetId(), change.bindings(),
-                BusinessActor.currentId()));
+                change.floorBindings(), BusinessActor.currentId()));
     }
 
     @BusinessPermission("lobby.model.manage")
@@ -63,6 +70,7 @@ public class SceneCompositionController {
     }
 
     public record DraftChange(@NotNull Long revision, Long assetId,
-                              @NotNull List<SceneCompositionService.Binding> bindings) {}
+                              @NotNull List<SceneCompositionService.Binding> bindings,
+                              List<SceneCompositionService.FloorBinding> floorBindings) {}
     public record PublishChange(@NotNull Long revision) {}
 }

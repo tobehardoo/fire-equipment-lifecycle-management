@@ -69,16 +69,41 @@ class SceneCompositionPostgresTest {
         for (int index = 0; index < buildings.size(); index++) {
             complete.add(binding(buildings.get(index), index == 0 ? 0 : null, index * 20));
         }
-        var draft = scenes.save(incomplete.revision(), assetId, complete, admin);
+        long floorAssetId = assets.upload("一层模型", "floor",
+                new MockMultipartFile("file", "1f.glb", "model/gltf-binary", bytes), admin).id();
+        var locations = scenes.locations();
+        assertThat(locations).isNotEmpty();
+        var firstLoc = locations.get(0);
+        String floorKey = firstLoc.floor().isEmpty() ? "1F" : firstLoc.floor();
+        var floorBindings = List.of(new SceneCompositionService.FloorBinding(
+                firstLoc.building(), floorKey, floorAssetId, floorKey,
+                List.of(new SceneCompositionService.FloorMarker(firstLoc.id(), 1.2, 0, -0.8))));
+        var draft = scenes.save(incomplete.revision(), assetId, complete, floorBindings, admin);
         var release = scenes.publish(draft.revision(), admin);
         assertThat(release.bindings()).isEqualTo(complete);
+        assertThat(release.floorBindings()).isEqualTo(floorBindings);
         assertThat(scenes.activeModel(release.id())).isEqualTo(bytes);
+        assertThat(scenes.activeFloorModel(release.id(), firstLoc.building(), floorKey)).isEqualTo(bytes);
+        assets.setEnabled(floorAssetId, false);
+        assertThatThrownBy(() -> assets.archive(floorAssetId, admin))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("引用");
+        assets.setEnabled(floorAssetId, true);
         mvc.perform(get("/api/public-display/scene"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.source").value("published"))
                 .andExpect(jsonPath("$.data.version").value("release-" + release.id()))
                 .andExpect(jsonPath("$.data.model.sceneType").value("campus"))
-                .andExpect(jsonPath("$.data.model.assetId").doesNotExist());
+                .andExpect(jsonPath("$.data.model.assetId").doesNotExist())
+                .andExpect(jsonPath("$.data.floors[0].floor").value(floorKey))
+                .andExpect(jsonPath("$.data.floors[0].markers[0].locationCode").doesNotExist());
         mvc.perform(get("/api/public-display/model?publicationId=" + release.id())).andExpect(status().isOk());
+        mvc.perform(get("/api/public-display/floor-model")
+                .param("publicationId", String.valueOf(release.id()))
+                .param("building", firstLoc.building())
+                .param("floor", floorKey)).andExpect(status().isOk());
+        mvc.perform(get("/api/public-display/floor-model")
+                .param("publicationId", String.valueOf(release.id() + 1))
+                .param("building", firstLoc.building())
+                .param("floor", floorKey)).andExpect(status().isNotFound());
         mvc.perform(get("/api/public-display/model?publicationId=" + (release.id() + 1)))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/public-display/metrics")).andExpect(status().isOk());

@@ -130,5 +130,9 @@ public class SystemAccessMigration {
                 INSERT INTO system_dict_item(type_key,item_key,label,sort_order)
                 VALUES ('scene_type','building','单栋建筑',20) ON CONFLICT (type_key,item_key) DO NOTHING
                 """);
+        jdbc.update("""
+                INSERT INTO system_dict_item(type_key,item_key,label,sort_order)
+                VALUES ('scene_type','floor','楼层模型',30) ON CONFLICT (type_key,item_key) DO NOTHING
+                """);
     }
 }

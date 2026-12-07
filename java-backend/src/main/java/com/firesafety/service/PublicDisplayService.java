@@ -6,6 +6,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.sql.Date;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,16 +47,54 @@ public class PublicDisplayService {
             entries.add(new SceneBuilding(name, name, x, z, 8 + hash % 3, 7 + (hash / 3) % 3,
                     10 + (hash / 9) % 6 * 2));
         }
-        return new Scene("sample", "sample-v1-" + Integer.toHexString(names.hashCode()), entries, null);
+        return new Scene("sample", "sample-v1-" + Integer.toHexString(names.hashCode()), entries, null, List.of());
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Scene publishedScene(SceneCompositionService.Publication publication) {
         List<SceneBuilding> entries = publication.bindings().stream()
                 .map(item -> new SceneBuilding(item.building(), item.building(), item.x(), item.z(), 8, 8, 10))
                 .toList();
+        Map<Long, String[]> locationLabels = loadPublicLocationLabels();
+        List<SceneFloor> floors = publication.floorBindings() == null ? List.of()
+                : publication.floorBindings().stream()
+                .map(floorItem -> {
+                    String modelUrl = floorItem.assetId() == null ? null
+                            : "/api/public-display/floor-model?publicationId=" + publication.id()
+                            + "&building=" + encodeParam(floorItem.building())
+                            + "&floor=" + encodeParam(floorItem.floor());
+                    List<SceneFloorMarker> markers = floorItem.markers() == null ? List.of()
+                            : floorItem.markers().stream()
+                            .map(m -> {
+                                String[] meta = locationLabels.getOrDefault(m.locationId(),
+                                        new String[]{"点位 #" + m.locationId(), ""});
+                                return new SceneFloorMarker(m.locationId(), meta[0], meta[1],
+                                        m.x(), m.y(), m.z());
+                            })
+                            .toList();
+                    return new SceneFloor(floorItem.building(), floorItem.floor(), floorItem.label(),
+                            modelUrl, markers);
+                })
+                .toList();
         return new Scene("published", "release-" + publication.id(), entries,
                 new PublishedModel(publication.sceneType(), publication.bindings(),
-                        "/api/public-display/model?publicationId=" + publication.id()));
+                        "/api/public-display/model?publicationId=" + publication.id()),
+                floors);
+    }
+
+    private Map<Long, String[]> loadPublicLocationLabels() {
+        Map<Long, String[]> labels = new HashMap<>();
+        jdbc.query("""
+                SELECT id, name, COALESCE(NULLIF(BTRIM(area),''),'') AS area
+                FROM placement_location WHERE deleted=0
+                """, row -> {
+            labels.put(row.getLong("id"), new String[]{row.getString("name"), row.getString("area")});
+        });
+        return labels;
+    }
+
+    private static String encodeParam(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -105,6 +147,27 @@ public class PublicDisplayService {
             if (building != null) building.completed.add(row.getLong("item_id"));
         });
 
+        jdbc.query("""
+                SELECT BTRIM(l.building) AS building,
+                       COALESCE(NULLIF(BTRIM(l.floor),''),'未标注楼层') AS floor,
+                       l.id AS location_id,
+                       i.inspection_hold,
+                       i.next_inspection_at
+                FROM equipment_item i JOIN placement_location l ON l.id=i.location_id
+                WHERE i.deleted=0 AND l.deleted=0 AND i.status=30
+                  AND NULLIF(BTRIM(l.building),'') IS NOT NULL
+                """, row -> {
+            MutableBuilding building = byName.get(row.getString("building"));
+            if (building == null) return;
+            String floor = row.getString("floor");
+            long locationId = row.getLong("location_id");
+            boolean hold = row.getBoolean("inspection_hold");
+            Date nextDate = row.getDate("next_inspection_at");
+            LocalDate today = LocalDate.now();
+            String state = classifyEquipmentState(hold, nextDate == null ? null : nextDate.toLocalDate(), today);
+            building.recordEquipment(floor, locationId, state);
+        });
+
         long unresolvedAreas = jdbc.queryForObject("""
                 SELECT COUNT(DISTINCT impact.area_id)
                 FROM facility_case_impact impact JOIN facility_case c ON c.id=impact.case_id
@@ -122,13 +185,74 @@ public class PublicDisplayService {
         return jdbc.queryForList(BUILDINGS, String.class);
     }
 
+    private static String classifyEquipmentState(boolean inspectionHold, LocalDate nextInspectionAt, LocalDate today) {
+        if (inspectionHold) return "abnormal";
+        if (nextInspectionAt != null && nextInspectionAt.isBefore(today)) return "overdue";
+        if (nextInspectionAt != null && !nextInspectionAt.isAfter(today.plusDays(30))) return "dueSoon";
+        return "normal";
+    }
+
+    private static final class MutableMarker {
+        private final long locationId;
+        private long total, normal, dueSoon, overdue, abnormal;
+
+        private MutableMarker(long locationId) { this.locationId = locationId; }
+
+        private void add(String state) {
+            total++;
+            switch (state) {
+                case "abnormal" -> abnormal++;
+                case "overdue" -> overdue++;
+                case "dueSoon" -> dueSoon++;
+                default -> normal++;
+            }
+        }
+
+        private MarkerStatus snapshot() {
+            String status = abnormal > 0 ? "abnormal"
+                    : overdue > 0 ? "overdue"
+                    : dueSoon > 0 ? "dueSoon"
+                    : "normal";
+            return new MarkerStatus(locationId, status, total, normal, dueSoon, overdue, abnormal);
+        }
+    }
+
+    private static final class MutableFloor {
+        private final String floor;
+        private long total, normal, dueSoon, overdue, abnormal;
+        private final Map<Long, MutableMarker> markers = new LinkedHashMap<>();
+
+        private MutableFloor(String floor) { this.floor = floor; }
+
+        private void add(long locationId, String state) {
+            total++;
+            switch (state) {
+                case "abnormal" -> abnormal++;
+                case "overdue" -> overdue++;
+                case "dueSoon" -> dueSoon++;
+                default -> normal++;
+            }
+            markers.computeIfAbsent(locationId, MutableMarker::new).add(state);
+        }
+
+        private FloorMetrics snapshot() {
+            return new FloorMetrics(floor, total, normal, dueSoon, overdue, abnormal,
+                    markers.values().stream().map(MutableMarker::snapshot).toList());
+        }
+    }
+
     private static final class MutableBuilding {
         private final String key;
         private final Map<String, Long> facilities = new HashMap<>();
         private final Set<Long> due = new HashSet<>();
         private final Set<Long> completed = new HashSet<>();
+        private final Map<String, MutableFloor> floors = new LinkedHashMap<>();
 
         private MutableBuilding(String key) { this.key = key; }
+
+        private void recordEquipment(String floor, long locationId, String state) {
+            floors.computeIfAbsent(floor, MutableFloor::new).add(locationId, state);
+        }
 
         private BuildingMetrics snapshot() {
             long pending = due.stream().filter(item -> !completed.contains(item)).count();
@@ -137,20 +261,29 @@ public class PublicDisplayService {
                     .map(option -> new FacilityCount(option.code(), option.label(), facilities.get(option.code())))
                     .toList();
             return new BuildingMetrics(key, facilities.values().stream().mapToLong(Long::longValue).sum(),
-                    categories, new InspectionProgress(completed.size(), pending));
+                    categories, new InspectionProgress(completed.size(), pending),
+                    floors.values().stream().map(MutableFloor::snapshot).toList());
         }
     }
 
-    public record Scene(String source, String version, List<SceneBuilding> buildings, PublishedModel model) {}
+    public record Scene(String source, String version, List<SceneBuilding> buildings, PublishedModel model,
+                        List<SceneFloor> floors) {}
     public record PublishedModel(String sceneType, List<SceneCompositionService.Binding> bindings,
                                  String modelUrl) {}
     public record SceneBuilding(String key, String label, double x, double z, double width, double depth,
                                 double height) {}
+    public record SceneFloorMarker(long locationId, String label, String area, double x, double y, double z) {}
+    public record SceneFloor(String building, String floor, String label, String modelUrl,
+                             List<SceneFloorMarker> markers) {}
     public record Metrics(OffsetDateTime updatedAt, CampusMetrics campus, List<BuildingMetrics> buildings) {}
     public record CampusMetrics(long buildingCount, long facilitySystems, long unresolvedAreas,
                                 InspectionProgress inspection) {}
+    public record MarkerStatus(long locationId, String status, long total, long normal, long dueSoon,
+                               long overdue, long abnormal) {}
+    public record FloorMetrics(String floor, long total, long normal, long dueSoon, long overdue, long abnormal,
+                               List<MarkerStatus> markers) {}
     public record BuildingMetrics(String key, long facilitySystems, List<FacilityCount> categories,
-                                  InspectionProgress inspection) {}
+                                  InspectionProgress inspection, List<FloorMetrics> floors) {}
     public record FacilityCount(String code, String label, long count) {}
     public record InspectionProgress(long completed, long pending) {}
 }

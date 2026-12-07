@@ -43,9 +43,21 @@ public class PublicDisplayController {
     @PublicDisplayRead
     @GetMapping("/model")
     public ResponseEntity<byte[]> model(@RequestParam long publicationId) {
+        return glbResponse(() -> scenes.activeModel(publicationId));
+    }
+
+    @PublicDisplayRead
+    @GetMapping("/floor-model")
+    public ResponseEntity<byte[]> floorModel(@RequestParam long publicationId,
+                                             @RequestParam String building,
+                                             @RequestParam String floor) {
+        return glbResponse(() -> scenes.activeFloorModel(publicationId, building, floor));
+    }
+
+    private ResponseEntity<byte[]> glbResponse(java.util.function.Supplier<byte[]> loader) {
         byte[] content;
         try {
-            content = scenes.activeModel(publicationId);
+            content = loader.get();
         } catch (com.firesafety.common.exception.BusinessException missing) {
             if (!com.firesafety.common.enums.ResultCode.NOT_FOUND.getCode().equals(missing.getCode())) throw missing;
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
