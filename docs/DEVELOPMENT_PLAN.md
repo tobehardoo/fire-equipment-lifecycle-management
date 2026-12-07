@@ -35,7 +35,7 @@
 
 > 目标：消除测试盲区、清理历史冗余、统一后台入口，为后续 3D 深化与 UI 重设计扫清返工障碍。
 
-- [ ] **A1. 修复 Python 离线测试隔离**
+- [x] **A1. 修复 Python 离线测试隔离**
   - **任务**：排查 `tests/test_agent_connection_settings.py` 等用例在未显式设置 `PYTHON_DOTENV_DISABLED=1` 时加载 `.env` 阻塞的问题，在测试基类/夹具中默认隔离 `.env` 与外部网络请求。
   - **依赖**：无。
   - **验收标准**：直接执行 `PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"` 无需额外环境变量即可在离线环境全量跑完并退出码为 0。

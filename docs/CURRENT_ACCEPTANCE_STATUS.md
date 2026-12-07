@@ -31,6 +31,7 @@
 | 7 | 修复大屏在场景与指标暂不同步时把园区总数当楼栋数据，以及旧响应覆盖新响应的问题。大屏 8/8、类型检查及生产构建通过；Edge 用生产包与合成接口验证自动轮播、刷新恢复、旧数据提示和返回全景。 | `fix(display): preserve snapshot scope and refresh order` | 浏览器测试不替代真实园区、手机真机、预发布及 ECS 验收；按原计划进入外部证据阶段。 |
 | 8 | 使用全新 PostgreSQL 16.13 与实际 Java、认证和 Edge，上传合成双节点园区 GLB；拒绝重复节点，保存后公开场景未变，刷新仍保留两栋绑定，发布 `release-1` 后匿名文件 SHA-256 一致，大屏可选楼。临时库和服务已清理。 | `test(scene): verify campus publishing in browser` | 仍需真实园区模型、实际楼栋映射与目标 ECS；下一轮检查预发布权限迁移的可复验边界。 |
 | 9 | 在全新 PostgreSQL 16.13、真实 FastAPI Cookie 与 Java 中复验跨楼授权；撤销 B 楼审批后实际停止并重启 Java，等数据库初始化完成。同一会话身份未变，API 继续拒绝，刷新后审批按钮仍不可用；临时服务和数据库已清理。 | `test(access): verify revocation survives Java restart` | 本机复验不替代指定预发布旧库迁移；下一轮等待可访问的真实验收条件。 |
+| 10 | 阶段 A1：新增 `src/agent/env.py`（`load_project_dotenv`），使 `agent.config` 与 `api.auth` 尊重 `PYTHON_DOTENV_DISABLED`；新增 `tests/__init__.py` 默认隔离 `.env` 与模型凭据及 `tests/test_env_isolation.py`。无手工环境变量下全量 Python 单测 307 项中 305 通过、2 跳过（Windows 符号链接权限）。 | 待本轮提交记录 | 结清第 10 轮后先执行第 6–10 轮严格审核，再推进 A2（恢复 CI）。 |
 
 ### 第 5 轮后的严格审核
 

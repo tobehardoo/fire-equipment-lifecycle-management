@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
+from agent.env import load_project_dotenv
 from agent.erp_read_grants import verify_read_grant
 from agent.schema import AuthRequest, AuthResponse, CaptchaResponse, RegisterRequest
 
@@ -44,7 +44,7 @@ COOKIE_SECURE = os.getenv("MYAGENT_COOKIE_SECURE", "false").lower() in {"1", "tr
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # 启动器与直接 uvicorn 启动都应读取同一份本地配置；环境变量始终优先于 .env。
-load_dotenv(PROJECT_ROOT / ".env")
+load_project_dotenv(PROJECT_ROOT)
 PG_HOST = os.getenv("MYAGENT_AUTH_PG_HOST", "127.0.0.1")
 PG_PORT = int(os.getenv("MYAGENT_AUTH_PG_PORT", "5432"))
 PG_DATABASE = os.getenv("MYAGENT_AUTH_PG_DATABASE", "myagent_auth")

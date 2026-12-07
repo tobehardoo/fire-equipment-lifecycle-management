@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
-from dotenv import load_dotenv
 from langchain_deepseek import ChatDeepSeek
 
 from agent.connection_settings import AgentConnectionSettings, environment_settings
+from agent.env import load_project_dotenv
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -28,7 +28,7 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(PROJECT_ROOT / ".env", override=True)
+load_project_dotenv(PROJECT_ROOT, override=True)
 MODEL_KEY_REQUIRED_MESSAGE = "尚未配置 DeepSeek API Key，请联系管理员"
 
 
