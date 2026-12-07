@@ -35,7 +35,8 @@
 | 11 | 阶段 A2：恢复 `.github/workflows/ci.yml`，配置 `java-test`（`ubuntu-24.04` + Maven Testcontainers）、`python-test`（离线单测 + `eval.run --smoke`）和 `frontend-test`（三端 typecheck/test/build）；本地 YAML 解析校验通过。 | `a5ec461` | 远端 GitHub Actions Runner 实际触发与 Testcontainers 执行待推送后验证（未运行时验证）；下一轮推进 A3。 |
 | 12 | 阶段 A3：将 `application.yml` 与 `DatabaseInitializer` 中 `insert-sample-data` 默认值收口为 `false`（由 `FIRESAFETY_INIT_INSERT_SAMPLE_DATA` 显式开启），并修复 `deploy/DEPLOY.md` 失效链接 `../doc/PUBLIC_DISPLAY.md` → `../docs/PUBLIC_DISPLAY.md`；Java 编译与单元测试通过。 | `008a32e` | 下一轮推进 A4（收敛后台旧路由与清理 `proui` 原型残留）。 |
 | 13 | 阶段 A4：将后台旧独立路由（`purchase-requests`/`approvals`/`purchase-orders`/`todos`/`remediations`）收敛重定向至采购/巡检工作台并支持 `stage` 参数；更新 `navigation.ts`、`rolePermissionTree.ts`、侧栏待办角标与跳转链接，并移除遗留 React 原型 `frontend/prototypes/proui` 及脚本。`typecheck:admin`、前端全量 158 项单测与三端构建通过。 | `89e674c` | 浏览器 E2E 回归待后续统一复验；下一轮推进 A5（优化前端构建分包）。 |
-| 14 | 阶段 A5：在 `@fe/admin` 与 `@fe/display` 的 `vite.config.ts` 配置 `manualChunks` 拆分 `vendor-vue`、`vendor-antd`、`vendor-three`、`vendor-three-addons`；`@fe/admin` 入口 JS 由 891.99 kB 降至 16.24 kB（gzip 6.98 kB），`@fe/display` 入口由 75.49 kB 降至 10.80 kB（gzip 5.01 kB）。三端构建、类型检查与全量单测通过。 | 待本轮提交记录 | 阶段 A（A1–A5）全部完成，可按 `DEVELOPMENT_PLAN.md` 进入阶段 B（轻量级楼层 3D 点位下钻）或阶段 C（外部实测）。 |
+| 14 | 阶段 A5：在 `@fe/admin` 与 `@fe/display` 的 `vite.config.ts` 配置 `manualChunks` 拆分 `vendor-vue`、`vendor-antd`、`vendor-three`、`vendor-three-addons`；`@fe/admin` 入口 JS 由 891.99 kB 降至 16.24 kB（gzip 6.98 kB），`@fe/display` 入口由 75.49 kB 降至 10.80 kB（gzip 5.01 kB）。三端构建、类型检查与全量单测通过。 | `6df855c` | 阶段 A（A1–A5）全部完成，进入阶段 B（轻量级楼层 3D 点位下钻）。 |
+| 15 | 阶段 B1：新增 `db/scene-floor.sql` 扩展草稿与发布快照 `floor_bindings`；`SystemAccessMigration` 播种 `scene_type=floor` 字典；`SceneModelAssetService` 归档校验覆盖楼层引用；`SceneCompositionService/Controller` 增加楼层与 `placement_location` 标记校验及 `/locations` 接口；`PublicDisplayService/Controller` 增加 `/floor-model` 与匿名楼层/点位状态投影。Java 134 项测试（含 Postgres Testcontainers）0 失败。 | `095ede6` | 结清第 15 轮后先执行第 11–15 轮严格审核，再推进 B2（后台场景编辑器支持楼层点位绑定）。 |
 
 ### 第 5 轮后的严格审核
 
@@ -54,3 +55,13 @@
   - Python：无手工环境变量下全量单测 307 项中 305 通过、2 项 Windows 符号链接权限跳过（第 6 轮已于 Ubuntu WSL 互补通过）。
 - **未验收边界**：本机无 Docker，未复跑 PostgreSQL Testcontainers、真实 Edge 浏览器、OpenSandbox 与真实模型评测。
 - **结论**：第 6–10 轮未发现阻断性回归；进入第 11 轮推进阶段 A2（恢复基础 GitHub Actions CI 流水线）。
+
+### 第 15 轮后的严格审核
+
+- **范围**：`a9c7619..095ede6` 内的第 11–15 轮交付（恢复 CI、安全默认值与文档修复、后台旧路由收敛与 `proui` 清理、Vite 分包、混合云 SSH 隧道及阶段 B1 楼层数据结构与公开投影），对照 `DEVELOPMENT_PLAN.md` 与 `ADR 0017` 匿名公开边界。
+- **运行复查**：
+  - Java：`mvn -f java-backend/pom.xml test` 运行 134 项、0 失败、15 项跳过；Docker 可用，`SceneCompositionPostgresTest`、`SceneModelAssetPostgresTest`、`SceneModelCapacityPostgresTest`、`PublicDisplayPostgresTest` 等 Testcontainers PostgreSQL 用例实际执行通过，验证 `db/scene-floor.sql` 幂等建表、`/api/public-display/floor-model`、楼层模型引用归档保护及 `locationCode` 脱敏。
+  - Python：全量单测 309 项中 307 通过、2 项 Windows 符号链接跳过。
+  - 前端：三端 `typecheck` 通过，`npm test` 158/158 通过（`@fe/agent` 93、`@fe/admin` 57、`@fe/display` 8），三端生产构建通过。
+- **未验收边界**：CI 远端 Runner 实际执行、真实 Edge 浏览器对收敛后工作台及新楼层 UI 的交互尚未验证（B2/B3 尚未实现）。
+- **结论**：第 11–15 轮无阻断性回归；进入第 16 轮推进阶段 B2（后台场景编辑器支持楼层点位绑定）。
