@@ -40,7 +40,7 @@
   - **依赖**：无。
   - **验收标准**：直接执行 `PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"` 无需额外环境变量即可在离线环境全量跑完并退出码为 0。
 
-- [ ] **A2. 恢复基础 GitHub Actions CI 流水线**
+- [x] **A2. 恢复基础 GitHub Actions CI 流水线**
   - **任务**：在 `.github/workflows/` 新增基础验证工作流，自动运行 Java 编译与单元测试（含 Testcontainers PostgreSQL 测试，利用 Linux Runner 自带 Docker）、Python 离线单元测试、前端 `npm test && npm run build` 与三端 `typecheck`。
   - **依赖**：A1。
   - **验收标准**：每次 Push / PR 自动触发且全绿；Java Testcontainers 用例在 CI 中实际执行而非跳过。
