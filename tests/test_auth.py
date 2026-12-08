@@ -201,10 +201,14 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
             await auth.get_current_user(make_request_with_cookie(token))
 
     def test_account_and_password_rules_are_enforced(self) -> None:
-        """账号仅允许 6-20 位数字，密码长度限制在 8-64 位。"""
+        """普通账号仅允许 6-20 位数字、密码 8-64 位；登录放行固定 admin，注册仍禁止。"""
         for account, password in (("12345", "secure-pass"), ("123456", "short"), ("123456a", "secure-pass")):
             with self.assertRaises(ValidationError):
                 AuthRequest(account=account, password=password)
+        fixed_admin = AuthRequest(account="admin", password="admin")
+        self.assertEqual((fixed_admin.account, fixed_admin.password), ("admin", "admin"))
+        with self.assertRaises(ValidationError):
+            RegisterRequest(account="admin", password="admin", captcha_id="c1", captcha="1234")
 
     async def test_role_is_returned_from_business_directory(self) -> None:
         """登录与 /auth/me 都返回业务角色；业务库未建档时为 None 而不是猜一个角色。"""

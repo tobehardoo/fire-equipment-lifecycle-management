@@ -75,13 +75,26 @@ class CaptchaResponse(BaseModel):
 class AuthRequest(BaseModel):
     """接收账号密码登录请求。"""
 
-    account: str = Field(..., min_length=6, max_length=20, pattern=r"^\d+$", description="6-20 位数字账号")
-    password: str = Field(..., min_length=8, max_length=64, description="8-64 位密码")
+    account: str = Field(..., min_length=1, max_length=20, description="登录账号（6-20 位数字或内置 admin）")
+    password: str = Field(..., min_length=1, max_length=64, description="登录密码")
+
+    @model_validator(mode="after")
+    def validate_credentials(self) -> "AuthRequest":
+        # shortcut: allow fixed local dev admin/admin login, remove before public deployment
+        if self.account == "admin":
+            return self
+        if not (6 <= len(self.account) <= 20 and self.account.isdigit()):
+            raise ValueError("账号须为 6-20 位数字")
+        if len(self.password) < 8:
+            raise ValueError("密码长度须为 8-64 位")
+        return self
 
 
 class RegisterRequest(AuthRequest):
     """接收注册请求；注册必须携带一次性数字验证码。"""
 
+    account: str = Field(..., min_length=6, max_length=20, pattern=r"^\d+$", description="6-20 位数字账号")
+    password: str = Field(..., min_length=8, max_length=64, description="8-64 位密码")
     captcha_id: str = Field(..., min_length=1, description="验证码标识")
     captcha: str = Field(..., min_length=1, max_length=8, description="验证码")
 

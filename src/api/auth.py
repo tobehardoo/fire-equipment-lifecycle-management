@@ -41,6 +41,10 @@ PBKDF2_ITERATIONS = 600_000
 LOGIN_MAX_FAILURES = 8
 LOGIN_LOCK_SECONDS = 60
 COOKIE_SECURE = os.getenv("MYAGENT_COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
+# shortcut: fixed local dev admin/admin account, disable or rotate before any public deployment
+DEFAULT_ADMIN_ACCOUNT = "admin"
+DEFAULT_ADMIN_PASSWORD = "admin"
+DEFAULT_ADMIN_BUSINESS_USERNAME = "admin"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # 启动器与直接 uvicorn 启动都应读取同一份本地配置；环境变量始终优先于 .env。
@@ -267,7 +271,41 @@ class AuthRepository:
                     )
                 """)
                 connection.execute("ALTER TABLE auth_admin_audit ADD COLUMN IF NOT EXISTS details_json jsonb")
+                self._ensure_default_admin(connection)
             self._initialized = True
+
+    def _ensure_default_admin(self, connection: psycopg.Connection[DictRow]) -> None:
+        """在认证库初始化时确保固定本地管理员账号 admin/admin 存在并绑定业务 admin。"""
+        existing = connection.execute(
+            "SELECT user_id FROM auth_users WHERE account = %s",
+            (DEFAULT_ADMIN_ACCOUNT,),
+        ).fetchone()
+        if existing is not None:
+            return
+        try:
+            with self._connect_erp() as erp_connection:
+                admin_user = erp_connection.execute(
+                    "SELECT id FROM app_user WHERE username = %s AND deleted = 0 AND status = 1",
+                    (DEFAULT_ADMIN_BUSINESS_USERNAME,),
+                ).fetchone()
+        except psycopg.Error as error:
+            logger.warning("初始化固定管理员时业务库不可用，已跳过：%s", error)
+            return
+        if admin_user is None:
+            return
+        admin_id = admin_user["id"]
+        # 避免抢占已绑定到业务 admin 的其他认证账号（例如隔离测试创建的临时账号）。
+        occupied = connection.execute(
+            "SELECT 1 FROM auth_users WHERE business_user_id = %s",
+            (admin_id,),
+        ).fetchone()
+        if occupied is not None:
+            return
+        connection.execute(
+            "INSERT INTO auth_users (user_id, account, password_hash, business_user_id) "
+            "VALUES (%s, %s, %s, %s) ON CONFLICT (account) DO NOTHING",
+            (f"u-{DEFAULT_ADMIN_ACCOUNT}", DEFAULT_ADMIN_ACCOUNT, _hash_password(DEFAULT_ADMIN_PASSWORD), admin_id),
+        )
 
     def create_user(self, account: str, password_hash: str) -> dict[str, str] | None:
         """创建账号；账号已存在时返回 ``None``。"""
