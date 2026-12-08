@@ -346,9 +346,37 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.management-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-.management-tabs button { padding: 8px 13px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: white; cursor: pointer; }
-.management-tabs button.active { color: white; background: var(--color-brand); }
+.management-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--vben-bg-surface, #ffffff);
+  border: 1px solid var(--vben-border-soft, #eef0f4);
+  box-shadow: var(--vben-shadow-card);
+  justify-self: start;
+}
+.management-tabs button {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vben-ink-2, #3f3f46);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+.management-tabs button:hover {
+  color: var(--vben-ink-1, #18181b);
+  background: var(--vben-bg-subtle, #f8fafc);
+}
+.management-tabs button.active {
+  color: var(--vben-primary, #1677ff);
+  background: var(--vben-primary-soft, #e6f4ff);
+  font-weight: 600;
+}
 .audit-pages { display: flex; align-items: center; gap: 12px; }
 .system-management form { align-items: end; }
 .system-management pre { max-width: 350px; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@ import { computed, reactive } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { landingPath } from "../navigation";
+import VbenIcon from "../components/VbenIcon.vue";
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -21,16 +22,23 @@ async function submit() {
   const target =
     typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")
       ? redirect
-      : landingPath(auth.allow);
+      : landingPath(auth.allow, auth.access?.menus);
   await router.replace(target);
 }
 </script>
 
 <template>
   <div class="login-page">
-    <div class="card">
-      <h1 class="title">消防器材管理</h1>
-      <p class="sub">全生命周期台账 · 安全合规系统</p>
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="login-logo">
+          <VbenIcon name="brand" :size="22" />
+        </span>
+        <div>
+          <h1 class="title">消防器材管理</h1>
+          <p class="sub">全生命周期台账 · 安全合规系统</p>
+        </div>
+      </div>
 
       <a-form layout="vertical" size="large" @submit.prevent="submit">
         <a-form-item label="账号">
@@ -65,7 +73,7 @@ async function submit() {
       >
         登录
       </a-button>
-      <p class="hint">访问权限由部门任职和角色共同决定，切换页面时重新确认。</p>
+      <p class="hint">访问权限由部门任职与角色共同决定，切换页面时自动校验。</p>
     </div>
   </div>
 </template>
@@ -75,44 +83,74 @@ async function submit() {
   display: grid;
   place-items: center;
   height: 100%;
-  background: var(--color-bg-sunken);
+  padding: 20px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(22, 119, 255, 0.08), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(59, 130, 246, 0.06), transparent 45%),
+    var(--vben-bg-canvas, #f4f6f9);
 }
 
-.card {
-  width: 360px;
-  padding: var(--space-8);
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
+.login-card {
+  width: 100%;
+  max-width: 396px;
+  padding: 32px 32px 28px;
+  background: var(--vben-bg-surface, #ffffff);
+  border: 1px solid var(--vben-border-soft, #eef0f4);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.login-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #1677ff 0%, #3b82f6 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.28);
+  flex-shrink: 0;
 }
 
 .title {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 650;
   letter-spacing: -0.01em;
-  color: var(--color-ink-1);
+  color: var(--vben-ink-1, #18181b);
 }
 
 .sub {
-  margin: 6px 0 var(--space-6);
-  font-size: var(--text-sm);
-  color: var(--color-ink-4);
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--vben-ink-3, #71717a);
 }
 
 .alert {
-  margin-bottom: var(--space-3);
+  margin-bottom: 12px;
 }
 
 .submit {
   width: 100%;
-  margin-top: var(--space-2);
+  margin-top: 6px;
+  height: 42px;
+  border-radius: 10px;
+  font-weight: 500;
 }
 
 .hint {
-  margin: var(--space-4) 0 0;
-  font-size: var(--text-xs);
-  color: var(--color-ink-4);
-  line-height: var(--leading-base);
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--vben-ink-3, #71717a);
+  line-height: 1.5;
+  text-align: center;
 }
 </style>
