@@ -40,7 +40,8 @@
 | 16 | 阶段 B2：扩展 `sceneComposition.ts` 支持 `floorBindings` 与 `/locations`；新增 `SceneFloorPreview.vue`（支持 3D `floor` GLB 与 2.5D 平面底图点击放置点位）；更新 `SceneCompositionEditor.vue` 支持按楼栋导入/增删楼层、绑定 `floor` 模型及 `placement_location` 坐标标记。`@fe/admin` 类型检查、58 项单测与构建通过。 | `2ed2ed2` | 下一轮推进 B3（大厅大屏实现楼栋 → 楼层下钻交互与状态着色）。 |
 | 17 | 阶段 B3：扩展大屏 `api.ts` 支持楼层与点位状态字段；新增懒加载 `FloorScene.vue`（支持 3D `floor` GLB 渲染与 2.5D 平面降级、正常/临期/超期/异常状态着色）；更新 `App.vue` 支持楼栋 → 楼层下钻、状态明细与返回楼栋/园区全景。`@fe/display` 类型检查、9 项单测与构建通过。 | `0735edf` | 阶段 B（B1–B3）代码与单测/构建完成；真实/离线生成园区与楼层 GLB 的浏览器视觉验收待阶段 C2 合并执行（未运行时验证）。 |
 | 18 | 阶段 C0：在云端 ECS (`8.134.88.61`) 部署 `firesafety-minio` 容器（`http://127.0.0.1:9000` 健康检查 200）；Java 后端引入 `io.minio:minio:8.5.12`、`MinioProperties`、`ObjectStorageService` 与 `db/scene-minio.sql`（`storage_object_key` 列），`SceneModelAssetService` 优先走 MinIO 读写归档并保留 `scene_model_blob` 历史回退；扩展 `start_web.py` 支持 `HYBRID_SSH_FORWARD_DB=false` 与 `HYBRID_SSH_MINIO_LOCAL_PORT=19000`；`mvn test` 135 跑通（15 跳过，0 失败，含 `SceneModelMinioStorageTest` Testcontainers PostgreSQL 实测）及 `test_start_web.py` 13/13 通过。 | `96e60b8` | 下一轮推进 C1（新增本地 JSONL Trace 收集器并完成 80 条 Agent 评测集真实模型实测）；云端 MinIO 真实 `.glb` 上传下载将在 C2 端到端运行时复验。 |
-| 19 | 阶段 C1 评测基础设施：新增本地 JSONL Trace 收集器 `src/agent/trace_recorder.py` 并接入 `src/api/chat.py`（`MYAGENT_LOCAL_TRACE_PATH` 启用时采集主/子图工具调用、参数、Token 与中断），新增单测 `tests/test_trace_recorder.py`（2/2 通过）及 80 条自动化实测脚本 `eval/run_live.py`；已完成前 3 条端到端冒烟与前 18 条真实 DeepSeek + MCP + OpenSandbox 实测验证链路畅通。 | `61319ac` | 按用户指令「测评先暂缓」「任务暂停」暂停阶段 C（C1 未验收、C2 待执行）。恢复时：可直接执行 C2（云端 MinIO GLB 上传、大屏楼层下钻浏览器验收、核心业务 E2E 与 `benchmark_erp.py` 压测，含第 16–20 轮严格审核），或用 `eval/run_live.py` 续跑 C1 80 条评测。 |
+| 19 | 阶段 C1 评测基础设施：新增本地 JSONL Trace 收集器 `src/agent/trace_recorder.py` 并接入 `src/api/chat.py`（`MYAGENT_LOCAL_TRACE_PATH` 启用时采集主/子图工具调用、参数、Token 与中断），新增单测 `tests/test_trace_recorder.py`（2/2 通过）及 80 条自动化实测脚本 `eval/run_live.py`；已完成前 3 条端到端冒烟与前 18 条真实 DeepSeek + MCP + OpenSandbox 实测验证链路畅通。 | `61319ac` | 按用户指令暂停阶段 C1 跑分后，已恢复推进阶段 C2（第 20 轮）与第 16–20 轮严格审核，随后继续完成 C1 80 条全量评测。 |
+| 20 | 阶段 C2：在本地 Docker PostgreSQL 隔离库 + 云端 ECS (`8.134.88.61`) MinIO/OpenSandbox SSH 隧道下完成全部 9 项端到端与性能验收（`e2e_campus_scene_browser`、离线生成 `campus-demo.glb` / `floor-1f-demo.glb` / `floor-2f-demo.glb` 上传至云端 MinIO 并校验 `scene_model_asset=4 / with_storage_object_key=4 / scene_model_blob=0` 及 `/display/` 1F/3F 楼层下钻、`e2e_business_review`、`e2e_facility_review` 含实际 MCP、`e2e_workbench_browser`、`e2e_scoped_purchase_browser`、`e2e_mobile_inspection_browser`、`e2e_display_metrics_browser`、`benchmark_erp.py` 300 请求 / 10 并发 233.884 QPS / P50 39.814 ms / P95 60.924 ms / P99 70.897 ms / 0 错误）；产出 `docs/C2_ACCEPTANCE_AND_BENCHMARK.md` 并记录云端 ECS 内存 `862/1736 MiB`、磁盘 `13G/40G (35%)` 水位。 | 待提交 | 执行第 16–20 轮严格审核后，进入第 21 轮完成 C1 80 条真实模型评测收口。 |
 
 ### 阶段 C 阻塞记录（2026-12-07）
 
@@ -74,3 +75,15 @@
   - 前端：三端 `typecheck` 通过，`npm test` 158/158 通过（`@fe/agent` 93、`@fe/admin` 57、`@fe/display` 8），三端生产构建通过。
 - **未验收边界**：CI 远端 Runner 实际执行、真实 Edge 浏览器对收敛后工作台及新楼层 UI 的交互尚未验证（B2/B3 尚未实现）。
 - **结论**：第 11–15 轮无阻断性回归；进入第 16 轮推进阶段 B2（后台场景编辑器支持楼层点位绑定）。
+
+### 第 20 轮后的严格审核
+
+- **范围**：`095ede6..HEAD` 内的第 16–20 轮交付（阶段 B2 后台楼层点位绑定编辑器、阶段 B3 大厅大屏楼栋→楼层 3D 下钻、阶段 C0 云端 MinIO 对象存储接入与 SSH 隧道扩展、阶段 C1 本地 JSONL Trace 收集器与评测驱动、阶段 C2 全套 9 项端到端与性能压测），逐条对照 `DEVELOPMENT_PLAN.md`、`ACCEPTANCE_RUNBOOK.md` 与 `ADR 0017` 匿名边界。
+- **运行复查**：
+  - `git diff --check`：0 项格式问题。
+  - Java：`mvn -f java-backend/pom.xml test` 运行 135 项、0 失败、0 错误、15 项跳过；Testcontainers PostgreSQL 实测通过（含 `db/scene-minio.sql`、`SceneModelMinioStorageTest`、`SceneCompositionPostgresTest`、`PublicDisplayPostgresTest`）。
+  - Python：全量单测 312 项中 310 通过、2 项 Windows 符号链接权限跳过（含 `test_trace_recorder.py` 2/2、`test_start_web.py` 13/13）。
+  - 前端：三端 `typecheck`（`admin` / `agent` / `display`）通过；`npm test` 160/160 通过（`@fe/agent` 93、`@fe/admin` 58、`@fe/display` 9）；三端生产构建成功。
+  - 权限/隔离/浏览器实测：C2 9/9 全绿，验证跨楼栋作用域与服务端即时撤权（`e2e_scoped_purchase_browser`）、MCP 权限与设施停用隔离（`e2e_facility_review`）、云端 MinIO 对象落盘与 `scene_model_blob=0`、`/display/` 匿名访问 1F/3F 楼层下钻与 390px 窄屏扫码巡检。
+- **未验收边界**：C1 80 条 Agent 评测集完整跑分（`--require-complete` 0 `missing`）尚未完成，将在第 21 轮立即执行；物理手机摄像头未验收（沿用 PNG 编码解码）。
+- **结论**：第 16–20 轮无阻断性回归；进入第 21 轮完成阶段 C1 80 条真实模型评测收口。

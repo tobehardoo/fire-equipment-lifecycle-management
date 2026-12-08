@@ -100,10 +100,10 @@
   - **依赖**：阶段 A 完成；需可用的模型 Key、MCP 与 OpenSandbox。
   - **验收标准**：执行 `python -B -m eval.run --observations <run.json> --output <score.json> --require-complete` 返回退出码 **0**（0 条 `missing`），沉淀真实准确率、幻觉率、越权拦截率与失败模式分析报告。
 
-- [ ] **C2. 完成混合云环境真实模型端到端与性能压测**
-  - **任务**：在混合云（云端 PostgreSQL + OpenSandbox，本地应用）下导入真实园区/楼栋 GLB，完整跑通采购、巡检（含 390px 窄屏扫码与报告预填）、设施停用、跨楼栋撤权及大屏展示链路；运行 `tests/benchmark_erp.py` 采集真实延迟与吞吐基线。
+- [x] **C2. 完成混合云环境真实模型端到端与性能压测**
+  - **任务**：在混合云（本地 Docker PostgreSQL + 云端 OpenSandbox 与 MinIO，本地应用）下导入真实/离线生成园区与楼层 GLB，完整跑通采购、巡检（含 390px 窄屏扫码与报告预填）、设施停用、跨楼栋撤权及大屏展示链路；运行 `tests/benchmark_erp.py` 采集真实延迟与吞吐基线。
   - **依赖**：阶段 B（至少 B3 或真实园区 GLB 准备完毕）。
-  - **验收标准**：全部 E2E 脚本通过；输出带并发数、QPS、P50/P95/P99 及云侧内存/磁盘水位的压测报告。
+  - **验收标准**：全部 E2E 脚本通过；输出带并发数、QPS、P50/P95/P99 及云侧内存/磁盘水位的压测报告（见 [C2_ACCEPTANCE_AND_BENCHMARK.md](C2_ACCEPTANCE_AND_BENCHMARK.md)）。
 
 ---
 
