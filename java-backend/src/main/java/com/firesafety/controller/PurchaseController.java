@@ -50,6 +50,33 @@ public class PurchaseController {
         return Result.success(purchaseFlowService.createRequest(request));
     }
 
+    @Operation(summary = "修改待审批或已驳回的采购申请")
+    @BusinessPermission("request.create")
+    @PutMapping("/purchase-requests/{id}")
+    @BusinessWrite({"safety_officer", "inspector", "purchaser"})
+    public Result<PurchaseRequest> updateRequest(
+            @PathVariable Long id,
+            @RequestBody PurchaseRequestCreateRequest request) {
+        return Result.success(purchaseFlowService.updateRequest(id, request));
+    }
+
+    @Operation(summary = "撤回已批准的采购申请")
+    @BusinessPermission("request.approve")
+    @PostMapping("/purchase-requests/{id}/withdraw")
+    @BusinessWrite("safety_officer")
+    public Result<PurchaseRequest> withdrawApproval(@PathVariable Long id) {
+        return Result.success(purchaseFlowService.withdrawApproval(id));
+    }
+
+    @Operation(summary = "作废删除未转单的采购申请")
+    @BusinessPermission("request.create")
+    @DeleteMapping("/purchase-requests/{id}")
+    @BusinessWrite({"safety_officer", "inspector", "purchaser"})
+    public Result<Void> deleteRequest(@PathVariable Long id) {
+        purchaseFlowService.deleteRequest(id);
+        return Result.success();
+    }
+
     @Operation(summary = "分页查询采购申请")
     @BusinessPermission("request.view")
     @GetMapping("/purchase-requests/page")
@@ -132,5 +159,23 @@ public class PurchaseController {
             @Parameter(description = "采购单ID") @PathVariable Long id,
             @RequestBody(required = false) PurchaseReceiveRequest request) {
         return Result.success(purchaseFlowService.receive(id, request));
+    }
+
+    @Operation(summary = "0入库状态下修改采购单供应商")
+    @BusinessPermission("request.convert")
+    @PutMapping("/purchase-orders/{id}/supplier")
+    @BusinessWrite("purchaser")
+    public Result<PurchaseOrder> updateOrderSupplier(
+            @PathVariable Long id,
+            @RequestParam Long supplierId) {
+        return Result.success(purchaseFlowService.updateOrderSupplier(id, supplierId));
+    }
+
+    @Operation(summary = "0入库状态下取消采购单")
+    @BusinessPermission("request.convert")
+    @PostMapping("/purchase-orders/{id}/cancel")
+    @BusinessWrite("purchaser")
+    public Result<PurchaseOrder> cancelOrder(@PathVariable Long id) {
+        return Result.success(purchaseFlowService.cancelOrder(id));
     }
 }

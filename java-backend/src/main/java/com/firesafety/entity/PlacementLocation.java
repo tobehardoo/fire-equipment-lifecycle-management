@@ -32,6 +32,18 @@ public class PlacementLocation extends BaseEntity {
     private String name;
 
     /**
+     * 所属区域ID
+     */
+    @TableField("region_id")
+    private Long regionId;
+
+    /**
+     * 所属楼栋ID
+     */
+    @TableField("building_id")
+    private Long buildingId;
+
+    /**
      * 楼栋
      */
     private String building;
@@ -85,6 +97,22 @@ public class PlacementLocation extends BaseEntity {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public Long getRegionId() {
+        return regionId;
+    }
+
+    public void setRegionId(Long regionId) {
+        this.regionId = regionId;
+    }
+
+    public Long getBuildingId() {
+        return buildingId;
+    }
+
+    public void setBuildingId(Long buildingId) {
+        this.buildingId = buildingId;
     }
 
     public String getBuilding() {

@@ -130,6 +130,69 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public PurchaseRequest updateRequest(Long id, PurchaseRequestCreateRequest patch) {
+        PurchaseRequest existing = requireRequest(id);
+        Integer status = existing.getStatus();
+        if (!PurchaseRequestStatusEnum.PENDING.getCode().equals(status)
+                && !PurchaseRequestStatusEnum.REJECTED.getCode().equals(status)) {
+            throw new BusinessException("只有「待审批」或「已驳回」的申请允许修改，当前为「" + statusLabel(existing) + "」");
+        }
+        var scope = BusinessDataScope.current();
+        if (scope.restricted() && patch.getTargetLocationId() == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请为采购申请选择授权楼栋内的目标点位");
+        }
+        scope.requireLocation(patch.getTargetLocationId());
+        if (patch.getModelId() == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "型号ID不能为空");
+        }
+        if (patch.getQuantity() == null || patch.getQuantity() <= 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "申请数量必须大于 0");
+        }
+        if (modelService.getById(patch.getModelId()) == null) {
+            throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "型号不存在");
+        }
+        existing.setModelId(patch.getModelId());
+        existing.setQuantity(patch.getQuantity());
+        existing.setReason(patch.getReason() == null ? existing.getReason() : patch.getReason());
+        existing.setTargetLocationId(patch.getTargetLocationId());
+        existing.setRemark(patch.getRemark());
+        // 驳回后重新编辑提交，自动回到待审批状态并清除旧审批意见
+        if (PurchaseRequestStatusEnum.REJECTED.getCode().equals(status)) {
+            existing.setStatus(PurchaseRequestStatusEnum.PENDING.getCode());
+            existing.setApproverId(null);
+            existing.setApprovedAt(null);
+            existing.setRejectReason(null);
+        }
+        requestMapper.updateById(existing);
+        return existing;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PurchaseRequest withdrawApproval(Long id) {
+        PurchaseRequest existing = requireRequest(id);
+        if (!PurchaseRequestStatusEnum.APPROVED.getCode().equals(existing.getStatus())) {
+            throw new BusinessException("只有「已批准」且未转单的申请可撤回重审，当前为「" + statusLabel(existing) + "」");
+        }
+        existing.setStatus(PurchaseRequestStatusEnum.PENDING.getCode());
+        existing.setApproverId(null);
+        existing.setApprovedAt(null);
+        requestMapper.updateById(existing);
+        return existing;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteRequest(Long id) {
+        PurchaseRequest existing = requireRequest(id);
+        if (PurchaseRequestStatusEnum.CONVERTED.getCode().equals(existing.getStatus())) {
+            throw new BusinessException("该申请已转为采购单，请先取消未入库的采购单后再作废申请");
+        }
+        requestMapper.deleteById(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public PurchaseRequest approve(Long id, Long approverId) {
         if (approverId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "审批人不能为空");
@@ -246,6 +309,55 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
             requireOrder(orderMapper.selectById(orderId));
         }
         return flowMapper.selectLines(orderId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PurchaseOrder updateOrderSupplier(Long orderId, Long supplierId) {
+        PurchaseOrder order = requireOrder(orderMapper.selectForReceipt(orderId));
+        if (!PurchaseOrderStatusEnum.PURCHASING.getCode().equals(order.getStatus())) {
+            throw new BusinessException("只有「采购中」的采购单允许修改供应商");
+        }
+        requireZeroReceived(orderId);
+        if (supplierId == null || supplierMapper.selectById(supplierId) == null) {
+            throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "供应商不存在");
+        }
+        order.setSupplierId(supplierId);
+        orderMapper.updateById(order);
+        return order;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PurchaseOrder cancelOrder(Long orderId) {
+        PurchaseOrder order = requireOrder(orderMapper.selectForReceipt(orderId));
+        if (!PurchaseOrderStatusEnum.PURCHASING.getCode().equals(order.getStatus())) {
+            throw new BusinessException("只有「采购中」的采购单允许取消");
+        }
+        requireZeroReceived(orderId);
+        order.setStatus(PurchaseOrderStatusEnum.CANCELLED.getCode());
+        // 释放原申请幂等键，允许重新转单
+        if (order.getIdempotencyKey() != null && !order.getIdempotencyKey().startsWith("CANCELLED-")) {
+            order.setIdempotencyKey("CANCELLED-" + order.getId() + "-" + order.getIdempotencyKey());
+        }
+        orderMapper.updateById(order);
+        if (order.getRequestId() != null) {
+            PurchaseRequest req = requestMapper.selectById(order.getRequestId());
+            if (req != null && PurchaseRequestStatusEnum.CONVERTED.getCode().equals(req.getStatus())) {
+                req.setStatus(PurchaseRequestStatusEnum.APPROVED.getCode());
+                requestMapper.updateById(req);
+            }
+        }
+        return order;
+    }
+
+    private void requireZeroReceived(Long orderId) {
+        List<OrderLine> orderLines = flowMapper.selectLines(orderId);
+        boolean anyReceived = orderLines.stream()
+                .anyMatch(line -> line.getInboundQuantity() != null && line.getInboundQuantity() > 0);
+        if (anyReceived) {
+            throw new BusinessException("该采购单已有实物入库，禁止修改供应商或取消");
+        }
     }
 
     @Override

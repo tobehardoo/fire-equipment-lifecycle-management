@@ -24,13 +24,19 @@ function locationIdFromQuery(value: unknown): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+function riskLevelFromQuery(value: unknown): LedgerQuery["riskLevel"] {
+  return value === "over" || value === "soon" || value === "aged" || value === "noloc" || value === "ok"
+    ? value
+    : null;
+}
+
 const transferTarget = computed(() => locationIdFromQuery(route?.query.transferToLocationId));
 const INITIAL_QUERY = {
   keyword: "",
   modelId: null as number | null,
   locationId: locationIdFromQuery(route?.query.locationId),
   status: null as number | null,
-  riskLevel: null as LedgerQuery["riskLevel"],
+  riskLevel: riskLevelFromQuery(route?.query.riskLevel),
 };
 
 const { rows, total, page, size, query, loading, error, load, search, reset, goPage, changeSize } =
@@ -72,8 +78,9 @@ onMounted(async () => {
   locations.value = options.locations;
 });
 
-watch(() => route?.query.locationId, (value) => {
-  query.value.locationId = locationIdFromQuery(value);
+watch(() => [route?.query.locationId, route?.query.riskLevel], ([loc, risk]) => {
+  query.value.locationId = locationIdFromQuery(loc);
+  query.value.riskLevel = riskLevelFromQuery(risk);
   void search();
 });
 

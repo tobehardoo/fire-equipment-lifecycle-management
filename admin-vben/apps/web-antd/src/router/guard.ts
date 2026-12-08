@@ -6,7 +6,9 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 import { startProgress, stopProgress } from '@vben/utils';
 
 import { fetchSessionApi } from '#/api/core/auth';
+import { fetchSpatialTree } from '#/api/firesafety/spatial';
 import { accessRoutes, coreRouteNames } from '#/router/routes';
+import { buildRegionRoutes } from '#/router/routes/regionRoutes';
 import { useAuthStore } from '#/store';
 
 import { generateAccess } from './access';
@@ -103,12 +105,21 @@ function setupAccessGuard(router: Router) {
     const userInfo = userStore.userInfo || (await authStore.fetchUserInfo());
     const userRoles = userInfo.roles ?? [];
 
+    // 读取空间区域树，动态生成与总览/基础配置/组织管理平级的区域菜单
+    let regionRoutes: typeof accessRoutes = [];
+    try {
+      const regions = await fetchSpatialTree(false);
+      regionRoutes = buildRegionRoutes(regions);
+    } catch {
+      regionRoutes = [];
+    }
+
     // 生成菜单和路由
     const { accessibleMenus, accessibleRoutes } = await generateAccess({
       roles: userRoles,
       router,
       // 则会在菜单中显示，但是访问会被重定向到403
-      routes: accessRoutes,
+      routes: [...accessRoutes, ...regionRoutes],
     });
 
     // 保存菜单信息和路由信息

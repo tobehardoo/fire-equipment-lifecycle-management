@@ -33,6 +33,21 @@ public interface PurchaseFlowService {
     PurchaseRequest createRequest(PurchaseRequestCreateRequest request);
 
     /**
+     * 修改待审批或已驳回的采购申请；已驳回修改后自动重置为待审批。
+     */
+    PurchaseRequest updateRequest(Long id, PurchaseRequestCreateRequest request);
+
+    /**
+     * 撤回已批准（未转单）的采购申请，退回待审批。
+     */
+    PurchaseRequest withdrawApproval(Long id);
+
+    /**
+     * 作废/删除未转单的采购申请（逻辑删除）。
+     */
+    void deleteRequest(Long id);
+
+    /**
      * 批准申请。
      */
     PurchaseRequest approve(Long id, Long approverId);
@@ -70,4 +85,14 @@ public interface PurchaseFlowService {
      * @return 收货结果：生成台数、器材编号、订单号、订单状态
      */
     Map<String, Object> receive(Long orderId, PurchaseReceiveRequest request);
+
+    /**
+     * 0 入库状态下修改采购单供应商。
+     */
+    PurchaseOrder updateOrderSupplier(Long orderId, Long supplierId);
+
+    /**
+     * 0 入库状态下取消采购单，并将原申请退回已批准状态。
+     */
+    PurchaseOrder cancelOrder(Long orderId);
 }
