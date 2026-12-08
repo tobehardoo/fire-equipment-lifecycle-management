@@ -19,13 +19,14 @@
   --color-surface: #ffffff;
   --color-line: #edeff3;        /* 发丝分隔线 */
   --color-line-strong: #dfe3ea; /* 容器描边 */
-  --color-ink-1: #0b1220;       /* 页面标题 */
-  --color-ink-2: #1e293b;       /* 正文 */
-  --color-ink-3: #5b6779;       /* 次要信息 */
-  --color-ink-4: #94a3b8;       /* 表头 / 占位 / 单位 */
+  --color-ink-1: #0b1220;       /* 页面标题（白底 18.6:1） */
+  --color-ink-2: #1e293b;       /* 正文（白底 14.6:1） */
+  --color-ink-3: #475569;       /* 次要信息（白底 7.5:1） */
+  --color-ink-4: #596577;       /* 表头 / 占位 / 单位（白底 5.9:1，满足 WCAG 2.2 AA） */
 
   /* ---- 品牌（墨绿：合规、台账、可打印） -------------------------------- */
   --color-brand: #1f6f5c;
+  --color-brand-hover: #175748;
   --color-brand-strong: #14532d;
   --color-brand-soft: #f2f7f4;
   --color-brand-line: #d7e8df;
@@ -33,15 +34,47 @@
   /* ---- 导航（深靛蓝，借风格 A） --------------------------------------- */
   --color-nav-bg: #16213a;
   --color-nav-line: #24314d;
-  --color-nav-ink: #93a3bd;
-  --color-nav-ink-hover: #dbe5f4;
+  --color-nav-ink: #b4c3db;       /* 深底 9.2:1 */
+  --color-nav-ink-muted: #98abc7; /* 深底 6.8:1，替代旧 #6b7c99 */
+  --color-nav-ink-hover: #e2eaf6;
   --color-nav-ink-active: #ffffff;
   --color-nav-active-bg: #223255;
   --color-nav-active-bar: #3f8f78;
   --color-nav-badge-bg: #2b3b5c;
-  --color-nav-badge-ink: #aebdd6;
+  --color-nav-badge-ink: #c8d6eb;
   --color-nav-badge-alert-bg: #4a2b1c;
-  --color-nav-badge-alert-ink: #f0a97a;
+  --color-nav-badge-alert-ink: #f7be95;
+  --color-nav-destructive: #ffb4ae;
+
+  /* ---- 焦点与层次投影（Apple HIG 清晰焦点与轻量层次） ------------------ */
+  --focus-ring-color: #1f6f5c;
+  --focus-ring-soft: rgba(31, 111, 92, 0.24);
+  --shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.05);
+  --shadow-sm: 0 2px 8px rgba(11, 18, 32, 0.07);
+  --shadow-md: 0 8px 24px rgba(11, 18, 32, 0.12);
+
+  /* ---- 动效（服务于定位，全局尊重 prefers-reduced-motion） -------------- */
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* ---- 大厅大屏深色语义组（固定深色高对比，单源供 @fe/display 使用） ---- */
+  --display-bg: #071923;
+  --display-bg-mid: #092330;
+  --display-bg-glow: #153646;
+  --display-surface: rgba(12, 37, 50, 0.86);
+  --display-surface-elevated: rgba(16, 48, 64, 0.94);
+  --display-line: #284957;
+  --display-line-strong: #3e6879;
+  --display-ink-1: #edf5f4;     /* 16.2:1 */
+  --display-ink-2: #c5dde3;     /* 12.1:1 */
+  --display-ink-3: #a2c0c9;     /* 9.1:1 */
+  --display-accent: #f0a464;
+  --display-focus-ring: #7ce2b8;
+  --display-risk-ok: #71d8ad;
+  --display-risk-soon: #f5c36c;
+  --display-risk-over: #ff8c7a;
+  --display-risk-abnormal: #ff6b6b;
 
   /* ---- 合规风险五态（对应 CONTEXT.md：正常 / 临期 / 超期 / 超龄未报废 / 点位缺失）
    * soft 与 border 由 color-mix 派生，不手写第二组色阶，避免改色时漏改 */
@@ -89,8 +122,9 @@
   --row-h-compact: 36px; /* 批量排查 */
   --row-h: 44px;         /* 默认 */
   --row-h-loose: 52px;   /* 演示 / 汇报 */
-  --control-h: 32px;
-  --control-h-lg: 36px;
+  --control-h: 34px;
+  --control-h-lg: 38px;
+  --touch-min: 44px;     /* 窄屏触控最小热区（HIG Mobility / WCAG 2.2） */
 
   /* ---- 层级 ------------------------------------------------------------ */
   --z-nav: 20;
@@ -166,3 +200,22 @@
 .row-risk[data-risk="over"]  { --row-risk-c: var(--risk-over); }
 .row-risk[data-risk="aged"]  { --row-risk-c: var(--risk-aged); }
 .row-risk[data-risk="noloc"] { --row-risk-c: var(--risk-noloc); }
+
+/* ============================================================================
+ * 无障碍基线：可见焦点环与系统减少动态效果（WCAG 2.2 AA / HIG Motion）
+ * ========================================================================= */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

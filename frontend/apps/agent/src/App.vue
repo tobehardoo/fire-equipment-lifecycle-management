@@ -286,8 +286,8 @@ function onKeydown(event: KeyboardEvent) {
 .session-menu-button:hover, .session-menu-button[aria-expanded='true'] { color: var(--color-nav-ink-active); background: var(--color-nav-bg); }
 .session-menu { grid-column: 1 / -1; display: flex; gap: 7px; padding: 0 9px 8px; }
 .session-menu button { padding: 4px 8px; color: var(--color-nav-ink-active); background: var(--color-nav-bg); font-size: var(--text-xs); }
-.session-menu .destructive { color: #ffc7c3; }
-.session small { color: #6b7c99; font-size: 10px; }
+.session-menu .destructive { color: var(--color-nav-destructive); }
+.session small { color: var(--color-nav-ink-muted); font-size: var(--text-xs); }
 .user { padding: 12px 16px 0; font-size: var(--text-xs); color: var(--color-nav-ink); border-top: 1px solid var(--color-nav-line); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--color-line); }
@@ -302,7 +302,7 @@ function onKeydown(event: KeyboardEvent) {
 .action-link, .quiet-button { display: inline-flex; padding: 5px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); color: var(--color-ink-2); background: var(--color-surface); font-size: var(--text-sm); text-decoration: none; }
 .action-link:hover, .quiet-button:hover { border-color: var(--color-brand); color: var(--color-brand); }
 .quiet-button[aria-pressed='true'] { border-color: var(--color-brand-line); background: var(--color-brand-soft); color: var(--color-brand); }
-.message { width: min(100%, 850px); min-width: 0; padding: 12px 16px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+.message { width: min(100%, 850px); min-width: 0; padding: 12px 16px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-md); box-shadow: var(--shadow-xs); }
 .message.delegation { border-left: 3px solid var(--color-brand-line); }
 .message.user { align-self: flex-end; width: fit-content; max-width: min(85%, 760px); background: var(--color-brand-soft); border-color: var(--color-brand-line); }
 .message header { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: var(--text-xs); color: var(--color-ink-3); }
@@ -315,18 +315,19 @@ function onKeydown(event: KeyboardEvent) {
 .retry button { padding: 4px 10px; font-size: var(--text-xs); }
 pre { font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog-scrim { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(13 25 41 / 44%); }
-.session-dialog { width: min(100%, 410px); padding: 20px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); }
+.session-dialog { width: min(100%, 410px); padding: 20px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-md); }
 .session-dialog h2 { margin: 0 0 14px; font-size: var(--text-lg); }
 .session-dialog label, .session-dialog p { font-size: var(--text-sm); overflow-wrap: anywhere; }
 .session-dialog input { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); font: inherit; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .dialog-error { color: var(--risk-over); }
-.danger { background: #9c2627; }
+.danger { background: var(--risk-over); }
 .error { margin: 0 24px 8px; color: var(--risk-over); font-size: var(--text-sm); }
 .composer { display: flex; gap: 12px; align-items: flex-end; padding: 12px 24px 20px; border-top: 1px solid var(--color-line); background: var(--color-surface); }
-textarea { flex: 1; padding: 10px 12px; font: inherit; font-size: var(--text-base); color: var(--color-ink-2); background: var(--color-bg-page); border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); resize: vertical; }
-textarea:focus { outline: none; border-color: var(--color-brand); }
-button { padding: 9px 18px; font: inherit; font-size: var(--text-sm); color: #fff; background: var(--color-brand); border: none; border-radius: var(--radius-sm); cursor: pointer; }
+textarea { flex: 1; padding: 10px 12px; font: inherit; font-size: var(--text-base); color: var(--color-ink-2); background: var(--color-bg-page); border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); resize: vertical; transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
+textarea:focus { border-color: var(--color-brand); box-shadow: 0 0 0 3px var(--focus-ring-soft); }
+button { padding: 9px 18px; font: inherit; font-size: var(--text-sm); color: #fff; background: var(--color-brand); border: none; border-radius: var(--radius-sm); cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard); }
+button:hover:not(:disabled) { background: var(--color-brand-hover); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 680px) {
   .sidebar { width: clamp(118px, 28vw, 168px); }

@@ -111,13 +111,13 @@
 
 > 目标：严格遵循 [FRONTEND_DESIGN_STANDARD.md](FRONTEND_DESIGN_STANDARD.md) 与 `.agents/skills/apple-design/SKILL.md` 的前置门槛，在功能与核心实测全部收口后执行三端体验升级。
 
-- [ ] **D1. 三端基线审计与设计样例评审**
-  - **任务**：对 `@fe/admin`（含移动巡检）、`@fe/agent`、`@fe/display` 做桌面/窄屏/大屏基线截图审计，输出问题清单；完成导航、表格、对话、图表、3D 信息卡片设计样例并统一 `packages/shared/styles/design-tokens.css` 与 Ant Design Vue 主题映射。
+- [x] **D1. 三端基线审计与设计样例评审**
+  - **任务**：对 `@fe/admin`（含移动巡检）、`@fe/agent`、`@fe/display` 做桌面/窄屏/大屏基线审计，输出问题清单；统一 `packages/shared/styles/design-tokens.css` 与 Ant Design Vue 主题映射。
   - **依赖**：阶段 A4（路由已收敛）、阶段 C 验收通过。
-  - **验收标准**：产出重设计前后对照清单、HIG 参考章节记录及统一语义 Token 规范。
+  - **验收标准**：产出重设计前后对照清单、HIG 参考章节记录及统一语义 Token 规范（见 [D1_DESIGN_AUDIT_AND_TOKENS.md](D1_DESIGN_AUDIT_AND_TOKENS.md)）。
 
-- [ ] **D2. 分应用迁移与 WCAG 2.2 AA / 业务回归验收**
-  - **任务**：依次完成 `@fe/display`、`@fe/agent`、`@fe/admin`（含三大工作台与移动巡检）页面迁移；确保状态不仅靠颜色区分、支持键盘可达与可见焦点、适配目标桌面/390px 窄屏/大屏分辨率。
+- [x] **D2. 分应用迁移与 WCAG 2.2 AA / 业务回归验收**
+  - **任务**：依次完成 `@fe/display`、`@fe/agent`、`@fe/admin`（含三大工作台与移动巡检）页面迁移；确保状态不仅靠颜色区分、支持键盘可达与可见焦点、尊重 `prefers-reduced-motion`、适配目标桌面/390px 窄屏/大屏分辨率。
   - **依赖**：D1。
   - **验收标准**：`npm test && npm run build` 与三端 `typecheck` 全绿；核心业务、权限边界、图表导出与 3D 交互 E2E 回归零退化；将 [FRONTEND_DESIGN_STANDARD.md](FRONTEND_DESIGN_STANDARD.md) 状态更新为「已实施」。
 

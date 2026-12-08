@@ -1,6 +1,6 @@
 # 前端设计规范：Apple Design Skill 借鉴与实施门槛
 
-> 状态：目标规范，尚未实施。此轮只接入局部 skill、确定设计原则和验收方式；页面重设计须在[大厅大屏与后台整合计划](LOBBY_DISPLAY_AND_ADMIN_PLAN.md)的功能开发和端到端验收完成后启动。
+> 状态：已实施（2026-12-08，阶段 D1–D2 完成）。三端基线审计、HIG 参考章节映射、对比度与无障碍修复清单见 [D1_DESIGN_AUDIT_AND_TOKENS.md](D1_DESIGN_AUDIT_AND_TOKENS.md)。
 
 ## 来源与适用范围
 

@@ -197,14 +197,15 @@ async function submit() {
 .field-entry { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .field-camera { position: relative; overflow: hidden; }
 .field-camera input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
-.field-camera:focus-within { outline: 2px solid #215585; }
+.field-camera:focus-within { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .field-asset { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; }
 .field-asset p { margin: 0 0 4px; }
 .field-label { grid-column: 1 / -1; }
-.field-check { border: 1px solid #dbe3ed; border-radius: 6px; display: flex; gap: 22px; }
+.field-check { border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); display: flex; flex-wrap: wrap; gap: 22px; }
 .field-check legend { padding: 0 6px; }
-.field-history { border-bottom: 1px solid #dbe3ed; padding: 10px 0; }
-.field-history summary { cursor: pointer; }
-.field-submit { justify-self: start; }
-@media (max-width: 480px) { .field-submit { width: 100%; } }
+.field-check label { display: inline-flex; align-items: center; gap: 6px; min-height: var(--touch-min); }
+.field-history { border-bottom: 1px solid var(--color-line-strong); padding: 10px 0; }
+.field-history summary { cursor: pointer; min-height: var(--touch-min); display: flex; align-items: center; }
+.field-submit { justify-self: start; min-height: var(--touch-min); }
+@media (max-width: 480px) { .field-submit, .field-camera { width: 100%; min-height: var(--touch-min); } }
 </style>
