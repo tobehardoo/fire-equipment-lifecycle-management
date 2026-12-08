@@ -1,0 +1,9 @@
+/* 迁入 Vben BasicLayout 后的业务视图统一呼吸内边距 */
+#__vben_main_content > .ledger,
+#__vben_main_content > .org-page,
+#__vben_main_content > .operations-stack,
+#__vben_main_content > .setup-page,
+#__vben_main_content > .scene-page,
+#__vben_main_content > section {
+  padding: 20px;
+}

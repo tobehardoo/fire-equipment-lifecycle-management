@@ -13,7 +13,7 @@ import { defineStore } from 'pinia';
 import { getAccessCodesApi, getUserInfoApi, loginApi, logoutApi } from '#/api';
 import { $t } from '#/locales';
 
-export const useAuthStore = defineStore('auth', () => {
+export const useAuthStore = defineStore('vben-auth', () => {
   const accessStore = useAccessStore();
   const userStore = useUserStore();
   const router = useRouter();

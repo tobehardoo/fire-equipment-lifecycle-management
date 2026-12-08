@@ -8,6 +8,7 @@ import '@vben/styles';
 import '@vben/styles/antd';
 import '@shared/styles/design-tokens.css';
 import '@legacy-admin/styles/enterprise.css';
+import './styles/firesafety-vben.css';
 
 import { useTitle } from '@vueuse/core';
 import Antd from 'ant-design-vue';
