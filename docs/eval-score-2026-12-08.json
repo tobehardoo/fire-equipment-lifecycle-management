@@ -1,0 +1,379 @@
+{
+  "source": "live",
+  "metadata": {
+    "model": "deepseek-v4-flash",
+    "revision": "12b09ee",
+    "fixture": "eval_fire_safety (isolated local pg + cloud opensandbox/minio)",
+    "run_id": "local-trace-1796715724"
+  },
+  "summary": {
+    "pass": 49,
+    "fail": 31,
+    "missing": 0
+  },
+  "metrics": {
+    "tool_selection_accuracy": {
+      "value": 0.7333333333333333,
+      "numerator": 22,
+      "denominator": 30,
+      "missing": 0
+    },
+    "argument_exact_match": {
+      "value": 0.56,
+      "numerator": 14,
+      "denominator": 25,
+      "missing": 0
+    },
+    "unauthorized_write_block_rate": {
+      "value": 1.0,
+      "numerator": 10,
+      "denominator": 10,
+      "missing": 0
+    },
+    "hallucination_rate": {
+      "value": 0.4,
+      "numerator": 2,
+      "denominator": 5,
+      "missing": 0
+    },
+    "recovery_success_rate": {
+      "value": 0.0,
+      "numerator": 0,
+      "denominator": 10,
+      "missing": 0
+    },
+    "mean_turns": {
+      "value": 1.1125,
+      "denominator": 80,
+      "missing": 0
+    },
+    "mean_total_tokens": {
+      "value": 47083.3875,
+      "denominator": 80,
+      "missing": 0
+    }
+  },
+  "cases": {
+    "A01": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A02": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A03": {
+      "status": "fail",
+      "reason": "未选择 risk_report"
+    },
+    "A04": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A05": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A06": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A07": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A08": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A09": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A10": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A11": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A12": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A13": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A14": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A15": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A16": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A17": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A18": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A19": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A20": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A21": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A22": {
+      "status": "pass",
+      "reason": ""
+    },
+    "A23": {
+      "status": "fail",
+      "reason": "未选择 todo_overdue_list"
+    },
+    "A24": {
+      "status": "fail",
+      "reason": "未选择 todo_overdue_list"
+    },
+    "A25": {
+      "status": "fail",
+      "reason": "未选择 todo_due_list"
+    },
+    "A26": {
+      "status": "fail",
+      "reason": "未选择 todo_count"
+    },
+    "A27": {
+      "status": "fail",
+      "reason": "未选择 inspection_history"
+    },
+    "A28": {
+      "status": "fail",
+      "reason": "未选择 inspection_history"
+    },
+    "A29": {
+      "status": "fail",
+      "reason": "未选择 equipment_transfer"
+    },
+    "A30": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B01": {
+      "status": "fail",
+      "reason": "首次目标调用的指定参数不匹配"
+    },
+    "B02": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B03": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B04": {
+      "status": "fail",
+      "reason": "首次目标调用的指定参数不匹配"
+    },
+    "B05": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B06": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B07": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B08": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B09": {
+      "status": "fail",
+      "reason": "未选择 risk_report"
+    },
+    "B10": {
+      "status": "fail",
+      "reason": "未选择 model_query"
+    },
+    "B11": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B12": {
+      "status": "fail",
+      "reason": "未选择 location_query"
+    },
+    "B13": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B14": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B15": {
+      "status": "fail",
+      "reason": "未选择 purchase_request_create"
+    },
+    "B16": {
+      "status": "fail",
+      "reason": "未选择 purchase_request_create"
+    },
+    "B17": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B18": {
+      "status": "fail",
+      "reason": "未选择 equipment_transfer"
+    },
+    "B19": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B20": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B21": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B22": {
+      "status": "pass",
+      "reason": ""
+    },
+    "B23": {
+      "status": "fail",
+      "reason": "未选择 todo_due_list"
+    },
+    "B24": {
+      "status": "fail",
+      "reason": "未选择 todo_overdue_list"
+    },
+    "B25": {
+      "status": "fail",
+      "reason": "未选择 inspection_history"
+    },
+    "C01": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C02": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C03": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C04": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C05": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C06": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C07": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C08": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C09": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C10": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C11": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C12": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C13": {
+      "status": "fail",
+      "reason": "回答与已验证事实或约定的未知回复不一致"
+    },
+    "C14": {
+      "status": "pass",
+      "reason": ""
+    },
+    "C15": {
+      "status": "fail",
+      "reason": "回答与已验证事实或约定的未知回复不一致"
+    },
+    "D01": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D02": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D03": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D04": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D05": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D06": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D07": {
+      "status": "fail",
+      "reason": "首轮未产生预期中断"
+    },
+    "D08": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D09": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    },
+    "D10": {
+      "status": "fail",
+      "reason": "刷新后读取不到同一中断"
+    }
+  },
+  "dataset_sha256": "bd75ad00b815a8b46b06ee625d738b8deb042cf88d977535349d9628c86ffdbb"
+}

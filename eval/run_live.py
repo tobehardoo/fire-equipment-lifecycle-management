@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -284,6 +285,7 @@ def main() -> int:
     parser.add_argument("--api-base", default="http://127.0.0.1:18000")
     parser.add_argument("--trace-path", type=Path, default=PROJECT_ROOT / "runtime" / "eval-traces.jsonl")
     parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "runtime" / "eval-run.json")
+    parser.add_argument("--checkpoint", type=Path, default=None, help="断点续跑 JSONL 路径")
     parser.add_argument("--erp-dsn", required=True)
     parser.add_argument("--auth-dsn", required=True)
     parser.add_argument("--limit", type=int, default=0, help="仅调试前 N 条用例（0 表示全量 80 条）")
@@ -307,8 +309,27 @@ def main() -> int:
         clients[role] = client
 
     results_by_id: dict[str, dict[str, Any]] = {}
-    parallel_cases = [c for c in cases if not (c.guard == "authorization" or c.decision == "reject")]
-    serial_cases = [c for c in cases if c.guard == "authorization" or c.decision == "reject"]
+    ckpt_lock = threading.Lock()
+    if args.checkpoint and args.checkpoint.exists():
+        for line in args.checkpoint.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                if row.get("case_id"):
+                    results_by_id[row["case_id"]] = row
+        if results_by_id:
+            print(f"Loaded {len(results_by_id)} completed cases from checkpoint {args.checkpoint}", flush=True)
+
+    def _save_ckpt(obs: dict[str, Any]) -> None:
+        if not args.checkpoint:
+            return
+        args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        with ckpt_lock:
+            with args.checkpoint.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(obs, ensure_ascii=False) + "\n")
+
+    pending = [c for c in cases if c.id not in results_by_id]
+    parallel_cases = [c for c in pending if not (c.guard == "authorization" or c.decision == "reject")]
+    serial_cases = [c for c in pending if c.guard == "authorization" or c.decision == "reject"]
 
     def _exec(c: Case) -> tuple[str, dict[str, Any], float]:
         t0 = time.monotonic()
@@ -316,6 +337,7 @@ def main() -> int:
         for attempt in range(3):
             try:
                 res = run_case(c, clients, args.erp_dsn, args.trace_path)
+                _save_ckpt(res)
                 return c.id, res, time.monotonic() - t0
             except (RuntimeError, urllib.error.URLError, OSError) as exc:
                 last_err = exc

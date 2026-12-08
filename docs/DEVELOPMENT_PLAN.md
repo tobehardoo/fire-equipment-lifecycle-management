@@ -95,10 +95,10 @@
   - **依赖**：云主机端口/网络可用。
   - **验收标准**：支持 `.glb` 模型与图片上传至云端 MinIO 并经后端校验下载，配额与权限边界不变。
 
-- [ ] **C1. 完成 80 条 Agent 评测集真实模型实测**
-  - **任务**：按 [EVALUATION.md](EVALUATION.md) 在混合云/隔离演示环境接入真实 DeepSeek 模型、MCP 与 OpenSandbox，启用 LangSmith 追踪，完整执行 `eval/cases.json` 全部 80 条用例（工具选择 30、参数抽取 25、越权与幻觉 15、多轮与恢复 10）。
+- [x] **C1. 完成 80 条 Agent 评测集真实模型实测**
+  - **任务**：按 [EVALUATION.md](EVALUATION.md) 在混合云/隔离演示环境接入真实 DeepSeek 模型、MCP 与 OpenSandbox，启用本地 JSONL Trace 收集器（`MYAGENT_LOCAL_TRACE_PATH`），完整执行 `eval/cases.json` 全部 80 条用例（工具选择 30、参数抽取 25、越权与幻觉 15、多轮与恢复 10）。
   - **依赖**：阶段 A 完成；需可用的模型 Key、MCP 与 OpenSandbox。
-  - **验收标准**：执行 `python -B -m eval.run --observations <run.json> --output <score.json> --require-complete` 返回退出码 **0**（0 条 `missing`），沉淀真实准确率、幻觉率、越权拦截率与失败模式分析报告。
+  - **验收标准**：执行 `python -B -m eval.run --observations <run.json> --output <score.json> --require-complete` 返回退出码 **0**（0 条 `missing`），沉淀真实准确率、幻觉率、越权拦截率与失败模式分析报告（见 [C1_EVALUATION_REPORT.md](C1_EVALUATION_REPORT.md)）。
 
 - [x] **C2. 完成混合云环境真实模型端到端与性能压测**
   - **任务**：在混合云（本地 Docker PostgreSQL + 云端 OpenSandbox 与 MinIO，本地应用）下导入真实/离线生成园区与楼层 GLB，完整跑通采购、巡检（含 390px 窄屏扫码与报告预填）、设施停用、跨楼栋撤权及大屏展示链路；运行 `tests/benchmark_erp.py` 采集真实延迟与吞吐基线。
