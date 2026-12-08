@@ -386,6 +386,7 @@ def main() -> int:
         signal.signal(signal.SIGTERM, handle_signal)
 
     try:
+        ssh_tunnel: subprocess.Popen[str] | None = None
         tunnel_cmd = hybrid_ssh_tunnel_command()
         if tunnel_cmd is not None:
             forward_db = os.environ.get("HYBRID_SSH_FORWARD_DB", "true").strip().lower() in {"1", "true", "yes", "on"}
@@ -512,9 +513,21 @@ def main() -> int:
 
         print(f"Services started. Open: Agent {agent_url} | Admin {admin_url} | Display {display_url}", flush=True)
         print("Press Ctrl+C to stop all services.", flush=True)
-        while all(process.poll() is None for process in processes):
+        # SSH 隧道偶发闪断时自动重连，不拖垮本地前后端服务
+        while True:
+            core_exited = any(
+                process is not ssh_tunnel and process.poll() is not None
+                for process in processes
+            )
+            if core_exited:
+                return 1
+            if ssh_tunnel is not None and tunnel_cmd is not None and ssh_tunnel.poll() is not None:
+                print("[Cloud SSH Tunnel] Dropped; reconnecting in 3s...", flush=True)
+                time.sleep(3)
+                processes.remove(ssh_tunnel)
+                ssh_tunnel = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment)
+                processes.append(ssh_tunnel)
             time.sleep(1)
-        return 1
     except KeyboardInterrupt:
         return 0
     finally:
