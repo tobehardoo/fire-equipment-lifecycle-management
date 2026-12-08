@@ -4,7 +4,7 @@ import { HttpError } from "@shared/src/http";
 import type { AccessInfo } from "../api/access";
 import { fetchAccess } from "../api/access";
 import { fetchCurrentUser, login, logout } from "../api/auth";
-import { visiblePages } from "../navigation";
+import { landingPath, visibleNavGroups, visiblePages } from "../navigation";
 import { useAuthStore } from "./auth";
 
 vi.mock("../api/auth", () => ({ fetchCurrentUser: vi.fn(), login: vi.fn(), logout: vi.fn() }));
@@ -139,5 +139,21 @@ describe("current server permissions", () => {
     expect(visiblePages(auth.allow, menus).map((page) => [page.to, page.label])).toEqual([
       ["/dashboard", "风险总览"], ["/equipment", "器材清单"],
     ]);
+  });
+
+  it("groups sidebar navigation into 5 business domains and lands on overview dashboard first", () => {
+    const auth = useAuthStore();
+    auth.user = account;
+    auth.access = grants([
+      "dashboard.view", "equipment.view", "facility.view", "masterdata.manage", "system.manage",
+    ]);
+    const groups = visibleNavGroups(auth.allow);
+    expect(groups.map((g) => g.label)).toEqual([
+      "总览看板", "器材全生命周期", "消防设施", "基础与场景配置", "组织与系统管理",
+    ]);
+    expect(groups.at(-1)?.items.map((i) => i.to)).toEqual([
+      "/org-departments", "/org-roles", "/org-users", "/business-administration",
+    ]);
+    expect(landingPath(auth.allow)).toBe("/dashboard");
   });
 });

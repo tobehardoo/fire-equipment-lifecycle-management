@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useTodoBadgeStore } from "../stores/todoBadge";
-import { visiblePages } from "../navigation";
+import { visibleNavGroups } from "../navigation";
 import "../styles/enterprise.css";
 
 const route = useRoute();
@@ -29,7 +29,7 @@ onUnmounted(() => {
 const title = computed(() => (route.meta.title as string | undefined) ?? "");
 const subtitle = computed(() => (route.meta.subtitle as string | undefined) ?? "");
 
-const visibleNav = computed(() => visiblePages(auth.allow, auth.access?.menus));
+const navGroups = computed(() => visibleNavGroups(auth.allow, auth.access?.menus));
 
 async function signOut() {
   await auth.signOut();
@@ -44,19 +44,22 @@ async function signOut() {
         消防器材管理
         <small>FIRE EQUIPMENT</small>
       </div>
-      <nav class="nav-list">
-        <RouterLink
-          v-for="item in visibleNav"
-          :key="item.to"
-          :to="item.to"
-          class="nav-item"
-          active-class="on"
-        >
-          <span>{{ item.label }}</span>
-          <span v-if="item.to === '/inspection-workbench' && badge.pending > 0" class="nav-badge alert">
-            {{ badge.pending }}
-          </span>
-        </RouterLink>
+      <nav class="nav-list" aria-label="后台导航">
+        <div v-for="group in navGroups" :key="group.key" class="nav-group">
+          <div class="nav-group-label">{{ group.label }}</div>
+          <RouterLink
+            v-for="item in group.items"
+            :key="item.to"
+            :to="item.to"
+            class="nav-item"
+            active-class="on"
+          >
+            <span>{{ item.label }}</span>
+            <span v-if="item.to === '/inspection-workbench' && badge.pending > 0" class="nav-badge alert">
+              {{ badge.pending }}
+            </span>
+          </RouterLink>
+        </div>
       </nav>
 
       <div class="nav-foot">

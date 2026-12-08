@@ -21,7 +21,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
         path: "/",
         component: AdminLayout,
         children: [
-          { path: "", redirect: "/equipment" },
+          { path: "", redirect: "/dashboard" },
           {
             path: "access",
             name: "access",
@@ -81,8 +81,8 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "dashboard",
             name: "dashboard",
-            component: () => import("../views/DashboardView.vue"),
-            meta: { title: "合规看板" },
+            component: () => import("../views/OverviewDashboardView.vue"),
+            meta: { title: "总览看板", subtitle: "合规总览、点位配备与历史趋势统一视图" },
           },
           {
             path: "remediations",
@@ -95,14 +95,12 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "coverage",
             name: "coverage",
-            component: () => import("../views/CoverageView.vue"),
-            meta: { title: "点位配备" },
+            redirect: (to) => ({ path: "/dashboard", query: { ...to.query, tab: "coverage" } }),
           },
           {
             path: "trends",
             name: "trends",
-            component: () => import("../views/ComplianceTrendsView.vue"),
-            meta: { title: "合规趋势" },
+            redirect: (to) => ({ path: "/dashboard", query: { ...to.query, tab: "trends" } }),
           },
           {
             path: "mobile-inspection",
@@ -117,10 +115,28 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
             meta: { title: "台账导入与巡检设置" },
           },
           {
+            path: "org-departments",
+            name: "org-departments",
+            component: () => import("../views/DepartmentManagementView.vue"),
+            meta: { title: "部门管理", subtitle: "维护部门与楼栋数据范围，查看部门下属角色与人员" },
+          },
+          {
+            path: "org-roles",
+            name: "org-roles",
+            component: () => import("../views/RoleManagementView.vue"),
+            meta: { title: "角色权限", subtitle: "统一定义业务角色与菜单动作权限，查看已分配人员" },
+          },
+          {
+            path: "org-users",
+            name: "org-users",
+            component: () => import("../views/UserManagementView.vue"),
+            meta: { title: "用户管理", subtitle: "按部门与角色管理业务人员、任职范围与认证账号" },
+          },
+          {
             path: "business-administration",
             name: "business-administration",
             component: () => import("../views/SystemManagementView.vue"),
-            meta: { title: "系统管理" },
+            meta: { title: "系统配置与审计", subtitle: "菜单配置、数据字典、Agent API 与系统审计" },
           },
           {
             path: "scene-models",
