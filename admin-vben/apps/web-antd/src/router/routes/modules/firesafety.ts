@@ -1,19 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router';
 
-import { defineAsyncComponent, h } from 'vue';
-
-import LegacyViewHost from '#/views/firesafety/LegacyViewHost.vue';
-
-function host(loader: () => Promise<any>, title?: string, description?: string) {
-  const AsyncView = defineAsyncComponent(loader);
-  return {
-    name: `Host_${title ?? 'View'}`,
-    render() {
-      return h(LegacyViewHost, { component: AsyncView, description, title });
-    },
-  };
-}
-
 const routes: RouteRecordRaw[] = [
   {
     meta: {
@@ -26,11 +12,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/dashboard',
     children: [
       {
-        component: host(
-          () => import('@legacy-admin/views/OverviewDashboardView.vue'),
-          '总览看板',
-          '合规总览、点位配备与历史趋势统一视图',
-        ),
+        component: () => import('#/views/firesafety/overview/index.vue'),
         meta: {
           affixTab: true,
           authority: ['dashboard.view'],
@@ -73,11 +55,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/equipment',
     children: [
       {
-        component: host(
-          () => import('@legacy-admin/views/EquipmentLedgerView.vue'),
-          '器材台账',
-          '按风险排序，先处理最该处理的那台',
-        ),
+        component: () => import('@legacy-admin/views/EquipmentLedgerView.vue'),
         meta: {
           authority: ['equipment.view'],
           icon: 'lucide:box',
@@ -87,10 +65,7 @@ const routes: RouteRecordRaw[] = [
         path: '/equipment',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/PurchaseWorkbenchView.vue'),
-          '采购与入库',
-        ),
+        component: () => import('@legacy-admin/views/PurchaseWorkbenchView.vue'),
         meta: {
           authority: ['request.view', 'order.view'],
           icon: 'lucide:shopping-cart',
@@ -100,10 +75,7 @@ const routes: RouteRecordRaw[] = [
         path: '/purchase-workbench',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/InspectionWorkbenchView.vue'),
-          '巡检与整改',
-        ),
+        component: () => import('@legacy-admin/views/InspectionWorkbenchView.vue'),
         meta: {
           authority: ['todo.view', 'inspection.view', 'remediation.view'],
           icon: 'lucide:clipboard-check',
@@ -113,10 +85,7 @@ const routes: RouteRecordRaw[] = [
         path: '/inspection-workbench',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/MobileInspectionView.vue'),
-          '扫码巡检',
-        ),
+        component: () => import('@legacy-admin/views/MobileInspectionView.vue'),
         meta: {
           authority: ['inspection.view'],
           icon: 'lucide:scan-line',
@@ -138,10 +107,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/facility-operations',
     children: [
       {
-        component: host(
-          () => import('@legacy-admin/views/FacilityOperationsView.vue'),
-          '设施运行与停用',
-        ),
+        component: () => import('@legacy-admin/views/FacilityOperationsView.vue'),
         meta: {
           authority: ['facility.view'],
           icon: 'lucide:activity',
@@ -151,10 +117,7 @@ const routes: RouteRecordRaw[] = [
         path: '/facility-operations',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/FacilityCatalogView.vue'),
-          '消防设施档案',
-        ),
+        component: () => import('@legacy-admin/views/FacilityCatalogView.vue'),
         meta: {
           authority: ['facility.view'],
           icon: 'lucide:file-text',
@@ -176,10 +139,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/equipment-setup',
     children: [
       {
-        component: host(
-          () => import('@legacy-admin/views/EquipmentSetupView.vue'),
-          '台账导入与巡检设置',
-        ),
+        component: () => import('@legacy-admin/views/EquipmentSetupView.vue'),
         meta: {
           authority: ['masterdata.manage'],
           icon: 'lucide:upload',
@@ -189,10 +149,7 @@ const routes: RouteRecordRaw[] = [
         path: '/equipment-setup',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/SceneModelAssetsView.vue'),
-          '三维模型资产',
-        ),
+        component: () => import('@legacy-admin/views/SceneModelAssetsView.vue'),
         meta: {
           authority: ['lobby.model.manage'],
           icon: 'lucide:layers',
@@ -214,11 +171,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/org-departments',
     children: [
       {
-        component: host(
-          () => import('@legacy-admin/views/DepartmentManagementView.vue'),
-          '部门管理',
-          '维护部门与楼栋数据范围，查看部门下属角色与人员',
-        ),
+        component: () => import('@legacy-admin/views/DepartmentManagementView.vue'),
         meta: {
           authority: ['system.manage'],
           icon: 'lucide:building-2',
@@ -228,11 +181,7 @@ const routes: RouteRecordRaw[] = [
         path: '/org-departments',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/RoleManagementView.vue'),
-          '角色权限',
-          '统一定义业务角色与菜单动作权限，查看已分配人员',
-        ),
+        component: () => import('@legacy-admin/views/RoleManagementView.vue'),
         meta: {
           authority: ['system.manage'],
           icon: 'lucide:shield',
@@ -242,11 +191,7 @@ const routes: RouteRecordRaw[] = [
         path: '/org-roles',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/UserManagementView.vue'),
-          '用户管理',
-          '按部门与角色管理业务人员、任职范围与认证账号',
-        ),
+        component: () => import('@legacy-admin/views/UserManagementView.vue'),
         meta: {
           authority: ['system.manage'],
           icon: 'lucide:users',
@@ -256,11 +201,7 @@ const routes: RouteRecordRaw[] = [
         path: '/org-users',
       },
       {
-        component: host(
-          () => import('@legacy-admin/views/SystemManagementView.vue'),
-          '系统配置与审计',
-          '菜单配置、数据字典、Agent API 与系统审计',
-        ),
+        component: () => import('@legacy-admin/views/SystemManagementView.vue'),
         meta: {
           authority: ['system.manage'],
           icon: 'lucide:settings',
