@@ -334,6 +334,15 @@ watch(
   { immediate: true },
 );
 
+watch(
+  [trendChartRef, coverageChartRef, riskPieRef, dueBarRef, locationBarRef],
+  () => {
+    if (riskReport.value || coverageReport.value || trendReport.value) {
+      void nextTick().then(() => drawAllCharts());
+    }
+  },
+);
+
 onMounted(() => {
   void loadAll();
 });
