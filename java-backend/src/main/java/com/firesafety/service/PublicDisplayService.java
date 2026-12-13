@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -111,16 +112,18 @@ public class PublicDisplayService {
             }
         }
 
+        Map<Long, Set<String>> locationCategories = new HashMap<>();
         jdbc.query("""
-                SELECT BTRIM(l.building) AS building, s.category, COUNT(*) AS amount
+                SELECT BTRIM(l.building) AS building, s.location_id, s.category, COUNT(*) AS amount
                 FROM facility_system s JOIN placement_location l ON l.id=s.location_id
                 WHERE l.deleted=0 AND NULLIF(BTRIM(l.building),'') IS NOT NULL
-                GROUP BY BTRIM(l.building), s.category
+                GROUP BY BTRIM(l.building), s.location_id, s.category
                 """, row -> {
+            FacilityCategory category = FacilityCategory.fromCode(row.getString("category"));
+            String code = category == null ? FacilityCategory.OTHER.code() : category.code();
+            locationCategories.computeIfAbsent(row.getLong("location_id"), ignored -> new LinkedHashSet<>()).add(code);
             MutableBuilding building = byName.get(row.getString("building"));
             if (building != null) {
-                FacilityCategory category = FacilityCategory.fromCode(row.getString("category"));
-                String code = category == null ? FacilityCategory.OTHER.code() : category.code();
                 building.facilities.merge(code, row.getLong("amount"), Long::sum);
             }
         });
@@ -173,7 +176,9 @@ public class PublicDisplayService {
                 FROM facility_case_impact impact JOIN facility_case c ON c.id=impact.case_id
                 WHERE impact.status <> 'RESTORED' AND c.status NOT IN ('CLOSED','CANCELLED')
                 """, Long.class);
-        List<BuildingMetrics> buildings = byName.values().stream().map(MutableBuilding::snapshot).toList();
+        List<BuildingMetrics> buildings = byName.values().stream()
+                .map(item -> item.snapshot(locationCategories))
+                .toList();
         long facilitySystems = buildings.stream().mapToLong(BuildingMetrics::facilitySystems).sum();
         long inspected = buildings.stream().mapToLong(item -> item.inspection().completed()).sum();
         long due = buildings.stream().mapToLong(item -> item.inspection().pending()).sum();
@@ -208,12 +213,13 @@ public class PublicDisplayService {
             }
         }
 
-        private MarkerStatus snapshot() {
+        private MarkerStatus snapshot(Map<Long, Set<String>> locationCategories) {
             String status = abnormal > 0 ? "abnormal"
                     : overdue > 0 ? "overdue"
                     : dueSoon > 0 ? "dueSoon"
                     : "normal";
-            return new MarkerStatus(locationId, status, total, normal, dueSoon, overdue, abnormal);
+            List<String> categories = List.copyOf(locationCategories.getOrDefault(locationId, Set.of()));
+            return new MarkerStatus(locationId, status, total, normal, dueSoon, overdue, abnormal, categories);
         }
     }
 
@@ -235,9 +241,9 @@ public class PublicDisplayService {
             markers.computeIfAbsent(locationId, MutableMarker::new).add(state);
         }
 
-        private FloorMetrics snapshot() {
+        private FloorMetrics snapshot(Map<Long, Set<String>> locationCategories) {
             return new FloorMetrics(floor, total, normal, dueSoon, overdue, abnormal,
-                    markers.values().stream().map(MutableMarker::snapshot).toList());
+                    markers.values().stream().map(item -> item.snapshot(locationCategories)).toList());
         }
     }
 
@@ -254,7 +260,7 @@ public class PublicDisplayService {
             floors.computeIfAbsent(floor, MutableFloor::new).add(locationId, state);
         }
 
-        private BuildingMetrics snapshot() {
+        private BuildingMetrics snapshot(Map<Long, Set<String>> locationCategories) {
             long pending = due.stream().filter(item -> !completed.contains(item)).count();
             List<FacilityCount> categories = FacilityCategory.options().stream()
                     .filter(option -> facilities.getOrDefault(option.code(), 0L) > 0)
@@ -262,7 +268,7 @@ public class PublicDisplayService {
                     .toList();
             return new BuildingMetrics(key, facilities.values().stream().mapToLong(Long::longValue).sum(),
                     categories, new InspectionProgress(completed.size(), pending),
-                    floors.values().stream().map(MutableFloor::snapshot).toList());
+                    floors.values().stream().map(item -> item.snapshot(locationCategories)).toList());
         }
     }
 
@@ -279,7 +285,7 @@ public class PublicDisplayService {
     public record CampusMetrics(long buildingCount, long facilitySystems, long unresolvedAreas,
                                 InspectionProgress inspection) {}
     public record MarkerStatus(long locationId, String status, long total, long normal, long dueSoon,
-                               long overdue, long abnormal) {}
+                               long overdue, long abnormal, List<String> facilityCategories) {}
     public record FloorMetrics(String floor, long total, long normal, long dueSoon, long overdue, long abnormal,
                                List<MarkerStatus> markers) {}
     public record BuildingMetrics(String key, long facilitySystems, List<FacilityCount> categories,

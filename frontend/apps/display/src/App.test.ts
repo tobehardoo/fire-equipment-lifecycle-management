@@ -3,29 +3,62 @@ import { afterEach, expect, it, vi } from "vitest";
 import App from "./App.vue";
 import * as api from "./api";
 
-vi.mock("./CampusScene.vue", () => ({ default: { template: '<button data-test="scene-building" @click="$emit(\'select\', \'甲楼\')">在场景中选择甲楼</button>' } }));
-vi.mock("./PublishedScene.vue", () => ({ default: { template: '<button data-test="published-building" @click="$emit(\'select\', \'甲楼\')">在模型中选择甲楼</button>' } }));
-vi.mock("./FloorScene.vue", () => ({ default: { props: ["floor", "statuses"], template: '<div data-test="floor-scene">{{ floor.building }}-{{ floor.floor }}</div>' } }));
+vi.mock("./CampusScene.vue", () => ({
+  default: {
+    props: ["buildings", "selectedKey", "overlayMode", "buildingOverlays", "hasFacilityFilter"],
+    template: '<button data-test="scene-building" :data-overlay="overlayMode" :data-filtered="String(hasFacilityFilter)" @click="$emit(\'select\', \'甲楼\')">在场景中选择甲楼</button>',
+  },
+}));
+vi.mock("./PublishedScene.vue", () => ({
+  default: {
+    props: ["model", "selectedKey", "overlayMode", "buildingOverlays", "hasFacilityFilter"],
+    template: '<button data-test="published-building" :data-overlay="overlayMode" @click="$emit(\'select\', \'甲楼\')">在模型中选择甲楼</button>',
+  },
+}));
+vi.mock("./FloorScene.vue", () => ({
+  default: {
+    props: ["floor", "statuses", "selectedLocationId", "facilityFilter"],
+    template: '<button data-test="floor-scene" :data-filter="(facilityFilter || []).join(\',\')" @click="$emit(\'selectMarker\', 101)">{{ floor.building }}-{{ floor.floor }}</button>',
+  },
+}));
 vi.mock("./api", () => ({ getScene: vi.fn(), getMetrics: vi.fn() }));
 
 const sampleScene: api.DisplayScene = {
-  source: "sample", version: "sample-v1", buildings: [
+  source: "sample",
+  version: "sample-v1",
+  buildings: [
     { key: "甲楼", label: "甲楼", x: -9, z: 0, width: 8, depth: 8, height: 16 },
     { key: "乙楼", label: "乙楼", x: 9, z: 0, width: 8, depth: 8, height: 12 },
-  ], model: null,
+  ],
+  model: null,
 };
+
 const sampleMetrics: api.DisplayMetrics = {
   updatedAt: "2026-12-03T10:00:00+08:00",
   campus: { buildingCount: 2, facilitySystems: 3, unresolvedAreas: 1, inspection: { completed: 1, pending: 1 } },
   buildings: [
-    { key: "甲楼", facilitySystems: 2, categories: [{ code: "fire_alarm", label: "火灾自动报警", count: 2 }], inspection: { completed: 0, pending: 1 } },
-    { key: "乙楼", facilitySystems: 1, categories: [{ code: "other", label: "其他设施", count: 1 }], inspection: { completed: 1, pending: 0 } },
+    {
+      key: "甲楼",
+      facilitySystems: 2,
+      categories: [{ code: "fire_alarm", label: "火灾自动报警", count: 2 }],
+      inspection: { completed: 0, pending: 1 },
+    },
+    {
+      key: "乙楼",
+      facilitySystems: 1,
+      categories: [{ code: "other", label: "其他设施", count: 1 }],
+      inspection: { completed: 1, pending: 0 },
+    },
   ],
 };
 
+function railButton(view: ReturnType<typeof mount>, label: string) {
+  return view.findAll("button.rail-btn").find((button) => button.text().includes(label))!;
+}
+
 afterEach(() => vi.resetAllMocks());
 
-it("uses public summaries for building selection and keeps last data visible on refresh failure", async () => {
+it("uses public summaries for 3D building selection and keeps last data visible on refresh failure", async () => {
   vi.mocked(api.getScene).mockResolvedValue(sampleScene);
   vi.mocked(api.getMetrics).mockResolvedValueOnce(sampleMetrics).mockRejectedValueOnce(new Error("网络中断"));
   const view = mount(App);
@@ -34,7 +67,9 @@ it("uses public summaries for building selection and keeps last data visible on 
     expect(view.text()).toContain("未解除影响区域");
     expect(view.text()).toContain("1处");
     await vi.waitFor(() => expect(view.find('[data-test="scene-building"]').exists()).toBe(true));
+    // Clicking building in 3D auto-opens left drawer with building metrics
     await view.get('[data-test="scene-building"]').trigger("click");
+    expect(view.find(".detail-panel").exists()).toBe(true);
     expect(view.text()).toContain("火灾自动报警");
     expect(view.text()).toContain("待巡检 1 项");
     const refresh = view.findAll("button").find((button) => button.text().includes("刷新数据"));
@@ -54,16 +89,22 @@ it("shows a clear empty state when no buildings exist", async () => {
   try {
     await flushPromises();
     expect(view.text()).toContain("尚无已登记楼栋");
-    expect(view.text()).toContain("没有可展示的楼栋");
   } finally {
     view.unmount();
   }
 });
 
 it("uses the published model renderer and preserves building selection", async () => {
-  vi.mocked(api.getScene).mockResolvedValue({ ...sampleScene, source: "published", version: "release-7",
-    model: { sceneType: "campus", modelUrl: "/api/public-display/model?publicationId=7",
-      bindings: [{ building: "甲楼", nodeIndex: 0, x: -9, y: 0, z: 0, rotationY: 0, scale: 1 }] } });
+  vi.mocked(api.getScene).mockResolvedValue({
+    ...sampleScene,
+    source: "published",
+    version: "release-7",
+    model: {
+      sceneType: "campus",
+      modelUrl: "/api/public-display/model?publicationId=7",
+      bindings: [{ building: "甲楼", nodeIndex: 0, x: -9, y: 0, z: 0, rotationY: 0, scale: 1 }],
+    },
+  });
   vi.mocked(api.getMetrics).mockResolvedValue(sampleMetrics);
   const view = mount(App);
   try {
@@ -73,7 +114,9 @@ it("uses the published model renderer and preserves building selection", async (
     await vi.waitFor(() => expect(view.find('[data-test="published-building"]').exists()).toBe(true));
     await view.get('[data-test="published-building"]').trigger("click");
     expect(view.text()).toContain("火灾自动报警");
-  } finally { view.unmount(); }
+  } finally {
+    view.unmount();
+  }
 });
 
 it("keeps a scene failure visible even when metrics succeed, then recovers on retry", async () => {
@@ -102,6 +145,7 @@ it("does not report campus totals as building data while the metrics snapshot is
   const view = mount(App);
   try {
     await flushPromises();
+    await railButton(view, "楼栋索引").trigger("click");
     const second = view.findAll("button.building-button")[1];
     expect(second.text()).toContain("数据待同步");
     await second.trigger("click");
@@ -124,10 +168,12 @@ it("does not report campus totals as building data while the metrics snapshot is
 it("does not replace newer results with an older response from the same endpoint", async () => {
   let resolveOlderMetrics!: (data: api.DisplayMetrics) => void;
   let resolveOlderScene!: (data: api.DisplayScene) => void;
-  vi.mocked(api.getScene).mockResolvedValueOnce(sampleScene)
+  vi.mocked(api.getScene)
+    .mockResolvedValueOnce(sampleScene)
     .mockImplementationOnce(() => new Promise((resolve) => { resolveOlderScene = resolve; }))
     .mockResolvedValueOnce({ ...sampleScene, version: "sample-new" });
-  vi.mocked(api.getMetrics).mockResolvedValueOnce(sampleMetrics)
+  vi.mocked(api.getMetrics)
+    .mockResolvedValueOnce(sampleMetrics)
     .mockImplementationOnce(() => new Promise((resolve) => { resolveOlderMetrics = resolve; }))
     .mockResolvedValueOnce({ ...sampleMetrics, campus: { ...sampleMetrics.campus, facilitySystems: 9 } });
   const view = mount(App);
@@ -137,6 +183,7 @@ it("does not replace newer results with an older response from the same endpoint
     await refresh.trigger("click");
     await refresh.trigger("click");
     await flushPromises();
+    await railButton(view, "楼栋索引").trigger("click");
     const detail = view.get(".detail-panel");
     expect(view.text()).toContain("sample-new");
     expect(detail.text()).toContain("9 套");
@@ -150,7 +197,7 @@ it("does not replace newer results with an older response from the same endpoint
   }
 });
 
-it("supports drilling from building into floor markers and returning to building/campus overview", async () => {
+it("supports mutually exclusive risk/inspection overlays and additive facility filtering across campus and floor", async () => {
   vi.mocked(api.getScene).mockResolvedValue({
     ...sampleScene,
     source: "published",
@@ -166,14 +213,10 @@ it("supports drilling from building into floor markers and returning to building
         floor: "1F",
         label: "一层",
         modelUrl: "/api/public-display/floor-model?publicationId=10&building=%E7%94%B2%E6%A5%BC&floor=1F",
-        markers: [{ locationId: 101, label: "东门消火栓", area: "东区", x: 1, y: 0, z: 2 }],
-      },
-      {
-        building: "甲楼",
-        floor: "2F",
-        label: "二层",
-        modelUrl: null,
-        markers: [{ locationId: 102, label: "配电间", area: "西区", x: -2, y: 0, z: 1 }],
+        markers: [
+          { locationId: 101, label: "东门消火栓", area: "东区", x: 1, y: 0, z: 2 },
+          { locationId: 103, label: "西门警铃", area: "西区", x: -1, y: 0, z: 1 },
+        ],
       },
     ],
   });
@@ -185,21 +228,15 @@ it("supports drilling from building into floor markers and returning to building
         floors: [
           {
             floor: "1F",
-            total: 2,
-            normal: 1,
+            total: 3,
+            normal: 2,
             dueSoon: 0,
             overdue: 1,
             abnormal: 0,
-            markers: [{ locationId: 101, status: "overdue", total: 2, normal: 1, dueSoon: 0, overdue: 1, abnormal: 0 }],
-          },
-          {
-            floor: "2F",
-            total: 1,
-            normal: 1,
-            dueSoon: 0,
-            overdue: 0,
-            abnormal: 0,
-            markers: [{ locationId: 102, status: "normal", total: 1, normal: 1, dueSoon: 0, overdue: 0, abnormal: 0 }],
+            markers: [
+              { locationId: 101, status: "overdue", total: 2, normal: 1, dueSoon: 0, overdue: 1, abnormal: 0, facilityCategories: ["hydrant"] },
+              { locationId: 103, status: "normal", total: 1, normal: 1, dueSoon: 0, overdue: 0, abnormal: 0, facilityCategories: ["fire_alarm"] },
+            ],
           },
         ],
       },
@@ -210,14 +247,39 @@ it("supports drilling from building into floor markers and returning to building
   try {
     await flushPromises();
     await vi.waitFor(() => expect(view.find('[data-test="published-building"]').exists()).toBe(true));
+
+    // Toggle risk overlay
+    await railButton(view, "风险着色").trigger("click");
+    expect(view.get('[data-test="published-building"]').attributes("data-overlay")).toBe("risk");
+    expect(view.text()).toContain("风险着色态势");
+
+    // Switching to inspection overlay replaces risk (mutually exclusive)
+    await railButton(view, "巡检进度").trigger("click");
+    expect(view.get('[data-test="published-building"]').attributes("data-overlay")).toBe("inspection");
+    expect(view.text()).toContain("待检楼栋");
+
+    // Open facility filter and select 火灾自动报警
+    await railButton(view, "设施筛选").trigger("click");
+    const alarmChip = view.findAll("button.filter-chip").find((b) => b.text().includes("火灾自动报警"))!;
+    await alarmChip.trigger("click");
+    expect(view.text()).toContain("设施：火灾自动报警 ×");
+
+    // Drill into 甲楼 -> 1F and verify marker filtering + bidirectional marker click
     await view.get('[data-test="published-building"]').trigger("click");
-    expect(view.text()).toContain("楼层点位下钻");
+    await railButton(view, "楼层下钻").trigger("click");
     const floorBtn = view.findAll("button.floor-pill").find((b) => b.text().includes("一层"))!;
     await floorBtn.trigger("click");
     await vi.waitFor(() => expect(view.find('[data-test="floor-scene"]').exists()).toBe(true));
-    expect(view.get('[data-test="floor-scene"]').text()).toBe("甲楼-1F");
-    expect(view.text()).toContain("东门消火栓");
-    expect(view.text()).toContain("超期");
+    expect(view.get('[data-test="floor-scene"]').attributes("data-filter")).toBe("fire_alarm");
+    expect(view.text()).toContain("西门警铃");
+    expect(view.text()).not.toContain("东门消火栓");
+
+    // Clicking marker in 3D opens popover
+    await view.get('[data-test="floor-scene"]').trigger("click");
+    expect(view.find(".marker-popover").exists()).toBe(true);
+    expect(view.get(".marker-popover").text()).toContain("东门消火栓");
+
+    // Return to building & campus overview
     const backBuilding = view.findAll("button").find((b) => b.text().includes("返回楼栋全景"))!;
     await backBuilding.trigger("click");
     expect(view.find('[data-test="floor-scene"]').exists()).toBe(false);

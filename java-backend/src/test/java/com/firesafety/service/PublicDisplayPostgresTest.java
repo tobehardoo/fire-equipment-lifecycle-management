@@ -89,7 +89,7 @@ class PublicDisplayPostgresTest {
                 .andExpect(jsonPath("$.data.campus.inspection.completed").value(1))
                 .andExpect(jsonPath("$.data.campus.inspection.pending").value(1))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(metrics).contains("fire_alarm", "火灾自动报警", "other")
+        assertThat(metrics).contains("fire_alarm", "火灾自动报警", "other", "facilityCategories")
                 .doesNotContain("隐藏人员", "隐藏故障描述", "隐藏区域", "E-A-" + suffix,
                         "A-" + suffix, "reporter-");
         mvc.perform(get("/api/facilities")).andExpect(status().isUnauthorized());

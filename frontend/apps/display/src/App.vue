@@ -5,19 +5,48 @@ import {
   getScene,
   type DisplayMetrics,
   type DisplayScene,
+  type MarkerRiskStatus,
 } from "./api";
+import {
+  RISK_META,
+  aggregateCampusRisk,
+  collectFacilityOptions,
+  summarizeBuildingOverlay,
+  type BuildingOverlayState,
+  type OverlayMode,
+} from "./displayState";
+
+type LeftDrawer = "buildings" | "floors" | null;
+type RightDrawer = "risk" | "inspection" | "facility" | null;
 
 // Public status and the building list must not wait for WebGL code.
 const sceneModuleOptions = {
   delay: 0,
   timeout: 20_000,
-  loadingComponent: { render: () => h("p", { class: "scene-module-status", role: "status" }, "正在加载三维场景…") },
-  errorComponent: { render: () => h("p", { class: "scene-module-status", role: "status" },
-    "三维场景未能加载。仍可从楼栋索引查看数据，刷新页面可重试。") },
+  loadingComponent: {
+    render: () => h("p", { class: "scene-module-status", role: "status" }, "正在加载三维场景…"),
+  },
+  errorComponent: {
+    render: () =>
+      h(
+        "p",
+        { class: "scene-module-status", role: "status" },
+        "三维场景未能加载。仍可通过两侧功能面板查看公开数据，刷新页面可重试。",
+      ),
+  },
 };
-const CampusScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./CampusScene.vue")).default });
-const PublishedScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./PublishedScene.vue")).default });
-const FloorScene = defineAsyncComponent({ ...sceneModuleOptions, loader: async () => (await import("./FloorScene.vue")).default });
+const CampusScene = defineAsyncComponent({
+  ...sceneModuleOptions,
+  loader: async () => (await import("./CampusScene.vue")).default,
+});
+const PublishedScene = defineAsyncComponent({
+  ...sceneModuleOptions,
+  loader: async () => (await import("./PublishedScene.vue")).default,
+});
+const FloorScene = defineAsyncComponent({
+  ...sceneModuleOptions,
+  loader: async () => (await import("./FloorScene.vue")).default,
+});
 
 const scene = ref<DisplayScene | null>(null);
 const metrics = ref<DisplayMetrics | null>(null);
@@ -28,6 +57,12 @@ const autoTour = ref(true);
 const loading = ref(true);
 const sceneError = ref("");
 const metricsError = ref("");
+
+const activeLeftDrawer = ref<LeftDrawer>(null);
+const activeRightDrawer = ref<RightDrawer>(null);
+const overlayMode = ref<OverlayMode>("none");
+const facilityFilter = ref<string[]>([]);
+
 let metricsTimer: number | undefined;
 let sceneTimer: number | undefined;
 let tourTimer: number | undefined;
@@ -58,29 +93,79 @@ const selectedFloorMetrics = computed(() => {
 const floorMarkerStatuses = computed(() =>
   new Map((selectedFloorMetrics.value?.markers ?? []).map((item) => [item.locationId, item])),
 );
-const inspection = computed(
-  () => selectedScene.value ? selectedMetrics.value?.inspection : metrics.value?.campus.inspection,
+const visibleFloorMarkers = computed(() => {
+  const markers = selectedFloor.value?.markers ?? [];
+  if (facilityFilter.value.length === 0) return markers;
+  return markers.filter((marker) => {
+    const categories = floorMarkerStatuses.value.get(marker.locationId)?.facilityCategories ?? [];
+    return categories.some((code) => facilityFilter.value.includes(code));
+  });
+});
+const selectedMarker = computed(() =>
+  selectedFloor.value?.markers.find((item) => item.locationId === selectedMarkerId.value) ?? null,
+);
+const selectedMarkerStatus = computed(() =>
+  selectedMarker.value ? floorMarkerStatuses.value.get(selectedMarker.value.locationId) : undefined,
+);
+
+const buildingOverlays = computed<Record<string, BuildingOverlayState>>(() => {
+  const result: Record<string, BuildingOverlayState> = {};
+  for (const building of scene.value?.buildings ?? []) {
+    result[building.key] = summarizeBuildingOverlay(
+      building.key,
+      buildingMetrics.value.get(building.key),
+      facilityFilter.value,
+    );
+  }
+  return result;
+});
+
+const campusRisk = computed(() => aggregateCampusRisk(metrics.value?.buildings ?? []));
+const facilityOptions = computed(() => collectFacilityOptions(metrics.value?.buildings ?? []));
+
+const inspection = computed(() =>
+  selectedScene.value ? selectedMetrics.value?.inspection : metrics.value?.campus.inspection,
 );
 const inspectionTotal = computed(
   () => (inspection.value?.completed ?? 0) + (inspection.value?.pending ?? 0),
 );
 const inspectionPercent = computed(() =>
   inspectionTotal.value
-    ? Math.round(
-        ((inspection.value?.completed ?? 0) / inspectionTotal.value) * 100,
-      )
+    ? Math.round(((inspection.value?.completed ?? 0) / inspectionTotal.value) * 100)
     : 0,
 );
+const pendingBuildings = computed(() =>
+  (scene.value?.buildings ?? [])
+    .map((building) => ({
+      key: building.key,
+      label: building.label,
+      overlay: buildingOverlays.value[building.key],
+    }))
+    .filter((item) => (item.overlay?.pendingCount ?? 0) > 0)
+    .sort((a, b) => (b.overlay?.pendingCount ?? 0) - (a.overlay?.pendingCount ?? 0)),
+);
+const riskRankedBuildings = computed(() => {
+  const weight: Record<MarkerRiskStatus, number> = { abnormal: 4, overdue: 3, dueSoon: 2, normal: 1 };
+  return (scene.value?.buildings ?? [])
+    .map((building) => ({
+      key: building.key,
+      label: building.label,
+      overlay: buildingOverlays.value[building.key],
+    }))
+    .sort((a, b) => {
+      const wa = weight[a.overlay?.riskLevel ?? "normal"];
+      const wb = weight[b.overlay?.riskLevel ?? "normal"];
+      if (wb !== wa) return wb - wa;
+      return (b.overlay?.risk.total ?? 0) - (a.overlay?.risk.total ?? 0);
+    });
+});
+
 const updatedAt = computed(() =>
   metrics.value?.updatedAt
-    ? new Date(metrics.value.updatedAt).toLocaleString("zh-CN", {
-        hour12: false,
-      })
+    ? new Date(metrics.value.updatedAt).toLocaleString("zh-CN", { hour12: false })
     : "—",
 );
-const error = computed(() =>
-  [sceneError.value, metricsError.value].filter(Boolean).join("；"),
-);
+const error = computed(() => [sceneError.value, metricsError.value].filter(Boolean).join("；"));
 
 function refreshInOrder<T>(
   read: (signal?: AbortSignal) => Promise<T>,
@@ -109,18 +194,24 @@ function refreshInOrder<T>(
 
 // An older response may update the UI while a newer request is pending,
 // but cannot overwrite a newer result that already settled.
-const refreshMetrics = refreshInOrder(getMetrics,
+const refreshMetrics = refreshInOrder(
+  getMetrics,
   (next) => { metrics.value = next; },
-  (message) => { metricsError.value = message; }, "数据刷新失败",
+  (message) => { metricsError.value = message; },
+  "数据刷新失败",
 );
-const refreshScene = refreshInOrder(getScene,
+const refreshScene = refreshInOrder(
+  getScene,
   (next) => {
     scene.value = next;
     if (selectedKey.value && !next.buildings.some((item) => item.key === selectedKey.value)) {
       selectedKey.value = null;
+      selectedFloorKey.value = null;
+      selectedMarkerId.value = null;
     }
   },
-  (message) => { sceneError.value = message; }, "场景加载失败",
+  (message) => { sceneError.value = message; },
+  "场景加载失败",
 );
 
 async function reload() {
@@ -132,17 +223,27 @@ async function reload() {
   }
 }
 
-function select(key: string) {
+function selectBuilding(key: string, fromUser = true) {
   selectedKey.value = key;
   selectedFloorKey.value = null;
   selectedMarkerId.value = null;
-  autoTour.value = false;
+  if (fromUser) {
+    autoTour.value = false;
+    activeLeftDrawer.value = "buildings";
+  }
 }
 
 function selectFloor(floor: string | null) {
   selectedFloorKey.value = floor;
   selectedMarkerId.value = null;
   autoTour.value = false;
+  if (floor) activeLeftDrawer.value = "floors";
+}
+
+function selectMarker(locationId: number) {
+  selectedMarkerId.value = locationId;
+  autoTour.value = false;
+  activeLeftDrawer.value = "floors";
 }
 
 function returnToOverview() {
@@ -152,11 +253,54 @@ function returnToOverview() {
   autoTour.value = false;
 }
 
+function toggleLeftDrawer(drawer: Exclude<LeftDrawer, null>) {
+  activeLeftDrawer.value = activeLeftDrawer.value === drawer ? null : drawer;
+}
+
+function toggleOverlayMode(mode: Exclude<OverlayMode, "none">) {
+  autoTour.value = false;
+  if (overlayMode.value === mode && activeRightDrawer.value === mode) {
+    overlayMode.value = "none";
+    activeRightDrawer.value = null;
+  } else {
+    overlayMode.value = mode;
+    activeRightDrawer.value = mode;
+  }
+}
+
+function toggleFacilityDrawer() {
+  activeRightDrawer.value = activeRightDrawer.value === "facility" ? null : "facility";
+}
+
+function toggleFacilityCategory(code: string) {
+  autoTour.value = false;
+  if (facilityFilter.value.includes(code)) {
+    facilityFilter.value = facilityFilter.value.filter((item) => item !== code);
+  } else {
+    facilityFilter.value = [...facilityFilter.value, code];
+  }
+}
+
+function clearFacilityFilter() {
+  facilityFilter.value = [];
+}
+
 function statusLabel(status: string | undefined): string {
-  if (status === "abnormal") return "异常";
-  if (status === "overdue") return "超期";
-  if (status === "dueSoon") return "临期";
-  return "正常";
+  if (status === "abnormal") return RISK_META.abnormal.label;
+  if (status === "overdue") return RISK_META.overdue.label;
+  if (status === "dueSoon") return RISK_META.dueSoon.label;
+  return RISK_META.normal.label;
+}
+
+function statusBadge(status: string | undefined): string {
+  if (status === "abnormal") return RISK_META.abnormal.badge;
+  if (status === "overdue") return RISK_META.overdue.badge;
+  if (status === "dueSoon") return RISK_META.dueSoon.badge;
+  return RISK_META.normal.badge;
+}
+
+function facilityLabel(code: string): string {
+  return facilityOptions.value.find((item) => item.code === code)?.label ?? code;
 }
 
 function nextTour() {
@@ -190,42 +334,59 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="display-shell">
+    <!-- 顶部紧凑态势条 -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">✳</span>
+        <span class="brand-mark" aria-hidden="true">✳</span>
         <div>
-          <strong>消防安全态势</strong
-          ><span>FIRE SAFETY · CAMPUS OVERVIEW</span>
+          <strong>消防安全态势</strong>
+          <span>
+            {{ scene ? (scene.source === "published" ? "已发布模型" : "示例场景") : "公开大屏" }}
+            <template v-if="scene"> · {{ scene.version }}</template>
+          </span>
         </div>
       </div>
-      <div class="topbar-right">
-        <span class="live-dot"></span><span>公开展示</span
-        ><span class="separator"></span><time>{{ updatedAt }}</time>
-      </div>
-    </header>
 
-    <main class="dashboard">
-      <section class="intro">
-        <div>
-          <p class="eyebrow">园区总览 / 实时态势</p>
-          <h1>看见每一栋楼的安全状态<span>.</span></h1>
-          <p class="subtitle">楼栋级消防设施与今日巡检进度 · 园区三维场景</p>
+      <section v-if="metrics" class="kpi-strip" aria-label="园区汇总">
+        <div class="kpi-pill">
+          <span>楼栋</span>
+          <strong>{{ metrics.campus.buildingCount }}<small>栋</small></strong>
         </div>
-        <div class="intro-actions">
-          <button type="button" class="ghost-button" @click="reload">
-            ↻ 刷新数据</button
-          ><button
-            type="button"
-            class="accent-button"
-            :aria-pressed="autoTour"
-            @click="toggleTour"
-          >
-            {{ autoTour ? "Ⅱ 暂停轮播" : "▶ 开始轮播" }}
-          </button>
+        <div class="kpi-pill">
+          <span>消防设施</span>
+          <strong>{{ metrics.campus.facilitySystems }}<small>套</small></strong>
+        </div>
+        <div class="kpi-pill">
+          <span>今日巡检</span>
+          <strong>
+            {{ metrics.campus.inspection.completed }}
+            <small>/ {{ metrics.campus.inspection.completed + metrics.campus.inspection.pending }}</small>
+          </strong>
+        </div>
+        <div class="kpi-pill warning">
+          <span>未解除影响区域</span>
+          <strong>{{ metrics.campus.unresolvedAreas }}<small>处</small></strong>
         </div>
       </section>
 
-      <div v-if="error" class="notice" role="alert">
+      <div class="topbar-actions">
+        <span class="live-indicator"><i class="live-dot"></i><time>{{ updatedAt }}</time></span>
+        <button
+          type="button"
+          class="hud-btn"
+          :class="{ active: autoTour }"
+          :aria-pressed="autoTour"
+          @click="toggleTour"
+        >
+          {{ autoTour ? "Ⅱ 暂停轮播" : "▶ 开始轮播" }}
+        </button>
+        <button type="button" class="hud-btn" @click="reload">↻ 刷新数据</button>
+      </div>
+    </header>
+
+    <!-- 全屏主舞台 -->
+    <main class="stage-viewport">
+      <div v-if="error" class="floating-notice" role="alert">
         {{
           scene && metrics
             ? "部分数据暂不可用，当前显示上次成功获取的结果。"
@@ -233,242 +394,471 @@ onBeforeUnmount(() => {
         }}
         {{ error }}
       </div>
-      <div v-if="loading" class="loading">正在读取园区公开数据…</div>
+      <div v-if="loading" class="floating-loading">正在读取园区公开数据…</div>
 
-      <template v-if="scene && metrics">
-        <section class="stat-row" aria-label="园区汇总">
-          <article class="stat-card">
-            <span>楼栋总数</span>
-            <div>
-              <strong>{{ metrics.campus.buildingCount }}</strong
-              ><small>栋</small>
-            </div>
-            <p>园区登记楼栋</p>
-          </article>
-          <article class="stat-card">
-            <span>消防设施系统</span>
-            <div>
-              <strong>{{ metrics.campus.facilitySystems }}</strong
-              ><small>套</small>
-            </div>
-            <p>按设施档案统计</p>
-          </article>
-          <article class="stat-card">
-            <span>今日巡检</span>
-            <div>
-              <strong>{{ metrics.campus.inspection.completed }}</strong
-              ><small
-                >/
-                {{
-                  metrics.campus.inspection.completed +
-                  metrics.campus.inspection.pending
-                }}</small
-              >
-            </div>
-            <p>已完成 / 今日应检</p>
-          </article>
-          <article class="stat-card warning">
-            <span>未解除影响区域</span>
-            <div>
-              <strong>{{ metrics.campus.unresolvedAreas }}</strong
-              ><small>处</small>
-            </div>
-            <p>仅展示园区总量</p>
-          </article>
-        </section>
+      <div v-if="scene && scene.buildings.length" class="scene-stage">
+        <FloorScene
+          v-if="selectedFloor"
+          :floor="selectedFloor"
+          :statuses="selectedFloorMetrics?.markers ?? []"
+          :selected-location-id="selectedMarkerId"
+          :facility-filter="facilityFilter"
+          @select-marker="selectMarker"
+        />
+        <PublishedScene
+          v-else-if="scene.model"
+          :model="scene.model"
+          :selected-key="selectedKey"
+          :overlay-mode="overlayMode"
+          :building-overlays="buildingOverlays"
+          :has-facility-filter="facilityFilter.length > 0"
+          @select="selectBuilding"
+        />
+        <CampusScene
+          v-else
+          :buildings="scene.buildings"
+          :selected-key="selectedKey"
+          :overlay-mode="overlayMode"
+          :building-overlays="buildingOverlays"
+          :has-facility-filter="facilityFilter.length > 0"
+          @select="selectBuilding"
+        />
+      </div>
+      <div v-else-if="scene && !scene.buildings.length" class="empty-scene">
+        尚无已登记楼栋。请在后台维护楼栋与设施档案。
+      </div>
 
-        <div class="content-grid">
-          <section class="scene-panel" aria-labelledby="scene-title">
-            <div class="panel-heading">
-              <div>
-                <p class="eyebrow">CAMPUS / 01</p>
-                <h2 id="scene-title">园区三维场景</h2>
-              </div>
-              <span class="scene-badge">{{ scene.source === "published" ? "已发布模型" : "示例场景" }}</span>
-            </div>
-            <div v-if="scene.buildings.length" class="scene-frame">
-              <FloorScene v-if="selectedFloor" :floor="selectedFloor"
-                :statuses="selectedFloorMetrics?.markers ?? []"
-                :selected-location-id="selectedMarkerId"
-                @select-marker="selectedMarkerId = $event" />
-              <PublishedScene v-else-if="scene.model" :model="scene.model"
-                :selected-key="selectedKey" @select="select" />
-              <CampusScene v-else
-                :buildings="scene.buildings"
-                :selected-key="selectedKey"
-                @select="select"
-              />
-              <div class="scene-caption">
-                {{ selectedFloor
-                  ? `${selectedFloor.building} · ${selectedFloor.label || selectedFloor.floor} 点位分布`
-                  : "点选场景中的楼栋或下方卡片，查看公开信息" }}
-              </div>
-              <div v-if="selectedKey" class="overview-actions">
-                <button
-                  v-if="selectedFloor"
-                  class="overview-button-inline"
-                  type="button"
-                  @click="selectFloor(null)"
-                >
-                  返回楼栋全景
-                </button>
-                <button
-                  class="overview-button-inline"
-                  type="button"
-                  @click="returnToOverview"
-                >
-                  返回全景 ↗
-                </button>
-              </div>
-            </div>
-            <div v-else class="empty-scene">
-              尚无已登记楼栋。请在后台维护楼栋与设施档案。
-            </div>
-            <div class="scene-footer">
-              <span>SCENE VERSION / {{ scene.version }}</span
-              ><span>数据每 15 秒刷新</span>
-            </div>
-          </section>
+      <!-- 3D 点位悬浮信息卡（楼层下钻点击点位时显示） -->
+      <div v-if="selectedFloor && selectedMarker" class="marker-popover" role="status">
+        <div class="popover-head">
+          <strong>{{ selectedMarker.label }}</strong>
+          <span :class="['status-tag', selectedMarkerStatus?.status ?? 'normal']">
+            {{ statusBadge(selectedMarkerStatus?.status) }} {{ statusLabel(selectedMarkerStatus?.status) }}
+          </span>
+        </div>
+        <p v-if="selectedMarker.area" class="popover-area">区域：{{ selectedMarker.area }}</p>
+        <p class="popover-counts">
+          正常 {{ selectedMarkerStatus?.normal ?? 0 }} ·
+          临期 {{ selectedMarkerStatus?.dueSoon ?? 0 }} ·
+          超期 {{ selectedMarkerStatus?.overdue ?? 0 }} ·
+          异常 {{ selectedMarkerStatus?.abnormal ?? 0 }}
+        </p>
+      </div>
 
-          <aside class="detail-panel" aria-label="楼栋与巡检信息">
-            <div class="panel-heading">
-              <div>
-                <p class="eyebrow">BUILDING / 02</p>
-                <h2>{{ selectedScene?.label || "园区概览" }}</h2>
-              </div>
-              <span class="detail-index">{{
-                selectedScene ? "楼栋视角" : "全景视角"
-              }}</span>
+      <!-- 左侧悬浮功能栏：空间导航 -->
+      <nav v-if="scene && metrics" class="side-rail left-rail" aria-label="空间导航">
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: !selectedKey }"
+          @click="returnToOverview"
+        >
+          <span class="rail-icon" aria-hidden="true">⌖</span>
+          <span>园区总览</span>
+        </button>
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: activeLeftDrawer === 'buildings' }"
+          :aria-expanded="activeLeftDrawer === 'buildings'"
+          @click="toggleLeftDrawer('buildings')"
+        >
+          <span class="rail-icon" aria-hidden="true">◫</span>
+          <span>楼栋索引</span>
+        </button>
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: activeLeftDrawer === 'floors' }"
+          :aria-expanded="activeLeftDrawer === 'floors'"
+          @click="toggleLeftDrawer('floors')"
+        >
+          <span class="rail-icon" aria-hidden="true">▤</span>
+          <span>楼层下钻</span>
+        </button>
+      </nav>
+
+      <!-- 左侧可展开半透明抽屉 -->
+      <aside
+        v-if="scene && metrics && activeLeftDrawer"
+        class="floating-drawer left-drawer detail-panel"
+        aria-label="楼栋与巡检信息"
+      >
+        <template v-if="activeLeftDrawer === 'buildings'">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">NAVIGATION / 01</p>
+              <h2>{{ selectedScene?.label || "园区概览" }}</h2>
             </div>
-            <p class="detail-intro">
-              {{
-                selectedScene
-                  ? "当前楼栋公开消防数据"
-                  : "选择楼栋，查看设施类别与巡检进度。"
-              }}
-            </p>
+            <button type="button" class="close-btn" aria-label="收起左侧面板" @click="activeLeftDrawer = null">×</button>
+          </div>
+
+          <div class="drawer-section">
             <p v-if="selectedScene && !selectedMetrics" class="no-categories" role="status">
               楼栋数据待同步，请稍候刷新。
             </p>
             <template v-else>
               <div class="progress-block">
                 <div class="progress-title">
-                  <span>今日巡检进度</span
-                  ><strong>{{ inspectionPercent }}%</strong>
+                  <span>今日巡检进度</span>
+                  <strong>{{ inspectionPercent }}%</strong>
                 </div>
                 <div class="progress-track">
                   <span :style="{ width: `${inspectionPercent}%` }"></span>
                 </div>
-                <p>
-                  已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检
-                  {{ inspection?.pending ?? 0 }} 项
-                </p>
+                <p>已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检 {{ inspection?.pending ?? 0 }} 项</p>
               </div>
+
               <div class="category-heading">
-                <span>设施类别</span
-                ><strong
-                  >{{
-                    selectedMetrics?.facilitySystems ??
-                    metrics.campus.facilitySystems
-                  }}
-                  <small>套</small></strong
-                >
+                <span>设施类别</span>
+                <strong>{{ selectedMetrics?.facilitySystems ?? metrics.campus.facilitySystems }} <small>套</small></strong>
               </div>
               <template v-if="selectedScene">
-                <ul
-                  v-if="selectedMetrics?.categories.length"
-                  class="category-list"
-                >
+                <ul v-if="selectedMetrics?.categories.length" class="category-list">
                   <li v-for="item in selectedMetrics.categories" :key="item.code">
-                    <span>{{ item.label }}</span
-                    ><strong>{{ item.count }}</strong>
+                    <span>{{ item.label }}</span>
+                    <strong>{{ item.count }}</strong>
                   </li>
                 </ul>
                 <p v-else class="no-categories">此楼栋暂无设施分类数据。</p>
-                <div v-if="buildingFloors.length" class="floor-drilldown">
-                  <div class="category-heading">
-                    <span>楼层点位下钻</span>
-                    <strong>{{ buildingFloors.length }} <small>层</small></strong>
-                  </div>
-                  <div class="floor-pills">
-                    <button
-                      v-for="fl in buildingFloors"
-                      :key="fl.floor"
-                      type="button"
-                      :class="['floor-pill', { active: selectedFloorKey === fl.floor }]"
-                      @click="selectFloor(fl.floor)"
-                    >
-                      {{ fl.label || fl.floor }}
-                    </button>
-                  </div>
-                  <div v-if="selectedFloor" class="floor-marker-summary">
-                    <p class="floor-counts">
-                      正常 {{ selectedFloorMetrics?.normal ?? 0 }} ·
-                      临期 {{ selectedFloorMetrics?.dueSoon ?? 0 }} ·
-                      超期 {{ selectedFloorMetrics?.overdue ?? 0 }} ·
-                      异常 {{ selectedFloorMetrics?.abnormal ?? 0 }}
-                    </p>
-                    <ul v-if="selectedFloor.markers.length" class="category-list">
-                      <li
-                        v-for="marker in selectedFloor.markers"
-                        :key="marker.locationId"
-                        :class="{ selected: selectedMarkerId === marker.locationId }"
-                      >
-                        <span>{{ marker.label }}<small v-if="marker.area"> · {{ marker.area }}</small></span>
-                        <strong :class="['status-tag', floorMarkerStatuses.get(marker.locationId)?.status ?? 'normal']">
-                          {{ statusLabel(floorMarkerStatuses.get(marker.locationId)?.status) }}
-                        </strong>
-                      </li>
-                    </ul>
-                    <p v-else class="no-categories">该楼层暂未绑定器材点位。</p>
-                  </div>
-                </div>
+                <button
+                  v-if="buildingFloors.length"
+                  type="button"
+                  class="drawer-action-btn"
+                  @click="activeLeftDrawer = 'floors'"
+                >
+                  查看楼层点位（{{ buildingFloors.length }} 层）→
+                </button>
               </template>
-              <p v-else class="no-categories">
-                设施分类按楼栋展示。请从场景或下方列表选择楼栋。
-              </p>
             </template>
-          </aside>
-        </div>
-
-        <section class="building-section">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">DIRECTORY / 03</p>
-              <h2>楼栋索引</h2>
-            </div>
-            <span>点击卡片切换视角</span>
           </div>
-          <div v-if="scene.buildings.length" class="building-list">
+
+          <div class="drawer-section">
+            <div class="category-heading">
+              <span>楼栋列表</span>
+              <strong>{{ scene.buildings.length }} <small>栋</small></strong>
+            </div>
+            <div v-if="scene.buildings.length" class="building-list">
+              <button
+                v-for="(building, index) in scene.buildings"
+                :key="building.key"
+                type="button"
+                class="building-button"
+                :class="{
+                  active: selectedKey === building.key,
+                  dimmed: facilityFilter.length > 0 && !buildingOverlays[building.key]?.matchesFacility,
+                }"
+                :aria-pressed="selectedKey === building.key"
+                @click="selectBuilding(building.key)"
+              >
+                <span class="building-number">{{ String(index + 1).padStart(2, "0") }}</span>
+                <span class="building-name">
+                  <strong>{{ building.label }}</strong>
+                  <small>
+                    {{
+                      buildingMetrics.has(building.key)
+                        ? `${buildingMetrics.get(building.key)?.facilitySystems} 套设施`
+                        : "数据待同步"
+                    }}
+                  </small>
+                </span>
+                <span
+                  v-if="buildingMetrics.has(building.key)"
+                  :class="['mini-risk', buildingOverlays[building.key]?.riskLevel ?? 'normal']"
+                >
+                  {{ statusBadge(buildingOverlays[building.key]?.riskLevel) }}
+                </span>
+              </button>
+            </div>
+            <p v-else class="no-categories">没有可展示的楼栋。</p>
+          </div>
+        </template>
+
+        <template v-else-if="activeLeftDrawer === 'floors'">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">FLOOR DRILLDOWN / 02</p>
+              <h2>{{ selectedScene ? `${selectedScene.label} · 楼层点位` : "楼层点位下钻" }}</h2>
+            </div>
+            <button type="button" class="close-btn" aria-label="收起楼层面板" @click="activeLeftDrawer = null">×</button>
+          </div>
+
+          <div v-if="!selectedScene" class="drawer-section">
+            <p class="no-categories">请先选择一栋楼，再切换楼层查看点位分布。</p>
+            <div class="building-list">
+              <button
+                v-for="building in scene.buildings"
+                :key="building.key"
+                type="button"
+                class="building-button"
+                @click="selectBuilding(building.key); activeLeftDrawer = 'floors'"
+              >
+                <strong>{{ building.label }}</strong>
+                <span>→</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="drawer-section">
+            <template v-if="buildingFloors.length">
+              <div class="floor-pills">
+                <button
+                  v-for="fl in buildingFloors"
+                  :key="fl.floor"
+                  type="button"
+                  :class="['floor-pill', { active: selectedFloorKey === fl.floor }]"
+                  @click="selectFloor(fl.floor)"
+                >
+                  {{ fl.label || fl.floor }}
+                </button>
+              </div>
+              <div v-if="selectedFloor" class="floor-marker-summary">
+                <p class="floor-counts">
+                  正常 {{ selectedFloorMetrics?.normal ?? 0 }} ·
+                  临期 {{ selectedFloorMetrics?.dueSoon ?? 0 }} ·
+                  超期 {{ selectedFloorMetrics?.overdue ?? 0 }} ·
+                  异常 {{ selectedFloorMetrics?.abnormal ?? 0 }}
+                </p>
+                <ul v-if="visibleFloorMarkers.length" class="category-list marker-list">
+                  <li
+                    v-for="marker in visibleFloorMarkers"
+                    :key="marker.locationId"
+                    :class="{ selected: selectedMarkerId === marker.locationId }"
+                    @click="selectMarker(marker.locationId)"
+                  >
+                    <span>{{ marker.label }}<small v-if="marker.area"> · {{ marker.area }}</small></span>
+                    <strong :class="['status-tag', floorMarkerStatuses.get(marker.locationId)?.status ?? 'normal']">
+                      {{ statusBadge(floorMarkerStatuses.get(marker.locationId)?.status) }}
+                      {{ statusLabel(floorMarkerStatuses.get(marker.locationId)?.status) }}
+                    </strong>
+                  </li>
+                </ul>
+                <p v-else class="no-categories">
+                  {{ facilityFilter.length ? "当前设施筛选条件下，该楼层无匹配点位。" : "该楼层暂未绑定器材点位。" }}
+                </p>
+              </div>
+              <p v-else class="no-categories">请选择上方楼层查看三维点位分布。</p>
+            </template>
+            <p v-else class="no-categories">该楼栋暂无楼层点位数据。</p>
+          </div>
+        </template>
+      </aside>
+
+      <!-- 右侧悬浮功能栏：业务图层 -->
+      <nav v-if="scene && metrics" class="side-rail right-rail" aria-label="业务图层">
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: overlayMode === 'risk' }"
+          :aria-pressed="overlayMode === 'risk'"
+          @click="toggleOverlayMode('risk')"
+        >
+          <span class="rail-icon" aria-hidden="true">◈</span>
+          <span>风险着色</span>
+        </button>
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: overlayMode === 'inspection' }"
+          :aria-pressed="overlayMode === 'inspection'"
+          @click="toggleOverlayMode('inspection')"
+        >
+          <span class="rail-icon" aria-hidden="true">✓</span>
+          <span>巡检进度</span>
+        </button>
+        <button
+          type="button"
+          class="rail-btn"
+          :class="{ active: activeRightDrawer === 'facility' || facilityFilter.length > 0 }"
+          :aria-expanded="activeRightDrawer === 'facility'"
+          @click="toggleFacilityDrawer"
+        >
+          <span class="rail-icon" aria-hidden="true">⧖</span>
+          <span>设施筛选</span>
+        </button>
+      </nav>
+
+      <!-- 右侧可展开半透明抽屉 -->
+      <aside
+        v-if="scene && metrics && activeRightDrawer"
+        class="floating-drawer right-drawer"
+        aria-label="图层与筛选详情"
+      >
+        <template v-if="activeRightDrawer === 'risk'">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">RISK LAYER / 01</p>
+              <h2>风险着色态势</h2>
+            </div>
+            <button type="button" class="close-btn" aria-label="收起风险面板" @click="activeRightDrawer = null">×</button>
+          </div>
+          <div class="drawer-section">
+            <div class="risk-grid">
+              <div class="risk-cell ok"><span>● 正常</span><strong>{{ campusRisk.normal }}</strong></div>
+              <div class="risk-cell soon"><span>▲ 临期</span><strong>{{ campusRisk.dueSoon }}</strong></div>
+              <div class="risk-cell over"><span>■ 超期</span><strong>{{ campusRisk.overdue }}</strong></div>
+              <div class="risk-cell abnormal"><span>◆ 异常</span><strong>{{ campusRisk.abnormal }}</strong></div>
+            </div>
+          </div>
+          <div class="drawer-section">
+            <div class="category-heading">
+              <span>楼栋风险排行</span>
+              <strong>{{ riskRankedBuildings.length }} <small>栋</small></strong>
+            </div>
+            <div class="building-list">
+              <button
+                v-for="item in riskRankedBuildings"
+                :key="item.key"
+                type="button"
+                class="building-button"
+                :class="{ active: selectedKey === item.key }"
+                @click="selectBuilding(item.key)"
+              >
+                <strong>{{ item.label }}</strong>
+                <span :class="['status-tag', item.overlay?.riskLevel ?? 'normal']">
+                  {{ statusBadge(item.overlay?.riskLevel) }} {{ statusLabel(item.overlay?.riskLevel) }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="activeRightDrawer === 'inspection'">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">INSPECTION / 02</p>
+              <h2>今日巡检进度</h2>
+            </div>
+            <button type="button" class="close-btn" aria-label="收起巡检面板" @click="activeRightDrawer = null">×</button>
+          </div>
+          <div class="drawer-section">
+            <div class="progress-block">
+              <div class="progress-title">
+                <span>{{ selectedScene ? selectedScene.label : "园区总进度" }}</span>
+                <strong>{{ inspectionPercent }}%</strong>
+              </div>
+              <div class="progress-track">
+                <span :style="{ width: `${inspectionPercent}%` }"></span>
+              </div>
+              <p>已完成 {{ inspection?.completed ?? 0 }} 项 · 待巡检 {{ inspection?.pending ?? 0 }} 项</p>
+            </div>
+          </div>
+          <div class="drawer-section">
+            <div class="category-heading">
+              <span>待检楼栋</span>
+              <strong>{{ pendingBuildings.length }} <small>栋</small></strong>
+            </div>
+            <div v-if="pendingBuildings.length" class="building-list">
+              <button
+                v-for="item in pendingBuildings"
+                :key="item.key"
+                type="button"
+                class="building-button"
+                :class="{ active: selectedKey === item.key }"
+                @click="selectBuilding(item.key)"
+              >
+                <strong>{{ item.label }}</strong>
+                <small>待检 {{ item.overlay?.pendingCount ?? 0 }} 项</small>
+              </button>
+            </div>
+            <p v-else class="no-categories">今日各楼栋暂无待检器材。</p>
+          </div>
+        </template>
+
+        <template v-else-if="activeRightDrawer === 'facility'">
+          <div class="drawer-header">
+            <div>
+              <p class="eyebrow">FACILITY FILTER / 03</p>
+              <h2>设施类别筛选</h2>
+            </div>
+            <button type="button" class="close-btn" aria-label="收起筛选面板" @click="activeRightDrawer = null">×</button>
+          </div>
+          <div class="drawer-section">
+            <p class="no-categories">可多选过滤：园区视角高亮包含该类设施的楼栋，楼层视角过滤匹配点位。</p>
+            <div v-if="facilityOptions.length" class="chip-grid">
+              <button
+                v-for="opt in facilityOptions"
+                :key="opt.code"
+                type="button"
+                class="filter-chip"
+                :class="{ active: facilityFilter.includes(opt.code) }"
+                :aria-pressed="facilityFilter.includes(opt.code)"
+                @click="toggleFacilityCategory(opt.code)"
+              >
+                <span>{{ opt.label }}</span>
+                <strong>{{ opt.count }}</strong>
+              </button>
+            </div>
+            <p v-else class="no-categories">暂无设施类别统计。</p>
             <button
-              v-for="(building, index) in scene.buildings"
-              :key="building.key"
+              v-if="facilityFilter.length"
               type="button"
-              :class="[
-                'building-button',
-                { active: selectedKey === building.key },
-              ]"
-              :aria-pressed="selectedKey === building.key"
-              @click="select(building.key)"
+              class="drawer-action-btn"
+              @click="clearFacilityFilter"
             >
-              <span class="building-number">{{
-                String(index + 1).padStart(2, "0")
-              }}</span
-              ><strong>{{ building.label }}</strong
-              ><small>{{
-                buildingMetrics.has(building.key)
-                  ? `${buildingMetrics.get(building.key)?.facilitySystems} 套设施`
-                  : "数据待同步"
-              }}</small><span class="arrow">↗</span>
+              清空设施筛选（{{ facilityFilter.length }}）
             </button>
           </div>
-          <p v-else class="no-categories">没有可展示的楼栋。</p>
-        </section>
-      </template>
+        </template>
+      </aside>
     </main>
-    <footer class="footer">
-      <span>消防器材全生命周期管理系统</span
-      ><span>公开数据视图 · 无人员与点位明细</span>
+
+    <!-- 底部层级面包屑与状态图例 -->
+    <footer class="bottom-hud">
+      <div class="breadcrumbs" aria-label="场景层级">
+        <button type="button" class="crumb-btn" @click="returnToOverview">园区全景</button>
+        <template v-if="selectedScene">
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <button type="button" class="crumb-btn" @click="selectFloor(null)">{{ selectedScene.label }}</button>
+        </template>
+        <template v-if="selectedFloor">
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="crumb-current">{{ selectedFloor.label || selectedFloor.floor }}</span>
+        </template>
+        <button
+          v-if="selectedFloor"
+          type="button"
+          class="overview-button-inline"
+          @click="selectFloor(null)"
+        >
+          返回楼栋全景
+        </button>
+        <button
+          v-if="selectedKey"
+          type="button"
+          class="overview-button-inline"
+          @click="returnToOverview"
+        >
+          返回全景 ↗
+        </button>
+      </div>
+
+      <div class="hud-chips">
+        <button
+          v-if="overlayMode !== 'none'"
+          type="button"
+          class="active-chip"
+          @click="overlayMode = 'none'"
+        >
+          图层：{{ overlayMode === "risk" ? "风险着色" : "巡检进度" }} ×
+        </button>
+        <button
+          v-for="code in facilityFilter"
+          :key="code"
+          type="button"
+          class="active-chip"
+          @click="toggleFacilityCategory(code)"
+        >
+          设施：{{ facilityLabel(code) }} ×
+        </button>
+      </div>
+
+      <div class="legend" aria-label="状态图例">
+        <span class="legend-item ok">● 正常</span>
+        <span class="legend-item soon">▲ 临期</span>
+        <span class="legend-item over">■ 超期</span>
+        <span class="legend-item abnormal">◆ 异常</span>
+      </div>
     </footer>
   </div>
 </template>

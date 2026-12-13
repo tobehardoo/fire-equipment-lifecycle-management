@@ -10,6 +10,7 @@ const props = defineProps<{
   floor: SceneFloor;
   statuses: MarkerStatus[];
   selectedLocationId: number | null;
+  facilityFilter?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -41,6 +42,14 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
 const statusByLocation = computed(() => new Map(props.statuses.map((item) => [item.locationId, item])));
+const visibleMarkers = computed(() => {
+  const active = props.facilityFilter ?? [];
+  if (active.length === 0) return props.floor.markers;
+  return props.floor.markers.filter((marker) => {
+    const categories = statusByLocation.value.get(marker.locationId)?.facilityCategories ?? [];
+    return categories.some((code) => active.includes(code));
+  });
+});
 const showSchematic = computed(() => !props.floor.modelUrl || Boolean(modelError.value));
 
 function markerColor(locationId: number) {
@@ -70,7 +79,7 @@ function rebuildMarkers() {
   const group = new THREE.Group();
   const radius = Math.max(0.28, span * 0.028);
   const geometry = new THREE.SphereGeometry(radius, 16, 12);
-  for (const marker of props.floor.markers) {
+  for (const marker of visibleMarkers.value) {
     const color = markerColor(marker.locationId).hex;
     const selected = marker.locationId === props.selectedLocationId;
     const material = new THREE.MeshStandardMaterial({
@@ -205,7 +214,7 @@ watch(() => props.floor.modelUrl, (next) => {
   if (next && !renderer) setupThree();
   void loadModel();
 });
-watch(() => [props.floor.markers, props.statuses, props.selectedLocationId], rebuildMarkers, { deep: true });
+watch(() => [props.floor.markers, props.statuses, props.selectedLocationId, props.facilityFilter], rebuildMarkers, { deep: true });
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
@@ -227,7 +236,7 @@ onBeforeUnmount(() => {
       <rect x="2" y="2" width="96" height="96" rx="4" fill="#0f172a" stroke="#334155" stroke-width="0.8" />
       <line x1="2" y1="50" x2="98" y2="50" stroke="#1e293b" stroke-width="0.5" stroke-dasharray="2 2" />
       <line x1="50" y1="2" x2="50" y2="98" stroke="#1e293b" stroke-width="0.5" stroke-dasharray="2 2" />
-      <g v-for="marker in floor.markers" :key="marker.locationId" style="cursor: pointer"
+      <g v-for="marker in visibleMarkers" :key="marker.locationId" style="cursor: pointer"
         @click="emit('selectMarker', marker.locationId)">
         <circle :cx="toSvgCoord(marker.x)" :cy="toSvgCoord(marker.z)"
           :r="marker.locationId === selectedLocationId ? 4 : 3"

@@ -6,8 +6,15 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildingFromObject, createModelComposition, disposeModelResources, markBoundNodes,
   type ModelComposition } from "@fe/scene3d";
 import type { PublishedModel } from "./api";
+import { RISK_META, prefersReducedMotion, type BuildingOverlayState, type OverlayMode } from "./displayState";
 
-const props = defineProps<{ model: PublishedModel; selectedKey: string | null }>();
+const props = defineProps<{
+  model: PublishedModel;
+  selectedKey: string | null;
+  overlayMode?: OverlayMode;
+  buildingOverlays?: Record<string, BuildingOverlayState>;
+  hasFacilityFilter?: boolean;
+}>();
 const emit = defineEmits<{ select: [key: string] }>();
 const host = ref<HTMLElement | null>(null);
 const loading = ref(true);
@@ -23,6 +30,8 @@ let frame = 0;
 let sequence = 0;
 let span = 50;
 let pointerDown: { x: number; y: number } | null = null;
+let flyLookAt: THREE.Vector3 | null = null;
+let flyCameraPos: THREE.Vector3 | null = null;
 const pointer = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
 function clearContent() {
@@ -32,20 +41,57 @@ function clearContent() {
   modelRoot = undefined;
 }
 
+function applyOverlays() {
+  if (!content) return;
+  content.select(props.selectedKey);
+  for (const [building, marker] of content.markers) {
+    const active = building === props.selectedKey;
+    const overlay = props.buildingOverlays?.[building];
+    const dimmed = Boolean(props.hasFacilityFilter && overlay && !overlay.matchesFacility);
+    const mat = marker.material as THREE.MeshStandardMaterial;
+    let color = active ? 0xffac63 : 0x47cbd0;
+    if (props.overlayMode === "risk" && overlay) {
+      color = RISK_META[overlay.riskLevel].hex;
+    } else if (props.overlayMode === "inspection" && overlay) {
+      color = overlay.hasPendingInspection ? 0xf0a464 : 0x3b5866;
+    }
+    mat.color.setHex(color);
+    mat.emissive.setHex(active ? 0x573014 : 0x174a4a);
+    mat.transparent = dimmed || (props.overlayMode === "inspection" && !overlay?.hasPendingInspection && !active);
+    mat.opacity = dimmed ? 0.24 : (mat.transparent ? 0.52 : 1);
+    marker.scale.setScalar(active ? 1.32 : (dimmed ? 0.78 : 1));
+    const label = marker.children[0];
+    if (label instanceof THREE.Sprite) {
+      label.material.opacity = dimmed ? 0.3 : 1;
+    }
+  }
+}
+
 function focus(key: string | null) {
   if (!camera || !controls) return;
   const binding = props.model.bindings.find((item) => item.building === key);
+  let nextLookAt: THREE.Vector3 | null = null;
+  let nextCamPos: THREE.Vector3 | null = null;
   if (binding) {
-    const at = new THREE.Vector3(binding.x, binding.y, binding.z);
-    controls.target.copy(at);
-    camera.position.copy(at).add(new THREE.Vector3(span * 0.45, span * 0.35, span * 0.5));
+    nextLookAt = new THREE.Vector3(binding.x, binding.y, binding.z);
+    nextCamPos = nextLookAt.clone().add(new THREE.Vector3(span * 0.45, span * 0.35, span * 0.5));
   } else if (content) {
-    const center = content.bounds.getCenter(new THREE.Vector3());
-    controls.target.copy(center);
-    camera.position.copy(center).add(new THREE.Vector3(span * 0.9, span * 0.75, span));
+    nextLookAt = content.bounds.getCenter(new THREE.Vector3());
+    nextCamPos = nextLookAt.clone().add(new THREE.Vector3(span * 0.9, span * 0.75, span));
   }
-  controls.update();
-  content?.select(key);
+  if (nextLookAt && nextCamPos) {
+    if (prefersReducedMotion()) {
+      flyLookAt = null;
+      flyCameraPos = null;
+      controls.target.copy(nextLookAt);
+      camera.position.copy(nextCamPos);
+      controls.update();
+    } else {
+      flyLookAt = nextLookAt;
+      flyCameraPos = nextCamPos;
+    }
+  }
+  applyOverlays();
 }
 
 async function load() {
@@ -94,11 +140,25 @@ function resize() {
 
 function animate() {
   frame = requestAnimationFrame(animate);
+  if (flyLookAt && flyCameraPos && camera && controls) {
+    controls.target.lerp(flyLookAt, 0.085);
+    camera.position.lerp(flyCameraPos, 0.085);
+    if (camera.position.distanceTo(flyCameraPos) < 0.08 && controls.target.distanceTo(flyLookAt) < 0.08) {
+      controls.target.copy(flyLookAt);
+      camera.position.copy(flyCameraPos);
+      flyLookAt = null;
+      flyCameraPos = null;
+    }
+  }
   controls?.update();
   if (scene && camera) renderer?.render(scene, camera);
 }
 
-function onPointerDown(event: PointerEvent) { pointerDown = { x: event.clientX, y: event.clientY }; }
+function onPointerDown(event: PointerEvent) {
+  flyLookAt = null;
+  flyCameraPos = null;
+  pointerDown = { x: event.clientX, y: event.clientY };
+}
 function onPointerUp(event: PointerEvent) {
   const start = pointerDown;
   pointerDown = null;
@@ -138,6 +198,7 @@ onMounted(() => {
 });
 watch(() => props.model.modelUrl, () => { void load(); });
 watch(() => props.selectedKey, focus);
+watch(() => [props.overlayMode, props.buildingOverlays, props.hasFacilityFilter], applyOverlays, { deep: true });
 onBeforeUnmount(() => {
   sequence++;
   cancelAnimationFrame(frame);

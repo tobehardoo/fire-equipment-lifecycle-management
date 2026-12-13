@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `/api/public-display/scene` | `source=sample/published`、`version`、楼栋索引；发布时含模型类型、绑定和版本化 URL | 前端每 60 秒读取 |
 | `/api/public-display/model?publicationId=…` | 只返回当前发布版本的 GLB 字节 | 随发布版本变化时读取 |
-| `/api/public-display/metrics` | `updatedAt`、园区汇总、楼栋级设施类别/数量与今日巡检 | 前端每 15 秒读取 |
+| `/api/public-display/metrics` | `updatedAt`、园区汇总、楼栋级设施类别/数量、今日巡检与楼层点位状态/设施分类代码 | 前端每 15 秒读取 |
 
 示例展示默认关闭；没有发布场景时，云端的场景与指标接口返回 404。`start_web.py` 的本地启动默认打开示例。发布后不依赖示例开关，场景和指标才可匿名读取。公开模型端点只接受当前发布 ID，旧 ID 返回 404。三个接口允许匿名 GET/HEAD，返回 `Cache-Control: no-store`。其它业务接口保持登录与权限检查。公开投影不返回点位编号、精确位置、人员、事项、审批或证据；发布绑定包含楼栋模型坐标，管理员发布前须确认这些坐标可以公开。园区只汇总未解除影响区域数量，不给出区域和楼栋定位。
 

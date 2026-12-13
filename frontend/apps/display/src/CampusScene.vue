@@ -2,10 +2,14 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import type { SceneBuilding } from "./api";
+import { RISK_META, prefersReducedMotion, type BuildingOverlayState, type OverlayMode } from "./displayState";
 
 const props = defineProps<{
   buildings: SceneBuilding[];
   selectedKey: string | null;
+  overlayMode?: OverlayMode;
+  buildingOverlays?: Record<string, BuildingOverlayState>;
+  hasFacilityFilter?: boolean;
 }>();
 const emit = defineEmits<{ select: [key: string] }>();
 const container = ref<HTMLElement | null>(null);
@@ -71,16 +75,47 @@ function labelSprite(name: string) {
   return sprite;
 }
 
+function appearanceFor(key: string, selected: boolean) {
+  const overlay = props.buildingOverlays?.[key];
+  const dimmed = Boolean(props.hasFacilityFilter && overlay && !overlay.matchesFacility);
+  let color = selected ? 0xffb87d : 0x91adbc;
+  let emissive = selected ? 0x50301b : 0x122b3a;
+  let edge = selected ? 0xffd6b2 : 0x57768a;
+  let opacity = dimmed ? 0.24 : 1;
+
+  if (props.overlayMode === "risk" && overlay) {
+    color = RISK_META[overlay.riskLevel].hex;
+    emissive = selected ? 0x4b2f16 : 0x102533;
+    edge = selected ? 0xffd6b2 : color;
+  } else if (props.overlayMode === "inspection" && overlay) {
+    if (overlay.hasPendingInspection) {
+      color = 0xf0a464;
+      emissive = 0x573014;
+      edge = 0xffd6b2;
+    } else {
+      color = 0x3b5866;
+      emissive = 0x0b1d27;
+      edge = 0x4f7182;
+      if (!dimmed && !selected) opacity = 0.48;
+    }
+  }
+  return { color, emissive, edge, opacity, transparent: opacity < 1 };
+}
+
 function build() {
   if (!scene) return;
   disposeMeshes();
   for (const item of props.buildings) {
+    const selected = item.key === props.selectedKey;
+    const style = appearanceFor(item.key, selected);
     const geometry = new THREE.BoxGeometry(item.width, item.height, item.depth);
     const material = new THREE.MeshStandardMaterial({
-      color: item.key === props.selectedKey ? 0xffb87d : 0x91adbc,
+      color: style.color,
       metalness: 0.35,
       roughness: 0.5,
-      emissive: item.key === props.selectedKey ? 0x50301b : 0x122b3a,
+      emissive: style.emissive,
+      transparent: style.transparent,
+      opacity: style.opacity,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(item.x, item.height / 2, item.z);
@@ -92,14 +127,15 @@ function build() {
     const roof = new THREE.LineSegments(
       new THREE.EdgesGeometry(geometry),
       new THREE.LineBasicMaterial({
-        color: item.key === props.selectedKey ? 0xffd6b2 : 0x57768a,
+        color: style.edge,
         transparent: true,
-        opacity: 0.65,
+        opacity: style.transparent ? style.opacity : 0.65,
       }),
     );
     mesh.add(roof);
     const label = labelSprite(item.label);
     label.position.y = item.height / 2 + 2.5;
+    if (style.transparent) label.material.opacity = Math.max(0.35, style.opacity);
     mesh.add(label);
   }
   const count = props.buildings.length;
@@ -120,6 +156,10 @@ function focus(key: string | null) {
       Math.ceil(Math.sqrt(props.buildings.length)) * 23,
     );
     targetCamera.set(distance, distance * 0.9, distance * 1.12);
+  }
+  if (camera && prefersReducedMotion()) {
+    camera.position.copy(targetCamera);
+    camera.lookAt(target);
   }
 }
 
@@ -206,7 +246,11 @@ onMounted(() => {
   }
 });
 
-watch(() => [props.buildings, props.selectedKey], build, { deep: true });
+watch(
+  () => [props.buildings, props.selectedKey, props.overlayMode, props.buildingOverlays, props.hasFacilityFilter],
+  build,
+  { deep: true },
+);
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
   observer?.disconnect();

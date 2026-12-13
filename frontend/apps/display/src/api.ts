@@ -55,6 +55,7 @@ export interface MarkerStatus {
   dueSoon: number;
   overdue: number;
   abnormal: number;
+  facilityCategories?: string[];
 }
 export interface FloorMetrics {
   floor: string;

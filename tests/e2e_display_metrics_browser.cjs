@@ -47,6 +47,8 @@ async function run() {
       return route.fulfill({ contentType: types[path.extname(file)], body: fs.readFileSync(file) });
     });
     await page.goto(origin + "/display/");
+    // Open left building index drawer
+    await page.getByRole("button", { name: "楼栋索引" }).click();
     const firstCard = page.locator(".building-button", { hasText: "甲楼" });
     const secondCard = page.locator(".building-button", { hasText: "乙楼" });
     const detail = page.getByRole("complementary", { name: "楼栋与巡检信息" });
@@ -64,6 +66,15 @@ async function run() {
     await detail.getByText("火灾自动报警").waitFor();
     assert.match(await detail.innerText(), /100%/);
     assert.match(await secondCard.innerText(), /1\s*套设施/);
+
+    // Exercise right-rail overlay & filter buttons
+    await page.getByRole("button", { name: "风险着色" }).click();
+    await page.getByRole("heading", { name: "风险着色态势" }).waitFor();
+    await page.getByRole("button", { name: "巡检进度" }).click();
+    await page.getByRole("heading", { name: "今日巡检进度" }).waitFor();
+    await page.getByRole("button", { name: "设施筛选" }).click();
+    await page.getByRole("heading", { name: "设施类别筛选" }).waitFor();
+
     mode = "error";
     await page.clock.fastForward(15_000);
     await page.getByRole("alert").getByText(/上次成功获取的结果/).waitFor();
@@ -71,7 +82,7 @@ async function run() {
     await page.getByRole("button", { name: /返回全景/ }).click();
     await detail.getByRole("heading", { name: "园区概览" }).waitFor();
     assert.match(await detail.innerText(), /3\s*套/);
-    console.log("PASS: rotation, delayed building metrics, timer recovery, stale data warning, and overview.");
+    console.log("PASS: rotation, delayed building metrics, right-rail overlays, timer recovery, stale data warning, and overview.");
   } finally {
     await browser.close();
   }
