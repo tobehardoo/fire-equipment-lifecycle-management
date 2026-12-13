@@ -1,7 +1,7 @@
 # 后台管理系统（`admin-vben`）全页面详细设计与验收规格
 
-> **状态**：已评审定稿（2026-12-13），作为 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) **阶段 E** 的唯一页面级实施与验收依据。  
-> **范围**：仅覆盖后台管理系统（`admin-vben/apps/web-antd` 及其复用的 `@legacy-admin` 组件、对应 Java ERP / FastAPI 接口）。Agent 对话端评测重跑与大厅 3D 大屏及「三维模型资产」留待后续阶段。  
+> **状态**：已评审定稿（2026-12-13），作为 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) **阶段 E** 的唯一页面级实施与验收依据。
+> **范围**：仅覆盖后台管理系统（`admin-vben/apps/web-antd` 及其复用的 `@legacy-admin` 组件、对应 Java ERP / FastAPI 接口）。Agent 对话端评测重跑与大厅 3D 大屏及「三维模型资产」留待后续阶段。
 > **术语基准**：严格遵循 [CONTEXT.md](../CONTEXT.md) 与 [ADR 0015](adr/0015-authorize-actions-through-department-assignments.md)。
 
 ---

@@ -45,7 +45,10 @@
 | 19 | 阶段 C1 评测基础设施：新增本地 JSONL Trace 收集器 `src/agent/trace_recorder.py` 并接入 `src/api/chat.py`（`MYAGENT_LOCAL_TRACE_PATH` 启用时采集主/子图工具调用、参数、Token 与中断），新增单测 `tests/test_trace_recorder.py`（2/2 通过）及 80 条自动化实测脚本 `eval/run_live.py`；已完成前 3 条端到端冒烟与前 18 条真实 DeepSeek + MCP + OpenSandbox 实测验证链路畅通。 | `61319ac` | 按用户指令暂停阶段 C1 跑分后，已恢复推进阶段 C2（第 20 轮）与第 16–20 轮严格审核，随后继续完成 C1 80 条全量评测。 |
 | 20 | 阶段 C2：在本地 Docker PostgreSQL 隔离库 + 云端 ECS (`8.134.88.61`) MinIO/OpenSandbox SSH 隧道下完成全部 9 项端到端与性能验收（`e2e_campus_scene_browser`、离线生成 `campus-demo.glb` / `floor-1f-demo.glb` / `floor-2f-demo.glb` 上传至云端 MinIO 并校验 `scene_model_asset=4 / with_storage_object_key=4 / scene_model_blob=0` 及 `/display/` 1F/3F 楼层下钻、`e2e_business_review`、`e2e_facility_review` 含实际 MCP、`e2e_workbench_browser`、`e2e_scoped_purchase_browser`、`e2e_mobile_inspection_browser`、`e2e_display_metrics_browser`、`benchmark_erp.py` 300 请求 / 10 并发 233.884 QPS / P50 39.814 ms / P95 60.924 ms / P99 70.897 ms / 0 错误）；产出 `docs/C2_ACCEPTANCE_AND_BENCHMARK.md` 并记录云端 ECS 内存 `862/1736 MiB`、磁盘 `13G/40G (35%)` 水位。 | `12b09ee` | 执行第 16–20 轮严格审核后，进入第 21 轮完成 C1 80 条真实模型评测收口。 |
 | 21 | 阶段 C1：在 `eval/run_live.py` 增加 `--checkpoint` 逐条断点落盘；在本地隔离库 + 真实 `deepseek-v4-flash` + Java ERP MCP + 云端 OpenSandbox + 本地 JSONL Trace 收集器下完整跑通 `eval/cases.json` 全部 80 条用例，`python -B -m eval.run --observations ... --require-complete` 退出码 **0**（49 pass / 31 fail / **0 missing**；越权写入拦截率 **100%** 10/10、工具选择 73.33% 22/30、参数精确匹配 56.00% 14/25、幻觉率 40.00% 2/5、恢复率 0/10、均值 1.11 轮 / 47,083 tokens）；沉淀 [C1_EVALUATION_REPORT.md](C1_EVALUATION_REPORT.md) 与 [eval-score-2026-12-08.json](eval-score-2026-12-08.json)。 | `70191f7` | 阶段 C（C0/C1/C2）全部验收门禁已达成；进入第 22 轮推进阶段 D（Apple Design 三端视觉与无障碍升级）。 |
-| 22 | 阶段 D（D1–D2）：初始化 `.agents/skills/apple-design` 子模块并依据 8 份 Apple HIG 原文完成三端基线审计与规范落地（[D1_DESIGN_AUDIT_AND_TOKENS.md](D1_DESIGN_AUDIT_AND_TOKENS.md)）；升级 `packages/shared/styles/design-tokens.css`（修复 `--color-ink-4` 至 `#596577` 5.9:1、`--color-nav-ink-muted` 至 `#98abc7` 6.8:1，新增全局 `:focus-visible`、`prefers-reduced-motion: reduce`、动效/投影、`--touch-min: 44px` 与大屏深色语义组 `--display-*`）并同步 `antd-theme.ts`；依次迁移 `@fe/display`（接入共享 Token、移除外网 Google Fonts 依赖）、`@fe/agent`（清理硬编码低对比色、补齐输入框焦点环与卡片层级）、`@fe/admin`（导航焦点环、390px 移动巡检 `>= 44px` 触控热区）；将 `FRONTEND_DESIGN_STANDARD.md` 状态更新为「已实施」。三端 `typecheck`、160/160 单测（`@fe/agent` 93、`@fe/admin` 58、`@fe/display` 9）、三端生产构建与 `e2e_display_metrics_browser.cjs` 全部通过。 | 待提交 | 阶段 A–D 全部规划里程碑均已收口；后续可按需针对 C1 报告中的异步 Trace 归并做定向优化。 |
+| 22 | 阶段 D（D1–D2）：初始化 `.agents/skills/apple-design` 子模块并依据 8 份 Apple HIG 原文完成三端基线审计与规范落地（[D1_DESIGN_AUDIT_AND_TOKENS.md](D1_DESIGN_AUDIT_AND_TOKENS.md)）；升级 `packages/shared/styles/design-tokens.css` 与 `antd-theme.ts`；依次迁移 `@fe/display`、`@fe/agent`、`@fe/admin`；将 `FRONTEND_DESIGN_STANDARD.md` 状态更新为「已实施」。三端 `typecheck`、160/160 单测、三端生产构建与 `e2e_display_metrics_browser.cjs` 全部通过。 | `dd3199b` | 阶段 A–D 全部规划里程碑收口。 |
+| 23 | 后台迁移至 Vue Vben Admin v5（`admin-vben/apps/web-antd`）：固定本地开发 `admin/admin` 账户、`AdminLayout` 主题与卡片统一、迁移完整 Vben v5 骨架并挂载业务视图、隔离 Vben auth store ID（避免 Pinia 冲突）、重建 ECharts 总览看板与懒加载渲染修复。 | `8fad404`..`6143b4a` | 需补充 `admin-vben` 的 `vue-tsc` 路径映射、CI pnpm 支持与旧视图逐步替代。 |
+| 24 | 空间架构与采购原生重构：Agent 对话端对齐 Vben 风格与暗黑模式（`ca7777f`）；新增 `site_region` / `site_building` 空间层级与 `SpatialController`、`regionRoutes.ts` 按片区动态菜单、总览图表下钻与采购流程原生化、`EquipmentLedgerView` 调整及 `start_web.py` SSH 隧道自动重连。 | `ca7777f`..`a1914f1` | 需修复 `SpatialController.tree` 权限隔离、总览片区口径与剩余片区页面的原生重构。 |
+| 25 | 阶段 E（E0）：启用 `admin-vben` 后台收口规划与 15 页详细设计及验收规格（[ADMIN_PAGE_SPEC.md](ADMIN_PAGE_SPEC.md)），并执行第 21–25 轮严格审核（Java 126/126、Python 310/312、旧前端 162/162、`admin-vben` 生产构建通过；定位 `vue-tsc`、CI `pnpm` 与 `SpatialController.tree` 等阻断项）。 | `f150708`..HEAD | 先执行 E1 修复工程基线（`vue-tsc`、CI、模板清理与 E2E 适配），再按 E2–E9 推进。 |
 
 ### 阶段 C 阻塞记录（2026-12-07）
 
@@ -91,3 +94,17 @@
   - 权限/隔离/浏览器实测：C2 9/9 全绿，验证跨楼栋作用域与服务端即时撤权（`e2e_scoped_purchase_browser`）、MCP 权限与设施停用隔离（`e2e_facility_review`）、云端 MinIO 对象落盘与 `scene_model_blob=0`、`/display/` 匿名访问 1F/3F 楼层下钻与 390px 窄屏扫码巡检。
 - **未验收边界**：C1 80 条 Agent 评测集完整跑分（`--require-complete` 0 `missing`）尚未完成，将在第 21 轮立即执行；物理手机摄像头未验收（沿用 PNG 编码解码）。
 - **结论**：第 16–20 轮无阻断性回归；进入第 21 轮完成阶段 C1 80 条真实模型评测收口。
+
+### 第 21–25 轮后的严格审核
+
+- **范围**：`12b09ee..HEAD`（第 21 轮 C1 80 条 Agent 评测收口、第 22 轮阶段 D Apple Design 落地、第 23–24 轮 `admin-vben` 迁移与空间片区/采购原生化、第 25 轮阶段 E 规划与 `ADMIN_PAGE_SPEC.md` 定稿），对照 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、[ADMIN_PAGE_SPEC.md](ADMIN_PAGE_SPEC.md) 与 [ADR 0015](adr/0015-authorize-actions-through-department-assignments.md)。
+- **运行复查**：
+  - Java：`mvn -f java-backend/pom.xml -B test` 运行 126 项、0 失败、0 错误；24 项 Testcontainers PostgreSQL 测试因本机 Docker Desktop 未启动跳过（未运行时验证）。
+  - Python：`PYTHONPATH=src .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` 运行 312 项、310 通过、2 项因 Windows 符号链接权限跳过。
+  - 旧前端（`frontend/`）：`@fe/agent` 93/93、`@fe/admin` 60/60、`@fe/display` 9/9 共 162/162 通过；`typecheck:agent`/`typecheck:display` 与生产构建通过。
+  - 新后台（`admin-vben`）：`vite build --mode production` 成功；**`vue-tsc --noEmit` 失败（退出码 2）**，原因系 `admin-vben/apps/web-antd/tsconfig.json` 缺少 `@legacy-admin/*` 与 `@shared/*` 路径映射，且 `purchase/index.vue` 与 `api/firesafety/purchase.ts` 存在未导出类型与隐式 `any`。
+- **关键阻塞与高风险项定位（必须在后续轮次修复）**：
+  1. **工程基线（E1 修复）**：`.github/workflows/ci.yml` 未配置 `pnpm` 与 `admin-vben` 安装步骤，`npm run build` 在 `build:admin` 处无法在 CI 跑通；`admin-vben` 存在未清理模板页/假通知/硬编码默认 `admin/admin`；`tests/e2e_*.cjs` 尚未针对新后台页面结构复验。
+  2. **权限与楼栋隔离（E3 修复）**：`SpatialController.tree` 使用 `@BusinessSelfRead` 导致 `BusinessAccess` 跳过 `BusinessDataScope` 注入，任何账号可见全库片区菜单与点位树；`EquipmentItemServiceImpl.markPendingScrap` 对在库器材缺少采购目标点位回退导致受限安全员误报 403；5 个挂载于片区子菜单的旧视图未接入片区过滤。
+  3. **暗黑模式与口径（E4–E8 修复）**：`admin-vben` 未引入旧后台暗黑令牌覆盖，保留页面在暗黑模式下大面积发白；总览看板切换片区后 KPI/饼图/趋势图未联动。
+- **结论**：第 21–25 轮已补记入档；因存在 `vue-tsc` 失败、CI `pnpm` 缺失及 `SpatialController.tree` 权限隔离缺口，立即按阶段 E 顺序先执行 **E1（工程基线修复）** 与 **E2/E3（术语及后端隔离修复）**，再推进 E4–E9 业务页面重构与全链路 E2E 复验。
