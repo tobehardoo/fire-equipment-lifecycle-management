@@ -1,19 +1,26 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 
 import {
   createBuilding,
+  createLocation,
   createRegion,
   fetchSpatialTree,
   updateBuilding,
+  updateLocation,
   updateRegion,
   type BuildingNode,
+  type LocationNode,
   type RegionNode,
 } from '#/api/firesafety/spatial';
+import { refreshDynamicRegionMenus } from '#/router/guard';
 
 defineOptions({ name: 'SpatialManagementView' });
+
+const router = useRouter();
 
 const loading = ref(false);
 const saving = ref(false);
@@ -21,6 +28,7 @@ const error = ref('');
 const notice = ref('');
 const regions = ref<RegionNode[]>([]);
 const activeRegionId = ref<number | undefined>(undefined);
+const activeBuildingId = ref<number | undefined>(undefined);
 
 const regionDrawerOpen = ref(false);
 const editingRegionId = ref<null | number>(null);
@@ -36,12 +44,48 @@ const buildingDraft = reactive({
   sortOrder: 10,
 });
 
+const locationDrawerOpen = ref(false);
+const editingLocationId = ref<null | number>(null);
+const locationDraft = reactive({
+  area: '',
+  buildingId: undefined as number | undefined,
+  floor: '',
+  locationCode: '',
+  name: '',
+  regionId: undefined as number | undefined,
+});
+
 const buildings = computed<Array<BuildingNode & { regionName: string }>>(() => {
   return regions.value.flatMap((r) => {
     if (activeRegionId.value != null && r.id !== activeRegionId.value) return [];
     return r.buildings.map((b) => ({ ...b, regionName: r.name }));
   });
 });
+
+const locations = computed<Array<LocationNode & { buildingName: string; regionName: string }>>(() => {
+  return buildings.value.flatMap((b) => {
+    if (activeBuildingId.value != null && b.id !== activeBuildingId.value) return [];
+    return b.locations.map((loc) => ({
+      ...loc,
+      buildingName: b.name,
+      regionName: b.regionName,
+    }));
+  });
+});
+
+const allBuildings = computed<Array<BuildingNode & { regionName: string }>>(() =>
+  regions.value.flatMap((r) => r.buildings.map((b) => ({ ...b, regionName: r.name }))),
+);
+
+const locationColumns = [
+  { dataIndex: 'locationCode', key: 'locationCode', title: '点位编码', width: 130 },
+  { dataIndex: 'name', key: 'name', title: '点位名称', width: 160 },
+  { dataIndex: 'regionName', key: 'regionName', title: '所属片区', width: 120 },
+  { dataIndex: 'buildingName', key: 'buildingName', title: '所属楼栋', width: 120 },
+  { dataIndex: 'floor', key: 'floor', title: '楼层', width: 90 },
+  { dataIndex: 'area', key: 'area', title: '区域', width: 120 },
+  { key: 'actions', title: '操作', width: 90 },
+];
 
 const regionColumns = [
   { dataIndex: 'name', key: 'name', title: '片区名称', width: 160 },
@@ -98,13 +142,14 @@ async function saveRegion() {
   try {
     if (editingRegionId.value == null) {
       await createRegion({ ...regionDraft });
-      notice.value = '片区已创建（刷新页面即可在左侧菜单看到该片区）';
+      notice.value = '片区已创建，侧边栏菜单已同步';
     } else {
       await updateRegion(editingRegionId.value, { ...regionDraft });
-      notice.value = '片区已更新（刷新页面同步侧边栏菜单）';
+      notice.value = '片区已更新，侧边栏菜单已同步';
     }
     regionDrawerOpen.value = false;
     await refresh();
+    await refreshDynamicRegionMenus(router);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '保存片区失败';
   } finally {
@@ -167,6 +212,68 @@ async function saveBuilding() {
     await refresh();
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '保存楼栋失败';
+  } finally {
+    saving.value = false;
+  }
+}
+
+function openCreateLocation() {
+  editingLocationId.value = null;
+  const fallbackBuilding = buildings.value.find((b) => b.id === activeBuildingId.value) ?? buildings.value[0];
+  Object.assign(locationDraft, {
+    area: '',
+    buildingId: fallbackBuilding?.id,
+    floor: '',
+    locationCode: '',
+    name: '',
+    regionId: fallbackBuilding?.regionId ?? activeRegionId.value ?? regions.value[0]?.id,
+  });
+  locationDrawerOpen.value = true;
+}
+
+function openEditLocation(row: LocationNode) {
+  editingLocationId.value = row.id;
+  Object.assign(locationDraft, {
+    area: row.area ?? '',
+    buildingId: row.buildingId ?? undefined,
+    floor: row.floor ?? '',
+    locationCode: row.locationCode,
+    name: row.name,
+    regionId: row.regionId ?? undefined,
+  });
+  locationDrawerOpen.value = true;
+}
+
+async function saveLocation() {
+  const building = allBuildings.value.find((b) => b.id === locationDraft.buildingId);
+  if (!building) {
+    error.value = '请选择所属楼栋';
+    return;
+  }
+  saving.value = true;
+  error.value = '';
+  notice.value = '';
+  try {
+    const payload = {
+      area: locationDraft.area.trim() || undefined,
+      building: building.name,
+      buildingId: building.id,
+      floor: locationDraft.floor.trim() || undefined,
+      locationCode: locationDraft.locationCode.trim(),
+      name: locationDraft.name.trim(),
+      regionId: building.regionId,
+    };
+    if (editingLocationId.value == null) {
+      await createLocation(payload);
+      notice.value = '点位已创建';
+    } else {
+      await updateLocation(editingLocationId.value, payload);
+      notice.value = '点位已更新';
+    }
+    locationDrawerOpen.value = false;
+    await refresh();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '保存点位失败';
   } finally {
     saving.value = false;
   }
@@ -259,7 +366,45 @@ onMounted(() => {
             </a-tag>
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-button size="small" type="link" @click="openEditBuilding(record)">编辑</a-button>
+            <a-space>
+              <a-button size="small" type="link" @click="openEditBuilding(record)">编辑</a-button>
+              <a-button size="small" type="link" @click="activeBuildingId = record.id">看点位</a-button>
+            </a-space>
+          </template>
+        </template>
+      </a-table>
+    </a-card>
+
+    <a-card class="mt-4" title="3. 点位管理">
+      <template #extra>
+        <a-space>
+          <a-select
+            v-model:value="activeBuildingId"
+            allow-clear
+            placeholder="按楼栋筛选"
+            style="width: 180px"
+          >
+            <a-select-option v-for="b in buildings" :key="b.id" :value="b.id">
+              {{ b.regionName }} · {{ b.name }}
+            </a-select-option>
+          </a-select>
+          <a-button type="primary" @click="openCreateLocation">新建点位</a-button>
+        </a-space>
+      </template>
+
+      <a-table
+        :columns="locationColumns"
+        :data-source="locations"
+        :loading="loading"
+        :pagination="{ pageSize: 10, showSizeChanger: false }"
+        row-key="id"
+        size="middle"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'floor'">{{ record.floor || '-' }}</template>
+          <template v-else-if="column.key === 'area'">{{ record.area || '-' }}</template>
+          <template v-else-if="column.key === 'actions'">
+            <a-button size="small" type="link" @click="openEditLocation(record)">编辑</a-button>
           </template>
         </template>
       </a-table>
@@ -320,6 +465,40 @@ onMounted(() => {
         <div class="flex justify-end gap-2">
           <a-button @click="buildingDrawerOpen = false">取消</a-button>
           <a-button :loading="saving" type="primary" @click="saveBuilding">保存</a-button>
+        </div>
+      </template>
+    </a-drawer>
+
+    <a-drawer
+      v-model:open="locationDrawerOpen"
+      :title="editingLocationId == null ? '新建点位' : '编辑点位'"
+      width="420"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="所属楼栋" required>
+          <a-select v-model:value="locationDraft.buildingId" placeholder="请选择所属楼栋">
+            <a-select-option v-for="b in allBuildings" :key="b.id" :value="b.id">
+              {{ b.regionName }} · {{ b.name }}
+            </a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="点位编码" required>
+          <a-input v-model:value="locationDraft.locationCode" placeholder="例如：LOC-T1-1F-01" />
+        </a-form-item>
+        <a-form-item label="点位名称" required>
+          <a-input v-model:value="locationDraft.name" placeholder="例如：1F东侧消火栓箱" />
+        </a-form-item>
+        <a-form-item label="楼层">
+          <a-input v-model:value="locationDraft.floor" placeholder="例如：1F" />
+        </a-form-item>
+        <a-form-item label="区域/房间">
+          <a-input v-model:value="locationDraft.area" placeholder="例如：东侧走廊" />
+        </a-form-item>
+      </a-form>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <a-button @click="locationDrawerOpen = false">取消</a-button>
+          <a-button :loading="saving" type="primary" @click="saveLocation">保存</a-button>
         </div>
       </template>
     </a-drawer>

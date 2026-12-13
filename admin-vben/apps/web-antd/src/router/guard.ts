@@ -139,6 +139,29 @@ function setupAccessGuard(router: Router) {
 }
 
 /**
+ * 空间架构变更后刷新动态片区菜单与路由
+ */
+async function refreshDynamicRegionMenus(router: Router) {
+  const userStore = useUserStore();
+  const accessStore = useAccessStore();
+  const userRoles = userStore.userInfo?.roles ?? [];
+  let regionRoutes: typeof accessRoutes = [];
+  try {
+    const regions = await fetchSpatialTree(false);
+    regionRoutes = buildRegionRoutes(regions);
+  } catch {
+    regionRoutes = [];
+  }
+  const { accessibleMenus, accessibleRoutes } = await generateAccess({
+    roles: userRoles,
+    router,
+    routes: [...accessRoutes, ...regionRoutes],
+  });
+  accessStore.setAccessMenus(accessibleMenus);
+  accessStore.setAccessRoutes(accessibleRoutes);
+}
+
+/**
  * 项目守卫配置
  * @param router
  */
@@ -149,4 +172,4 @@ function createRouterGuard(router: Router) {
   setupAccessGuard(router);
 }
 
-export { createRouterGuard };
+export { createRouterGuard, refreshDynamicRegionMenus };

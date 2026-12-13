@@ -174,7 +174,7 @@ async function updateChecklist() {
           <label>单位<input v-model="modelDraft.unit" required maxlength="20" /></label>
           <label>参考单价<input v-model.number="modelDraft.purchasePrice" type="number" min="0" max="99999999" step="0.01" required /></label>
           <label>检验周期（天；0 为免检）<input v-model.number="modelDraft.inspectionCycleDays" type="number" min="0" max="36500" required /></label>
-          <label>维保周期（天；留空为无需）<input v-model.number="modelDraft.maintenanceCycleDays" type="number" min="1" max="36500" /></label>
+          <label>定期维保间隔（天；留空为无需）<input v-model.number="modelDraft.maintenanceCycleDays" type="number" min="1" max="36500" /></label>
           <label>使用年限（年）<input v-model.number="modelDraft.serviceLifeYears" type="number" min="1" max="100" required /></label>
           <label class="operations-choice"><input v-model="modelDraft.requiresPressureTest" type="checkbox" /> 需试压</label>
         </div>

@@ -7,3 +7,64 @@
 #__vben_main_content > section {
   padding: 20px;
 }
+
+/* 保留的遗留业务视图在 Vben html.dark 下的深色模式变量与表面适配 */
+html.dark {
+  --color-bg-page: #0f1115;
+  --color-surface: #171a21;
+  --color-bg-subtle: #1f242d;
+  --color-ink-1: #eef2f8;
+  --color-ink-2: #c5cdd9;
+  --color-ink-3: #8f99a8;
+  --color-ink-4: #687385;
+  --color-line: #2a313c;
+  --color-line-strong: #394250;
+  --color-brand-soft: rgba(59, 130, 246, 0.18);
+  --vben-bg-page: #0f1115;
+  --vben-bg-card: #171a21;
+  --vben-bg-subtle: #1f242d;
+  --vben-text-primary: #eef2f8;
+  --vben-text-secondary: #c5cdd9;
+  --vben-text-muted: #8f99a8;
+  --vben-border: #2a313c;
+}
+
+html.dark .org-page,
+html.dark .setup-page,
+html.dark .scene-page {
+  color: var(--color-ink-1);
+}
+
+html.dark .operations-card,
+html.dark .scene-asset-card,
+html.dark .perm-node {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-ink-1);
+}
+
+html.dark .operations-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+html.dark .operations-success {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #86efac;
+}
+
+html.dark .org-page input,
+html.dark .org-page select,
+html.dark .org-page textarea,
+html.dark .setup-page input,
+html.dark .setup-page select,
+html.dark .setup-page textarea,
+html.dark .scene-page input,
+html.dark .scene-page select,
+html.dark .scene-page textarea {
+  background: var(--color-bg-subtle);
+  border-color: var(--color-line-strong);
+  color: var(--color-ink-1);
+}

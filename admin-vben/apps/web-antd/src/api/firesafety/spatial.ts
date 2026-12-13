@@ -46,6 +46,16 @@ export interface BuildingDraft {
   sortOrder: number;
 }
 
+export interface LocationDraft {
+  area?: string;
+  building?: string;
+  buildingId: number;
+  floor?: string;
+  locationCode: string;
+  name: string;
+  regionId: number;
+}
+
 export function fetchSpatialTree(includeDisabled = false): Promise<RegionNode[]> {
   return requestResult<RegionNode[]>(
     `/api/spatial/tree${includeDisabled ? '?includeDisabled=true' : ''}`,
@@ -78,6 +88,22 @@ export function createBuilding(draft: BuildingDraft): Promise<number> {
 
 export function updateBuilding(id: number, draft: BuildingDraft): Promise<void> {
   return requestResult<void>(`/api/spatial/buildings/${id}`, {
+    body: JSON.stringify(draft),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'PUT',
+  });
+}
+
+export function createLocation(draft: LocationDraft): Promise<unknown> {
+  return requestResult<unknown>('/api/locations/create', {
+    body: JSON.stringify(draft),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+  });
+}
+
+export function updateLocation(id: number, draft: LocationDraft): Promise<unknown> {
+  return requestResult<unknown>(`/api/locations/update/${id}`, {
     body: JSON.stringify(draft),
     headers: { 'Content-Type': 'application/json' },
     method: 'PUT',

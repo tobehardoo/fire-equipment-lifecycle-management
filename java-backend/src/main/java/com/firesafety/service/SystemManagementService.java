@@ -61,8 +61,12 @@ public class SystemManagementService {
                 SELECT permission_key,label,platform FROM system_permission ORDER BY platform DESC,permission_key
                 """, (row, index) -> new Permission(row.getString(1), row.getString(2), row.getBoolean(3)));
         List<String> buildings = jdbc.queryForList("""
-                SELECT DISTINCT building FROM placement_location
-                WHERE deleted = 0 AND building IS NOT NULL AND btrim(building) <> '' ORDER BY building
+                SELECT name FROM (
+                  SELECT name FROM site_building WHERE deleted = 0 AND enabled = true
+                  UNION
+                  SELECT DISTINCT building AS name FROM placement_location
+                  WHERE deleted = 0 AND building IS NOT NULL AND btrim(building) <> ''
+                ) b ORDER BY name
                 """, String.class);
         List<Menu> menus = jdbc.query("""
                 SELECT page_key,label,group_key,icon,sort_order,enabled FROM system_menu ORDER BY sort_order,page_key
@@ -377,8 +381,12 @@ public class SystemManagementService {
         if (distinct.size() != requested.size()) throw invalid("楼栋不可重复");
         for (String building : distinct) {
             if (building == null || !Boolean.TRUE.equals(jdbc.queryForObject("""
-                    SELECT EXISTS(SELECT 1 FROM placement_location WHERE building=? AND deleted=0)
-                    """, Boolean.class, building))) throw invalid("楼栋必须来自现有点位");
+                    SELECT EXISTS(
+                      SELECT 1 FROM site_building WHERE name=? AND deleted=0 AND enabled=true
+                      UNION ALL
+                      SELECT 1 FROM placement_location WHERE building=? AND deleted=0
+                    )
+                    """, Boolean.class, building, building))) throw invalid("楼栋必须来自已启用楼栋或现有点位");
         }
         return distinct;
     }

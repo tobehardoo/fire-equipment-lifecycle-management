@@ -38,6 +38,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { to: "/facility-operations", label: "设施运行与停用", group: "facility", icon: "facility", permissions: ["facility.view"] },
   { to: "/facility-catalog", label: "消防设施档案", group: "facility", icon: "archive", permissions: ["facility.view"] },
   { to: "/equipment-setup", label: "台账导入与巡检设置", group: "setup", icon: "setup", permissions: ["masterdata.manage"] },
+  { to: "/spatial-management", label: "空间架构管理", group: "setup", icon: "setup", permissions: ["masterdata.manage"] },
   { to: "/scene-models", label: "三维模型资产", group: "setup", icon: "cube", permissions: ["lobby.model.manage"] },
   { to: "/org-departments", label: "部门管理", group: "org", icon: "department", permissions: ["system.manage"], menuKey: "business-administration" },
   { to: "/org-roles", label: "角色权限", group: "org", icon: "shield", permissions: ["system.manage"], menuKey: "business-administration" },

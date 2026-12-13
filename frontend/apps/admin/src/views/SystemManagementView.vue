@@ -9,9 +9,10 @@ import {
 } from "../api/systemManagement";
 
 type Tab = "menus" | "dictionaries" | "api" | "audit";
-const tab = ref<Tab>("menus");
+const isVbenHost = typeof document !== "undefined" && !!document.getElementById("__vben_main_content");
+const tab = ref<Tab>(isVbenHost ? "dictionaries" : "menus");
 const tabs: Array<{ key: Tab; label: string }> = [
-  { key: "menus", label: "菜单配置" },
+  ...(isVbenHost ? [] : [{ key: "menus" as const, label: "菜单配置" }]),
   { key: "dictionaries", label: "数据字典" },
   { key: "api", label: "Agent API" },
   { key: "audit", label: "操作审计" },
