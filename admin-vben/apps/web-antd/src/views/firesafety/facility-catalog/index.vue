@@ -282,7 +282,14 @@ async function submitCoverage() {
     coverageOpen.value = false;
     await loadSystemDetail(detail.value.system.id);
   } catch (cause) {
-    message.error(cause instanceof Error ? cause.message : '更新覆盖关系失败');
+    const msg = cause instanceof Error ? cause.message : '更新覆盖关系失败';
+    if (msg.includes('版本') || msg.includes('冲突') || msg.includes('409')) {
+      message.warning('覆盖关系已被他人更新，已为您刷新最新拓扑，请核对后重试');
+      coverageOpen.value = false;
+      await loadSystemDetail(detail.value.system.id);
+    } else {
+      message.error(msg);
+    }
   } finally {
     saving.value = false;
   }
@@ -295,6 +302,21 @@ function areasForCircuit(circuitId: number): string {
     .map((c) => c.areaName);
   return names.length ? names.join('、') : '未配置';
 }
+
+watch(selectedBuilding, () => {
+  if (
+    activeSystemId.value != null &&
+    !filteredSystems.value.some((s) => s.id === activeSystemId.value)
+  ) {
+    const next = filteredSystems.value[0];
+    if (next) {
+      void selectSystem(next.id);
+    } else {
+      activeSystemId.value = undefined;
+      detail.value = null;
+    }
+  }
+});
 
 watch(routeRegionCode, () => {
   selectedBuilding.value = undefined;

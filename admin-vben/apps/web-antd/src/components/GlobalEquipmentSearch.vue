@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { useRole } from '@legacy-admin/hooks/useRole';
 
@@ -13,8 +13,17 @@ const canSearch = computed(() => can('equipment.view'));
 
 const searchText = ref<string | undefined>(undefined);
 const searching = ref(false);
+const hasSearched = ref(false);
+const searchFailed = ref(false);
 const options = ref<EquipmentItemView[]>([]);
 const regions = ref<RegionNode[]>([]);
+
+const notFoundText = computed(() => {
+  if (searching.value) return '搜索中...';
+  if (searchFailed.value) return '搜索失败，请稍后重试';
+  if (hasSearched.value) return '未找到匹配器材';
+  return '输入编号或序列号查找';
+});
 
 const drawerOpen = ref(false);
 const selectedId = ref<null | number>(null);
@@ -35,16 +44,23 @@ async function runSearch(query: string) {
   const trimmed = query.trim();
   if (!trimmed) {
     options.value = [];
+    hasSearched.value = false;
+    searchFailed.value = false;
     return;
   }
   const seq = ++searchSeq;
   searching.value = true;
+  searchFailed.value = false;
   try {
     const res = await fetchScopedLedger({ current: 1, keyword: trimmed, size: 10 });
     if (seq !== searchSeq) return;
     options.value = res.records ?? [];
+    hasSearched.value = true;
   } catch {
-    if (seq === searchSeq) options.value = [];
+    if (seq === searchSeq) {
+      options.value = [];
+      searchFailed.value = true;
+    }
   } finally {
     if (seq === searchSeq) searching.value = false;
   }
@@ -67,6 +83,10 @@ function handleSelect(val: number) {
 watch(canSearch, (allowed) => {
   if (!allowed) options.value = [];
 });
+
+onBeforeUnmount(() => {
+  if (debounceTimer) clearTimeout(debounceTimer);
+});
 </script>
 
 <template>
@@ -75,7 +95,7 @@ watch(canSearch, (allowed) => {
       v-model:value="searchText"
       :filter-option="false"
       :loading="searching"
-      :not-found-content="searching ? '搜索中...' : '输入编号或序列号查找'"
+      :not-found-content="notFoundText"
       allow-clear
       placeholder="快搜器材编号 / 序列号"
       show-search

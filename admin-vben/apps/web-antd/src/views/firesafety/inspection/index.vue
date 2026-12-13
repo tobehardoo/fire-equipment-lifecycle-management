@@ -7,6 +7,8 @@ import { message, Modal } from 'ant-design-vue';
 
 import { useAuthStore } from '@legacy-admin/stores/auth';
 import { useRole } from '@legacy-admin/hooks/useRole';
+import { requestResult } from '@shared/src/http';
+import { downloadCsv } from '#/utils/csvExport';
 
 import {
   DISPOSITION_LABELS,
@@ -67,6 +69,66 @@ const todoStatus = ref<number | undefined>(0);
 const todoPriority = ref<number | undefined>(undefined);
 const recordResult = ref<number | undefined>(undefined);
 const remediationStatusFilter = ref<RemediationStatus | undefined>(undefined);
+const onlyOverdueRemediation = ref(false);
+const scanningTodos = ref(false);
+
+async function handleScanTodos() {
+  scanningTodos.value = true;
+  try {
+    await requestResult('/api/todos/scan', { method: 'POST' });
+    message.success('已完成到期提醒扫描');
+    await loadStageData(1);
+  } catch (cause) {
+    message.error(cause instanceof Error ? cause.message : '触发到期扫描失败');
+  } finally {
+    scanningTodos.value = false;
+  }
+}
+
+function handleExportInspectionCsv() {
+  const dateStr = localToday();
+  if (activeStage.value === 'todo') {
+    downloadCsv(
+      `待巡检待办_${dateStr}.csv`,
+      ['器材编号', '器材型号', '部署点位', '截止日期', '优先级', '状态'],
+      todos.value.map((t) => [
+        t.equipmentNo ?? '',
+        t.modelName ?? '',
+        t.locationName ?? '',
+        t.dueDate ?? '',
+        PRIORITY_TAG_META[t.priority]?.label ?? String(t.priority),
+        t.status === 0 ? '待处理' : '已处理',
+      ]),
+    );
+  } else if (activeStage.value === 'records') {
+    downloadCsv(
+      `巡检记录_${dateStr}.csv`,
+      ['记录ID', '器材ID', '巡检时间', '巡检结论', '异常说明'],
+      records.value.map((r) => [
+        r.id,
+        r.itemId,
+        r.inspectedAt ?? '',
+        r.result === 1 ? '正常' : '异常',
+        r.anomalyDesc ?? '',
+      ]),
+    );
+  } else {
+    downloadCsv(
+      `巡检整改_${dateStr}.csv`,
+      ['整改单ID', '器材编号', '部署点位', '处置方式', '责任人', '整改期限', '状态', '异常描述'],
+      remediations.value.map((rem) => [
+        rem.id,
+        rem.equipmentNo,
+        rem.locationName ?? '',
+        rem.disposition ?? '',
+        rem.assigneeName ?? '',
+        rem.dueDate ?? '',
+        REMEDIATION_STATUS_META[rem.status]?.label ?? rem.status,
+        rem.anomalyDescription ?? '',
+      ]),
+    );
+  }
+}
 
 const currentPage = ref(1);
 const pageSize = ref(10);
@@ -283,6 +345,7 @@ async function loadStageData(page = currentPage.value) {
         ...spatial,
         current: page,
         itemId,
+        overdue: activeStage.value === 'remediation' && onlyOverdueRemediation.value ? true : undefined,
         open: activeStage.value === 'remediation' && !statusParam ? true : undefined,
         size: pageSize.value,
         status: statusParam,
@@ -747,9 +810,23 @@ onBeforeUnmount(() => {
                 {{ meta.label }}
               </a-select-option>
             </a-select>
+            <a-checkbox
+              v-model:checked="onlyOverdueRemediation"
+              @change="loadStageData(1)"
+            >
+              仅看超期
+            </a-checkbox>
           </template>
 
           <a-button :loading="loading" @click="loadStageData(1)">刷新</a-button>
+          <a-button @click="handleExportInspectionCsv">导出 CSV</a-button>
+          <a-button
+            v-if="can('masterdata.manage')"
+            :loading="scanningTodos"
+            @click="handleScanTodos"
+          >
+            扫描到期提醒
+          </a-button>
         </a-space>
 
         <a-button v-if="can('inspection.view')" type="primary" @click="router.push('/mobile-inspection')">

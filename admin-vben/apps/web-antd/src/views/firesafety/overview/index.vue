@@ -137,8 +137,9 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
     (report?.dueWindows?.[30] ?? 0);
 
   const locs = coverageReport.value?.locations ?? [];
+  const configuredLocs = locs.filter((l) => (l.requiredCount ?? 0) > 0);
   const totalGap = locs.reduce((sum, l) => sum + (l.gapCount ?? 0), 0);
-  const compliantLocs = locs.filter((l) => (l.gapCount ?? 0) <= 0).length;
+  const compliantLocs = configuredLocs.filter((l) => (l.gapCount ?? 0) <= 0).length;
 
   return [
     {
@@ -151,8 +152,8 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
     {
       icon: SvgBellIcon,
       title: '需处置高风险',
-      totalTitle: '超期 / 超龄 / 点位缺失',
-      totalValue: highRisk,
+      totalTitle: `超期 ${counts?.over ?? 0} · 超龄 ${counts?.aged ?? 0} · 缺位 ${counts?.noloc ?? 0}`,
+      totalValue: total,
       value: highRisk,
     },
     {
@@ -165,8 +166,8 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
     {
       icon: SvgCakeIcon,
       title: '配备达标点位',
-      totalTitle: `点位总数（缺口 ${totalGap} 台）`,
-      totalValue: locs.length,
+      totalTitle: `已配标准点位（缺口 ${totalGap} 台）`,
+      totalValue: configuredLocs.length,
       value: compliantLocs,
     },
   ];
@@ -176,7 +177,9 @@ const riskPieOrder: RiskLevel[] = ['over', 'aged', 'noloc', 'soon', 'ok'];
 
 async function drawAllCharts() {
   const pieBorder = isDark.value ? '#1f2937' : '#ffffff';
-  const locs = (coverageReport.value?.locations ?? []).slice(0, 12);
+  const locs = [...(coverageReport.value?.locations ?? [])]
+    .sort((a, b) => (b.gapCount ?? 0) - (a.gapCount ?? 0) || (b.requiredCount ?? 0) - (a.requiredCount ?? 0))
+    .slice(0, 12);
   if (coverageChartRef.value) {
     const inst = await renderCoverageChart({
       grid: { bottom: 28, containLabel: true, left: 16, right: 16, top: 36 },

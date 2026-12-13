@@ -19,6 +19,7 @@ import {
 } from '#/api/firesafety/equipment';
 import { fetchSpatialTree, type RegionNode } from '#/api/firesafety/spatial';
 import EquipmentDetailDrawer from '#/components/EquipmentDetailDrawer.vue';
+import { downloadCsv } from '#/utils/csvExport';
 import {
   findRegionByCode,
   getBuildingOptions,
@@ -39,7 +40,7 @@ defineOptions({ name: 'EquipmentLedgerPage' });
 
 const route = useRoute();
 const router = useRouter();
-const { canAt } = useRole();
+const { can, canAt } = useRole();
 
 const loading = ref(false);
 const acting = ref(false);
@@ -126,6 +127,89 @@ const columns = [
 ];
 
 const drawerRef = ref<InstanceType<typeof EquipmentDetailDrawer> | null>(null);
+const selectedRowKeys = ref<number[]>([]);
+const selectedItems = computed(() =>
+  items.value.filter((it) => selectedRowKeys.value.includes(it.id)),
+);
+const batchModalOpen = ref(false);
+const batchAction = ref<'enable' | 'transfer'>('enable');
+const batchLocationId = ref<number | undefined>(undefined);
+const batchReason = ref('');
+const batchActing = ref(false);
+const qrPrintOpen = ref(false);
+
+function openBatchModal(action: 'enable' | 'transfer') {
+  const eligible = selectedItems.value.filter((it) =>
+    getVisibleEquipmentActions(it, canAt).includes(action),
+  );
+  if (!eligible.length) {
+    message.warning(`所选器材中没有可执行「${ACTION_META[action].label}」的记录`);
+    return;
+  }
+  batchAction.value = action;
+  batchLocationId.value = undefined;
+  batchReason.value = '';
+  batchModalOpen.value = true;
+}
+
+async function submitBatchAction() {
+  if (!batchLocationId.value) {
+    message.warning('请选择目标部署点位');
+    return;
+  }
+  const eligible = selectedItems.value.filter((it) =>
+    getVisibleEquipmentActions(it, canAt).includes(batchAction.value),
+  );
+  if (!eligible.length) return;
+  batchActing.value = true;
+  let ok = 0;
+  let fail = 0;
+  for (const it of eligible) {
+    try {
+      await runAction(it.id, batchAction.value, {
+        locationId: batchLocationId.value,
+        reason: batchReason.value.trim() || undefined,
+      });
+      ok += 1;
+    } catch {
+      fail += 1;
+    }
+  }
+  batchActing.value = false;
+  batchModalOpen.value = false;
+  selectedRowKeys.value = [];
+  if (fail === 0) {
+    message.success(`批量${ACTION_META[batchAction.value].label}成功，共 ${ok} 台`);
+  } else {
+    message.warning(`成功 ${ok} 台，失败 ${fail} 台`);
+  }
+  await loadLedger(currentPage.value);
+}
+
+function triggerQrPrint() {
+  window.print();
+}
+
+function handleExportCsv() {
+  if (!items.value.length) {
+    message.info('当前页无器材可导出');
+    return;
+  }
+  downloadCsv(
+    `器材台账_${new Date().toISOString().slice(0, 10)}.csv`,
+    ['器材编号', '出厂序列号', '器材型号', '部署点位', '生命周期阶段', '下次检验', '合规风险'],
+    items.value.map((it) => [
+      it.equipmentNo,
+      it.serialNo ?? '',
+      it.modelName ?? '',
+      it.locationName ?? '在库未绑定',
+      EQUIPMENT_STATUS_META[it.status]?.label ?? String(it.status),
+      it.nextInspectionAt ?? '',
+      RISK_TAG_META[it.riskLevel]?.label ?? it.riskLevel,
+    ]),
+  );
+}
+
 let syncingRouteQuery = false;
 
 function applyRouteQuery() {
@@ -455,23 +539,40 @@ onMounted(async () => {
           </a-select>
         </a-space>
 
-        <a-space>
+        <a-space wrap>
           <a-button @click="handleReset">重置</a-button>
           <a-button :loading="loading" type="primary" @click="handleSearch">查询</a-button>
+          <a-button @click="handleExportCsv">导出 CSV</a-button>
+          <a-button v-if="can('masterdata.manage')" @click="router.push('/equipment-setup')">
+            期初导入
+          </a-button>
         </a-space>
       </div>
     </a-card>
 
-    <div class="mb-3 flex flex-wrap items-center gap-2">
-      <a-checkable-tag :checked="filters.status == null && !filters.riskLevel" @change="quickFilterStatus(undefined)">
-        全部
-      </a-checkable-tag>
-      <a-checkable-tag :checked="filters.status === 20" @change="quickFilterStatus(20)">在库待启用</a-checkable-tag>
-      <a-checkable-tag :checked="filters.status === 30" @change="quickFilterStatus(30)">在用</a-checkable-tag>
-      <a-checkable-tag :checked="filters.status === 40" @change="quickFilterStatus(40)">维保中</a-checkable-tag>
-      <a-checkable-tag :checked="filters.status === 50" @change="quickFilterStatus(50)">待报废</a-checkable-tag>
-      <a-checkable-tag :checked="filters.riskLevel === 'over'" @change="quickFilterRisk('over')">已超期</a-checkable-tag>
-      <a-checkable-tag :checked="filters.riskLevel === 'soon'" @change="quickFilterRisk('soon')">到期预警</a-checkable-tag>
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <a-checkable-tag :checked="filters.status == null && !filters.riskLevel" @change="quickFilterStatus(undefined)">
+          全部
+        </a-checkable-tag>
+        <a-checkable-tag :checked="filters.status === 20" @change="quickFilterStatus(20)">在库待启用</a-checkable-tag>
+        <a-checkable-tag :checked="filters.status === 30" @change="quickFilterStatus(30)">在用</a-checkable-tag>
+        <a-checkable-tag :checked="filters.status === 40" @change="quickFilterStatus(40)">维保中</a-checkable-tag>
+        <a-checkable-tag :checked="filters.status === 50" @change="quickFilterStatus(50)">待报废</a-checkable-tag>
+        <a-checkable-tag :checked="filters.status === 60" @change="quickFilterStatus(60)">已报废</a-checkable-tag>
+        <a-checkable-tag :checked="filters.riskLevel === 'over'" @change="quickFilterRisk('over')">已超期</a-checkable-tag>
+        <a-checkable-tag :checked="filters.riskLevel === 'soon'" @change="quickFilterRisk('soon')">到期预警</a-checkable-tag>
+      </div>
+
+      <a-space v-if="selectedRowKeys.length" size="small">
+        <span class="text-xs text-muted-foreground">已选 {{ selectedRowKeys.length }} 台</span>
+        <a-button size="small" type="primary" @click="openBatchModal('enable')">批量启用</a-button>
+        <a-button size="small" @click="openBatchModal('transfer')">批量调拨</a-button>
+        <a-button v-if="can('inspection.view')" size="small" @click="qrPrintOpen = true">
+          批量打印二维码
+        </a-button>
+        <a-button size="small" type="link" @click="selectedRowKeys = []">清空</a-button>
+      </a-space>
     </div>
 
     <a-card>
@@ -479,6 +580,10 @@ onMounted(async () => {
         :columns="columns"
         :data-source="items"
         :loading="loading"
+        :row-selection="{
+          selectedRowKeys,
+          onChange: (keys: Array<number | string>) => { selectedRowKeys = keys.map(Number); },
+        }"
         :pagination="{
           current: currentPage,
           pageSize,
@@ -652,6 +757,64 @@ onMounted(async () => {
           />
         </a-form-item>
       </a-form>
+    </a-modal>
+
+    <a-modal
+      v-model:open="batchModalOpen"
+      :confirm-loading="batchActing"
+      :title="`批量${ACTION_META[batchAction]?.label}（已选 ${selectedRowKeys.length} 台）`"
+      @ok="submitBatchAction"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="统一目标部署点位" required>
+          <a-select
+            v-model:value="batchLocationId"
+            placeholder="请选择授权点位"
+            show-search
+            option-filter-prop="label"
+          >
+            <a-select-option
+              v-for="loc in destinationLocationOptions"
+              :key="loc.id"
+              :label="`${loc.building} · ${loc.name}`"
+              :value="loc.id"
+            >
+              {{ loc.building }} · {{ loc.name }}
+            </a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="统一备注说明">
+          <a-textarea v-model:value="batchReason" :maxlength="300" :rows="2" placeholder="选填" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
+    <a-modal
+      v-model:open="qrPrintOpen"
+      :footer="null"
+      title="批量打印器材二维码标签"
+      width="780"
+    >
+      <div class="mb-3 flex items-center justify-between">
+        <span class="text-xs text-muted-foreground">共 {{ selectedItems.length }} 枚标签，建议使用 A4 纵向打印</span>
+        <a-button type="primary" @click="triggerQrPrint">打印标签页</a-button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div
+          v-for="it in selectedItems"
+          :key="it.id"
+          class="flex flex-col items-center rounded border border-border p-3 text-center"
+        >
+          <img
+            :alt="it.equipmentNo"
+            :src="`/api/mobile-inspection/label?equipmentNo=${encodeURIComponent(it.equipmentNo)}`"
+            class="mb-2 h-28 w-28 bg-white p-1"
+          />
+          <div class="text-sm font-semibold">{{ it.equipmentNo }}</div>
+          <div class="text-xs text-muted-foreground">{{ it.modelName || '—' }}</div>
+          <div class="text-xs text-muted-foreground">{{ it.locationName || '在库待启用' }}</div>
+        </div>
+      </div>
     </a-modal>
   </Page>
 </template>

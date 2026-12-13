@@ -90,7 +90,7 @@ public class SupplierController {
      * 获取单个供应商
      */
     @Operation(summary = "获取单个供应商")
-    @BusinessPermission(value = "equipment.view", anyOf = {"request.convert", "order.view"})
+    @BusinessPermission(value = "equipment.view", anyOf = {"request.convert", "order.view", "masterdata.manage"})
     @GetMapping("/get/{id}")
     public Result<Supplier> getById(@Parameter(description = "供应商ID") @PathVariable Long id) {
         Supplier supplier = supplierService.getById(id);
@@ -104,7 +104,7 @@ public class SupplierController {
      * 分页查询供应商
      */
     @Operation(summary = "分页查询供应商")
-    @BusinessPermission(value = "equipment.view", anyOf = {"request.convert", "order.view"})
+    @BusinessPermission(value = "equipment.view", anyOf = {"request.convert", "order.view", "masterdata.manage"})
     @GetMapping("/page")
     public Result<PageResult<Supplier>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,

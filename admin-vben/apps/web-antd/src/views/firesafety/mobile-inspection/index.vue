@@ -2,7 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import { useUserStore } from '@vben/stores';
 import { message } from 'ant-design-vue';
+
+import { useAuthStore } from '#/store';
 
 import {
   decodeEquipmentLabel,
@@ -20,6 +23,32 @@ defineOptions({ name: 'MobileInspectionPage' });
 
 const route = useRoute();
 const router = useRouter();
+const userStore = useUserStore();
+const authStore = useAuthStore();
+
+const answeredCount = computed(() => answers.value.filter((a) => a !== null).length);
+
+function markAllPassed() {
+  answers.value = answers.value.map(() => true);
+}
+
+function resetForNextScan() {
+  equipmentNoInput.value = '';
+  lookup.value = null;
+  success.value = '';
+  error.value = '';
+  remediationId.value = undefined;
+  note.value = '';
+  photo.value = null;
+}
+
+function goBackWorkbench() {
+  if (window.history.length > 1) {
+    router.back();
+  } else {
+    void router.push('/inspection-workbench');
+  }
+}
 const { canAt } = useRole();
 
 const equipmentNoInput = ref('');
@@ -169,8 +198,12 @@ async function submit() {
       ? `巡检异常已提交，并自动登记整改单 #${saved.remediationId}`
       : '巡检已提交，记录已同步至台账';
     message.success(success.value);
-    const refreshed = await lookupMobileAsset(lookup.value.asset.equipmentNo);
-    lookup.value = refreshed;
+    try {
+      const refreshed = await lookupMobileAsset(lookup.value.asset.equipmentNo);
+      lookup.value = refreshed;
+    } catch {
+      // 提交已落库，弱网下刷新最新快照失败不应覆盖成功提示
+    }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '提交巡检失败';
   } finally {
@@ -194,10 +227,20 @@ watch(
   <div class="min-h-screen bg-background text-foreground">
     <!-- 紧凑独立顶栏（无后台侧栏与页签挤压） -->
     <header class="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-4 py-3">
-      <div class="font-semibold">现场扫码巡检</div>
-      <a-button size="small" style="min-height: 36px" @click="router.push('/inspection-workbench')">
-        返回工作台
-      </a-button>
+      <div>
+        <div class="font-semibold">现场扫码巡检</div>
+        <div v-if="userStore.userInfo?.realName" class="text-xs text-muted-foreground">
+          {{ userStore.userInfo.realName }}
+        </div>
+      </div>
+      <a-space size="small">
+        <a-button size="small" style="min-height: 36px" @click="goBackWorkbench">
+          返回
+        </a-button>
+        <a-button size="small" style="min-height: 36px" @click="authStore.logout(false)">
+          退出
+        </a-button>
+      </a-space>
     </header>
 
     <main class="mx-auto flex max-w-lg flex-col gap-4 p-4">
@@ -227,14 +270,20 @@ watch(
 
       <a-alert v-if="error" :message="error" closable show-icon type="error" @close="error = ''" />
       <a-alert v-if="success" :message="success" role="status" show-icon type="success">
-        <template v-if="remediationId" #action>
-          <a-button
-            size="small"
-            type="link"
-            @click="router.push({ path: '/inspection-workbench', query: { stage: 'remediation', caseId: String(remediationId) } })"
-          >
-            查看整改
-          </a-button>
+        <template #action>
+          <a-space size="small">
+            <a-button size="small" type="primary" @click="resetForNextScan">
+              继续扫描下一台
+            </a-button>
+            <a-button
+              v-if="remediationId"
+              size="small"
+              type="link"
+              @click="router.push({ path: '/inspection-workbench', query: { stage: 'remediation', caseId: String(remediationId) } })"
+            >
+              查看整改
+            </a-button>
+          </a-space>
         </template>
       </a-alert>
 
@@ -284,7 +333,12 @@ watch(
           v-if="eligible && !success"
           class="rounded-xl border border-border bg-card p-4"
         >
-          <h2 class="mb-3 text-base font-semibold">巡检检查项</h2>
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <h2 class="m-0 text-base font-semibold">
+              巡检检查项（{{ answeredCount }}/{{ lookup.checklist.length }}）
+            </h2>
+            <a-button size="small" @click="markAllPassed">一键全部正常</a-button>
+          </div>
           <div class="flex flex-col gap-3">
             <div
               v-for="(label, index) in lookup.checklist"

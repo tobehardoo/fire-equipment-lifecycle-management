@@ -395,6 +395,21 @@ class AuthRepository:
                     self._audit_managed(connection, actor_user_id, "reset_password", account["account"], business_user_id)
         return True
 
+    def change_own_password(self, user_id: str, password_hash: str) -> bool:
+        with self._connect() as connection:
+            with connection.transaction():
+                account = connection.execute("""
+                        UPDATE auth_users SET password_hash=%s WHERE user_id=%s
+                        RETURNING user_id,account,business_user_id
+                        """, (password_hash, user_id)).fetchone()
+                if account is None:
+                    return False
+                connection.execute("DELETE FROM auth_sessions WHERE user_id=%s", (user_id,))
+                self._audit_managed(
+                    connection, user_id, "change_password", account["account"], account.get("business_user_id")
+                )
+        return True
+
     def managed_audit(self, current: int = 1, size: int = 20, action: str = "",
                       target_account: str = "") -> dict:
         filters = []
@@ -656,6 +671,40 @@ async def logout(request: Request, response: Response) -> Response:
     # 直接返回注入的 Response 时，路由装饰器的 status_code 不会覆盖默认 200。
     response.status_code = 204
     return response
+
+
+@router.post("/change-password")
+async def change_own_password(request: Request, response: Response) -> dict:
+    """已登录用户自助修改密码：验证原密码、更新哈希并轮换登录会话。"""
+    session_user = await require_http_user(request)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="请求体格式无效")
+    current_password = data.get("current_password")
+    new_password = data.get("new_password")
+    if (
+        not isinstance(current_password, str)
+        or not isinstance(new_password, str)
+        or not 8 <= len(new_password) <= 64
+    ):
+        raise HTTPException(status_code=422, detail="新密码长度须为 8–64 位")
+    if current_password == new_password:
+        raise HTTPException(status_code=422, detail="新密码不能与原密码相同")
+    account = session_user.get("username") or ""
+    record = await _repository_call(_repository.find_user_by_account, account)
+    if record is None or not _verify_password(current_password, record["password_hash"]):
+        raise HTTPException(status_code=400, detail="原密码错误")
+    changed = await _repository_call(
+        _repository.change_own_password, session_user["user_id"], _hash_password(new_password)
+    )
+    if not changed:
+        raise HTTPException(status_code=404, detail="认证账号不存在")
+    new_token = await _repository_call(_repository.create_session, session_user["user_id"])
+    _set_session_cookie(response, new_token)
+    return {"changed": True}
 
 
 async def _require_management_admin(request: Request) -> dict:

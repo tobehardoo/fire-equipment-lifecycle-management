@@ -123,6 +123,16 @@ const routes: RouteRecordRaw[] = [
         path: '/equipment-setup',
       },
       {
+        component: () => import('#/views/firesafety/suppliers/index.vue'),
+        meta: {
+          authority: ['masterdata.manage'],
+          icon: 'lucide:truck',
+          title: '供应商管理',
+        },
+        name: 'SupplierManagement',
+        path: '/suppliers',
+      },
+      {
         component: () => import('@legacy-admin/views/SceneModelAssetsView.vue'),
         meta: {
           authority: ['lobby.model.manage'],

@@ -1141,6 +1141,21 @@ onMounted(async () => {
           </a-card>
 
           <a-card v-if="activeReceipts.length" size="small" title="历史入库批次记录">
+            <template #extra>
+              <a-button
+                v-if="can('equipment.view')"
+                size="small"
+                type="link"
+                @click="
+                  router.push({
+                    path: currentRegion ? `/region/${currentRegion.code}/equipment` : '/equipment',
+                    query: { status: '20' },
+                  })
+                "
+              >
+                前往台账批量启用
+              </a-button>
+            </template>
             <a-list :data-source="activeReceipts" size="small">
               <template #renderItem="{ item }">
                 <a-list-item>
@@ -1152,7 +1167,22 @@ onMounted(async () => {
                     <div v-for="(b, i) in item.batches" :key="i" class="mt-1 text-muted-foreground">
                       入库 {{ b.acceptedQuantity }} 台
                       <template v-if="b.rejectedQuantity"> · 拒收 {{ b.rejectedQuantity }} 台（{{ b.rejectionReason || '—' }}）</template>
-                      · 编号：{{ b.equipmentNumbers.join('、') || '—' }}
+                      <template v-if="b.equipmentNumbers?.length">
+                        · 编号：
+                        <a
+                          v-for="eqNo in b.equipmentNumbers"
+                          :key="eqNo"
+                          class="mr-1.5 text-primary underline"
+                          @click.prevent="
+                            router.push({
+                              path: currentRegion ? `/region/${currentRegion.code}/equipment` : '/equipment',
+                              query: { keyword: eqNo },
+                            })
+                          "
+                        >
+                          {{ eqNo }}
+                        </a>
+                      </template>
                     </div>
                   </div>
                 </a-list-item>
