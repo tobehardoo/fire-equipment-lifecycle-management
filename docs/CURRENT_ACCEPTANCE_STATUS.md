@@ -113,3 +113,18 @@
   2. **权限与楼栋隔离（E3 修复）**：`SpatialController.tree` 使用 `@BusinessSelfRead` 导致 `BusinessAccess` 跳过 `BusinessDataScope` 注入，任何账号可见全库片区菜单与点位树；`EquipmentItemServiceImpl.markPendingScrap` 对在库器材缺少采购目标点位回退导致受限安全员误报 403；5 个挂载于片区子菜单的旧视图未接入片区过滤。
   3. **暗黑模式与口径（E4–E8 修复）**：`admin-vben` 未引入旧后台暗黑令牌覆盖，保留页面在暗黑模式下大面积发白；总览看板切换片区后 KPI/饼图/趋势图未联动。
 - **结论**：第 21–25 轮已补记入档；因存在 `vue-tsc` 失败、CI `pnpm` 缺失及 `SpatialController.tree` 权限隔离缺口，立即按阶段 E 顺序先执行 **E1（工程基线修复）** 与 **E2/E3（术语及后端隔离修复）**，再推进 E4–E9 业务页面重构与全链路 E2E 复验。
+
+### 第 26–30 轮后的严格审核
+
+- **范围**：`265daaf..27230ce`（第 26–30 轮：E1 工程基线与模板清理、E2 术语与 ADR 0018、E3 后端统一片区过滤与权限漏洞修复、E4 总览/台账/采购重构与顶栏快搜、E5 巡检整改原生化与独立无壳扫码页），逐条对照 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、[ADMIN_PAGE_SPEC.md](ADMIN_PAGE_SPEC.md) 与 [ADR 0015](adr/0015-authorize-actions-through-department-assignments.md)。
+- **运行复查**：
+  - Java：`mvn -f java-backend/pom.xml -B test` 运行 130 项、0 失败、0 错误（含 `SpatialScopeResolverTest` 4/4）；24 项 Docker Testcontainers 用例因本机 Docker Desktop 未启动跳过（未运行时验证）。
+  - Python：`PYTHONPATH=src .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` 运行 312 项、310 通过、2 项 Windows 符号链接权限跳过。
+  - 前端：`typecheck:agent`、`typecheck:display`、`typecheck:admin`（`admin-vben`）、`typecheck:admin:legacy` 全部 0 错误通过；`npm test` 156/156 通过（`@fe/agent` 93、`@fe/admin` 44、`admin-vben` 10、`@fe/display` 9）；三端生产构建（`build:agent` / `build:admin` / `build:display`）全部成功。
+- **权限与隔离复查**：
+  - `SpatialController.tree` 已改用 `BusinessAuthority.current().unionScope()` 过滤片区/楼栋/点位树，消除无认证范围隔离漏洞；
+  - `SpatialScopeResolver` 将 `regionId` / `building` / `floor` 解析为点位集合并与 `BusinessDataScope.current()` 取交集，交集为空返回空页；
+  - `EquipmentItemServiceImpl.markPendingScrap` 对在库器材补齐采购目标点位校验；
+  - 前端器材台账、采购流程、巡检与整改按钮严格按 `canAt(..., locationId)` 控制可见性，并清理 22 个被替代的旧视图与旧测试。
+- **未验收边界**：本机未启动 PostgreSQL 与浏览器运行环境，Docker Testcontainers 集成测试与全链路浏览器 E2E 回归将在后续统一复验（未运行时验证）。
+- **结论**：第 26–30 轮无阻断性回归；进入第 31 轮推进 **E6（设施运行与停用原生化）**。
