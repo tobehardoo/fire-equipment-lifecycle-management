@@ -44,8 +44,8 @@ const buildings = computed<Array<BuildingNode & { regionName: string }>>(() => {
 });
 
 const regionColumns = [
-  { dataIndex: 'name', key: 'name', title: '区域名称', width: 160 },
-  { dataIndex: 'code', key: 'code', title: '区域编码', width: 130 },
+  { dataIndex: 'name', key: 'name', title: '片区名称', width: 160 },
+  { dataIndex: 'code', key: 'code', title: '片区编码', width: 130 },
   { align: 'right' as const, key: 'buildingCount', title: '楼栋数', width: 90 },
   { align: 'right' as const, dataIndex: 'sortOrder', key: 'sortOrder', title: '排序', width: 80 },
   { dataIndex: 'enabled', key: 'enabled', title: '状态', width: 88 },
@@ -55,7 +55,7 @@ const regionColumns = [
 const buildingColumns = [
   { dataIndex: 'name', key: 'name', title: '楼栋名称', width: 150 },
   { dataIndex: 'code', key: 'code', title: '楼栋编码', width: 120 },
-  { dataIndex: 'regionName', key: 'regionName', title: '所属区域', width: 120 },
+  { dataIndex: 'regionName', key: 'regionName', title: '所属片区', width: 120 },
   { key: 'floors', title: '包含楼层', width: 180 },
   { align: 'right' as const, key: 'locCount', title: '点位数', width: 90 },
   { dataIndex: 'enabled', key: 'enabled', title: '状态', width: 88 },
@@ -98,15 +98,15 @@ async function saveRegion() {
   try {
     if (editingRegionId.value == null) {
       await createRegion({ ...regionDraft });
-      notice.value = '区域已创建（刷新页面即可在左侧菜单看到该区域）';
+      notice.value = '片区已创建（刷新页面即可在左侧菜单看到该片区）';
     } else {
       await updateRegion(editingRegionId.value, { ...regionDraft });
-      notice.value = '区域已更新（刷新页面同步侧边栏菜单）';
+      notice.value = '片区已更新（刷新页面同步侧边栏菜单）';
     }
     regionDrawerOpen.value = false;
     await refresh();
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存区域失败';
+    error.value = cause instanceof Error ? cause.message : '保存片区失败';
   } finally {
     saving.value = false;
   }
@@ -179,17 +179,17 @@ onMounted(() => {
 
 <template>
   <Page
-    description="统一维护「区域 → 楼栋 → 楼层/点位」三级空间架构，左侧导航菜单按启用的区域自动生成"
+    description="统一维护「片区 → 楼栋 → 楼层/点位」三级空间架构，左侧导航菜单按启用的片区自动生成"
     title="空间架构管理"
   >
     <a-alert v-if="error" :message="error" class="mb-4" closable show-icon type="error" @close="error = ''" />
     <a-alert v-if="notice" :message="notice" class="mb-4" closable show-icon type="success" @close="notice = ''" />
 
-    <a-card class="mb-5" title="1. 区域 / 园区管理">
+    <a-card class="mb-5" title="1. 片区管理">
       <template #extra>
         <a-space>
           <a-button :loading="loading" @click="refresh">刷新</a-button>
-          <a-button type="primary" @click="openCreateRegion">新建区域</a-button>
+          <a-button type="primary" @click="openCreateRegion">新建片区</a-button>
         </a-space>
       </template>
 
@@ -226,7 +226,7 @@ onMounted(() => {
           <a-select
             v-model:value="activeRegionId"
             allow-clear
-            placeholder="按区域筛选"
+            placeholder="按片区筛选"
             style="width: 160px"
           >
             <a-select-option v-for="r in regions" :key="r.id" :value="r.id">{{ r.name }}</a-select-option>
@@ -267,15 +267,15 @@ onMounted(() => {
 
     <a-drawer
       v-model:open="regionDrawerOpen"
-      :title="editingRegionId == null ? '新建区域' : '编辑区域'"
+      :title="editingRegionId == null ? '新建片区' : '编辑片区'"
       width="420"
     >
       <a-form layout="vertical">
-        <a-form-item v-if="editingRegionId == null" label="区域编码（英文/数字，用于路由）" required>
+        <a-form-item v-if="editingRegionId == null" label="片区编码（英文/数字，用于路由）" required>
           <a-input v-model:value="regionDraft.code" placeholder="例如：north" />
         </a-form-item>
-        <a-form-item label="区域名称" required>
-          <a-input v-model:value="regionDraft.name" placeholder="例如：北区" />
+        <a-form-item label="片区名称" required>
+          <a-input v-model:value="regionDraft.name" placeholder="例如：教学片区" />
         </a-form-item>
         <a-form-item label="排序">
           <a-input-number v-model:value="regionDraft.sortOrder" :min="0" style="width: 100%" />
@@ -298,8 +298,8 @@ onMounted(() => {
       width="420"
     >
       <a-form layout="vertical">
-        <a-form-item label="所属区域" required>
-          <a-select v-model:value="buildingDraft.regionId" placeholder="请选择所属区域">
+        <a-form-item label="所属片区" required>
+          <a-select v-model:value="buildingDraft.regionId" placeholder="请选择所属片区">
             <a-select-option v-for="r in regions" :key="r.id" :value="r.id">{{ r.name }}</a-select-option>
           </a-select>
         </a-form-item>
