@@ -48,16 +48,10 @@ const routes: RouteRecordRaw[] = [
         redirect: (to) => ({ path: '/purchase-workbench', query: to.query }),
       },
       {
-        component: () => import('@legacy-admin/views/InspectionWorkbenchView.vue'),
+        component: () => import('#/views/firesafety/inspection/index.vue'),
         meta: { authority: ['todo.view', 'inspection.view', 'remediation.view'], hideInMenu: true, title: '巡检与整改' },
         name: 'inspection-workbench',
         path: '/inspection-workbench',
-      },
-      {
-        component: () => import('@legacy-admin/views/MobileInspectionView.vue'),
-        meta: { authority: ['inspection.view'], hideInMenu: true, title: '扫码巡检' },
-        name: 'mobile-inspection',
-        path: '/mobile-inspection',
       },
       {
         component: () => import('@legacy-admin/views/FacilityOperationsView.vue'),

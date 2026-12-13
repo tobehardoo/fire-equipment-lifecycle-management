@@ -19,7 +19,18 @@ const dynamicRoutes: RouteRecordRaw[] = mergeRouteModules(dynamicRouteFiles);
 // const externalRoutes: RouteRecordRaw[] = mergeRouteModules(externalRouteFiles);
 // const staticRoutes: RouteRecordRaw[] = mergeRouteModules(staticRouteFiles);
 const staticRoutes: RouteRecordRaw[] = [];
-const externalRoutes: RouteRecordRaw[] = [];
+const externalRoutes: RouteRecordRaw[] = [
+  {
+    component: () => import('#/views/firesafety/mobile-inspection/index.vue'),
+    meta: {
+      authority: ['inspection.view'],
+      hideInMenu: true,
+      title: '扫码巡检',
+    },
+    name: 'mobile-inspection',
+    path: '/mobile-inspection',
+  },
+];
 
 /** 路由列表，由基本路由、外部路由和404兜底路由组成
  *  无需走权限验证（会一直显示在菜单中） */

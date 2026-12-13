@@ -70,7 +70,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "inspection-workbench",
             name: "inspection-workbench",
-            component: () => import("../views/InspectionWorkbenchView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "巡检与整改工作台" },
           },
           {
@@ -105,7 +105,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "mobile-inspection",
             name: "mobile-inspection",
-            component: () => import("../views/MobileInspectionView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "扫码巡检", fieldWork: true },
           },
           {

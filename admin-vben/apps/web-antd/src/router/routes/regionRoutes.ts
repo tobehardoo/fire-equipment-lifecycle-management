@@ -54,7 +54,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
             path: `${basePath}/purchase`,
           },
           {
-            component: () => import('@legacy-admin/views/InspectionWorkbenchView.vue'),
+            component: () => import('#/views/firesafety/inspection/index.vue'),
             meta: {
               authority: ['todo.view', 'inspection.view', 'remediation.view'],
               icon: 'lucide:clipboard-check',
