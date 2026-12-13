@@ -15,7 +15,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
       return {
         children: [
           {
-            component: () => import('@legacy-admin/views/EquipmentLedgerView.vue'),
+            component: () => import('#/views/firesafety/equipment/index.vue'),
             meta: {
               authority: ['equipment.view'],
               icon: 'lucide:box',

@@ -25,7 +25,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "access",
             name: "access",
-            component: () => import("../views/AccessStatusView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "访问权限" },
           },
           {
@@ -43,13 +43,13 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "equipment",
             name: "equipment",
-            component: () => import("../views/EquipmentLedgerView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "器材台账", subtitle: "按风险排序，先处理最该处理的那台" },
           },
           {
             path: "purchase-workbench",
             name: "purchase-workbench",
-            component: () => import("../views/PurchaseWorkbenchView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "采购与入库工作台" },
           },
           {
@@ -81,7 +81,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "dashboard",
             name: "dashboard",
-            component: () => import("../views/OverviewDashboardView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "总览看板", subtitle: "合规总览、点位配备与历史趋势统一视图" },
           },
           {

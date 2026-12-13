@@ -11,6 +11,7 @@ import {
 import { preferences, usePreferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
+import GlobalEquipmentSearch from '#/components/GlobalEquipmentSearch.vue';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
@@ -82,6 +83,9 @@ watch(
     @clear-preferences-and-logout="handleLogout"
     @logout="handleLogout"
   >
+    <template #header-right-1>
+      <GlobalEquipmentSearch />
+    </template>
     <template #user-dropdown>
       <UserDropdown
         :avatar

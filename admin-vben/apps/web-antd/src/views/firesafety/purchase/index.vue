@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 import { message, Modal } from 'ant-design-vue';
@@ -16,8 +16,8 @@ import {
   deletePurchaseRequest,
   fetchOrderLines,
   fetchOrderReceipts,
-  fetchOrders,
-  fetchRequests,
+  fetchScopedOrders,
+  fetchScopedRequests,
   fetchSuppliers,
   receiveOrder,
   rejectRequest,
@@ -32,20 +32,47 @@ import {
   type Supplier,
 } from '#/api/firesafety/purchase';
 import { fetchSpatialTree, type RegionNode } from '#/api/firesafety/spatial';
+import {
+  findRegionByCode,
+  getBuildingOptions,
+  getFloorOptions,
+  getScopedLocationOptions,
+} from '#/utils/spatial';
+
+import {
+  buildReceiptBatches,
+  derivePurchaseStage,
+  formatMoney,
+  type LineReceiptDraft,
+  type PurchaseStageKey,
+  type RowStage,
+} from './purchaseHelpers';
 
 defineOptions({ name: 'PurchaseWorkflowView' });
 
-type StageKey = 'all' | 'pending' | 'approved' | 'purchasing' | 'received';
-
 const route = useRoute();
+const router = useRouter();
 const { can, canAt } = useRole();
 
 const loading = ref(false);
 const saving = ref(false);
-const activeStage = ref<StageKey>('all');
+const error = ref('');
+const activeStage = ref<PurchaseStageKey>('all');
 const keyword = ref('');
 const selectedBuilding = ref<string | undefined>(undefined);
 const selectedFloor = ref<string | undefined>(undefined);
+const currentPage = ref(1);
+const pageSize = ref(10);
+const total = ref(0);
+let loadSeq = 0;
+
+const stageCounts = reactive<Record<PurchaseStageKey, number>>({
+  all: 0,
+  approved: 0,
+  pending: 0,
+  purchasing: 0,
+  received: 0,
+});
 
 const regions = ref<RegionNode[]>([]);
 const models = ref<Option[]>([]);
@@ -55,7 +82,6 @@ const suppliers = ref<Supplier[]>([]);
 const requests = ref<PurchaseRequestView[]>([]);
 const orders = ref<PurchaseOrder[]>([]);
 
-// 新建/编辑申请弹窗
 const formOpen = ref(false);
 const editingRequestId = ref<null | number>(null);
 const formDraft = reactive({
@@ -66,52 +92,26 @@ const formDraft = reactive({
   targetLocationId: undefined as number | undefined,
 });
 
-// 右侧全链路抽屉
 const drawerOpen = ref(false);
 const activeRowId = ref<null | number>(null);
 const activeOrderLines = ref<OrderLine[]>([]);
 const activeReceipts = ref<OrderReceiptRecord[]>([]);
 const rejectReason = ref('');
 const supplierDraftId = ref<number | undefined>(undefined);
-const receiveDraft = reactive({
-  acceptedQuantity: 1,
-  producedAt: new Date().toISOString().slice(0, 10),
-  rejectedQuantity: 0,
-  rejectionReason: '',
-});
+const lineDrafts = reactive<Record<number, LineReceiptDraft>>({});
 
 const currentRegionCode = computed(() => (route.meta.regionCode as string | undefined) ?? '');
-const currentRegion = computed(() =>
-  regions.value.find((r) => r.code === currentRegionCode.value),
-);
+const currentRegion = computed(() => findRegionByCode(regions.value, currentRegionCode.value));
+const activeRegionId = computed(() => currentRegion.value?.id ?? null);
 
-const buildingOptions = computed(() => {
-  const list = currentRegion.value
-    ? currentRegion.value.buildings
-    : regions.value.flatMap((r) => r.buildings);
-  return list.map((b) => ({ floors: b.floors, label: b.name, locations: b.locations, value: b.name }));
-});
+const buildingOptions = computed(() => getBuildingOptions(regions.value, currentRegionCode.value));
+const floorOptions = computed(() => getFloorOptions(buildingOptions.value, selectedBuilding.value));
 
-const floorOptions = computed(() => {
-  if (!selectedBuilding.value) return [];
-  const b = buildingOptions.value.find((item) => item.value === selectedBuilding.value);
-  return (b?.floors ?? []).map((f) => ({ label: f, value: f }));
-});
-
-const scopedLocationIds = computed<null | Set<number>>(() => {
-  if (!currentRegion.value && !selectedBuilding.value && !selectedFloor.value) return null;
-  const bList = currentRegion.value
-    ? currentRegion.value.buildings
-    : regions.value.flatMap((r) => r.buildings);
-  const ids = new Set<number>();
-  for (const b of bList) {
-    if (selectedBuilding.value && b.name !== selectedBuilding.value) continue;
-    for (const loc of b.locations) {
-      if (selectedFloor.value && loc.floor !== selectedFloor.value) continue;
-      ids.add(loc.id);
-    }
-  }
-  return ids;
+const createLocationOptions = computed(() => {
+  const scoped = currentRegionCode.value
+    ? getScopedLocationOptions(regions.value, currentRegionCode.value)
+    : locations.value.map((l) => ({ building: '', id: l.id, name: l.name }));
+  return scoped.filter((loc) => canAt('request.create', loc.id));
 });
 
 const orderByRequestId = computed(() => {
@@ -131,71 +131,27 @@ interface UnifiedRow {
   modelName: string;
   order?: PurchaseOrder;
   request: PurchaseRequestView;
-  stage: Exclude<StageKey, 'all'> | 'rejected';
+  stage: RowStage;
   stepIndex: number;
 }
 
-const allRows = computed<UnifiedRow[]>(() => {
-  return requests.value
-    .filter((req) => {
-      if (scopedLocationIds.value && req.targetLocationId != null) {
-        if (!scopedLocationIds.value.has(req.targetLocationId)) return false;
-      }
-      return true;
-    })
-    .map((req) => {
-      const order = orderByRequestId.value.get(req.id);
-      let stage: UnifiedRow['stage'] = 'pending';
-      let stepIndex = 0;
-      if (req.status === 30) {
-        stage = 'rejected';
-        stepIndex = 1;
-      } else if (req.status === 20) {
-        stage = 'approved';
-        stepIndex = 2;
-      } else if (req.status === 40 && order?.status === 40) {
-        stage = 'received';
-        stepIndex = 3;
-      } else if (req.status === 40) {
-        stage = 'purchasing';
-        stepIndex = 2;
-      }
-      return {
-        locationName: req.locationName || '未指定点位',
-        modelName: req.modelName || `型号#${req.modelId}`,
-        order,
-        request: req,
-        stage,
-        stepIndex,
-      };
-    });
-});
-
-const stageCounts = computed(() => ({
-  all: allRows.value.length,
-  approved: allRows.value.filter((r) => r.stage === 'approved').length,
-  pending: allRows.value.filter((r) => r.stage === 'pending' || r.stage === 'rejected').length,
-  purchasing: allRows.value.filter((r) => r.stage === 'purchasing').length,
-  received: allRows.value.filter((r) => r.stage === 'received').length,
-}));
-
-const filteredRows = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
-  return allRows.value.filter((row) => {
-    if (activeStage.value === 'pending' && row.stage !== 'pending' && row.stage !== 'rejected') return false;
-    if (activeStage.value === 'approved' && row.stage !== 'approved') return false;
-    if (activeStage.value === 'purchasing' && row.stage !== 'purchasing') return false;
-    if (activeStage.value === 'received' && row.stage !== 'received') return false;
-    if (q) {
-      const hay = `${row.request.requestNo} ${row.order?.orderNumber ?? ''} ${row.modelName} ${row.locationName}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-});
+const rows = computed<UnifiedRow[]>(() =>
+  requests.value.map((req) => {
+    const order = orderByRequestId.value.get(req.id);
+    const { stage, stepIndex } = derivePurchaseStage(req, order);
+    return {
+      locationName: req.locationName || '未指定点位',
+      modelName: req.modelName || `型号#${req.modelId}`,
+      order,
+      request: req,
+      stage,
+      stepIndex,
+    };
+  }),
+);
 
 const activeRow = computed(() =>
-  activeRowId.value == null ? null : allRows.value.find((r) => r.request.id === activeRowId.value) ?? null,
+  activeRowId.value == null ? null : rows.value.find((r) => r.request.id === activeRowId.value) ?? null,
 );
 
 const totalInbound = computed(() =>
@@ -208,14 +164,15 @@ const remainingToReceive = computed(() => Math.max(0, totalOrdered.value - total
 
 const columns = [
   { key: 'requestNo', title: '申请单号 / 采购单号', width: 200 },
-  { key: 'model', title: '器材型号与数量', width: 200 },
-  { dataIndex: 'locationName', key: 'location', title: '目标点位', width: 160 },
-  { key: 'stage', title: '流程进度', width: 140 },
-  { key: 'applicant', title: '申请人 / 创建时间', width: 170 },
-  { key: 'actions', title: '操作', width: 200 },
+  { key: 'model', title: '器材型号与数量', width: 210 },
+  { dataIndex: 'locationName', key: 'location', title: '目标点位', width: 150 },
+  { key: 'amount', title: '金额 / 交期', width: 150 },
+  { key: 'stage', title: '流程进度', width: 145 },
+  { key: 'applicant', title: '申请人 / 创建时间', width: 165 },
+  { fixed: 'right' as const, key: 'actions', title: '操作', width: 185 },
 ];
 
-const stageTagMeta: Record<UnifiedRow['stage'], { color: string; text: string }> = {
+const stageTagMeta: Record<RowStage, { color: string; text: string }> = {
   approved: { color: 'blue', text: '② 已批准待转单' },
   pending: { color: 'gold', text: '① 待审批' },
   purchasing: { color: 'cyan', text: '③ 采购中待入库' },
@@ -223,29 +180,136 @@ const stageTagMeta: Record<UnifiedRow['stage'], { color: string; text: string }>
   rejected: { color: 'red', text: '已驳回（可修改重提）' },
 };
 
-async function refresh() {
+async function refreshStageCounts() {
+  const base = {
+    building: selectedBuilding.value ?? null,
+    current: 1,
+    floor: selectedFloor.value ?? null,
+    regionId: activeRegionId.value,
+    size: 1,
+  };
+  const [allRes, pendingRes, approvedRes, purchasingRes, receivedRes] = await Promise.all([
+    can('request.view')
+      ? fetchScopedRequests({ ...base, status: null }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
+    can('request.view')
+      ? fetchScopedRequests({ ...base, status: 10 }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
+    can('request.view')
+      ? fetchScopedRequests({ ...base, status: 20 }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
+    can('order.view')
+      ? fetchScopedOrders({ ...base, status: 30 }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
+    can('order.view')
+      ? fetchScopedOrders({ ...base, status: 40 }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
+  ]);
+  stageCounts.all = allRes.total ?? 0;
+  stageCounts.pending = pendingRes.total ?? 0;
+  stageCounts.approved = approvedRes.total ?? 0;
+  stageCounts.purchasing = purchasingRes.total ?? 0;
+  stageCounts.received = receivedRes.total ?? 0;
+}
+
+async function refresh(page = currentPage.value) {
+  const seq = ++loadSeq;
   loading.value = true;
+  error.value = '';
   try {
-    const [tree, opts, sups, reqPage, orderPage] = await Promise.all([
-      fetchSpatialTree(false).catch(() => [] as RegionNode[]),
-      loadOptions().catch(() => ({ locations: [], models: [] })),
-      fetchSuppliers().catch(() => ({ records: [] as Supplier[] })),
-      can('request.view') ? fetchRequests({ current: 1, size: 100 }) : Promise.resolve({ records: [] }),
-      can('order.view') ? fetchOrders({ current: 1, size: 100, status: null }) : Promise.resolve({ records: [] }),
-    ]);
-    regions.value = tree;
-    models.value = opts.models;
-    locations.value = opts.locations;
-    suppliers.value = sups.records;
-    requests.value = reqPage.records;
-    orders.value = orderPage.records;
+    if (!regions.value.length) {
+      const [tree, opts, sups] = await Promise.all([
+        fetchSpatialTree(false).catch(() => [] as RegionNode[]),
+        loadOptions().catch(() => ({ locations: [], models: [] })),
+        fetchSuppliers().catch(() => ({ records: [] as Supplier[] })),
+      ]);
+      if (seq !== loadSeq) return;
+      regions.value = tree;
+      models.value = opts.models;
+      locations.value = opts.locations;
+      suppliers.value = sups.records;
+    }
+
+    const spatial = {
+      building: selectedBuilding.value ?? null,
+      floor: selectedFloor.value ?? null,
+      regionId: activeRegionId.value,
+    };
+
+    if ((activeStage.value === 'purchasing' || activeStage.value === 'received') && can('order.view')) {
+      const orderStatus = activeStage.value === 'purchasing' ? 30 : 40;
+      const orderPage = await fetchScopedOrders({
+        ...spatial,
+        current: page,
+        size: pageSize.value,
+        status: orderStatus,
+      });
+      if (seq !== loadSeq) return;
+      const list = orderPage.records ?? [];
+      orders.value = list;
+      total.value = orderPage.total ?? 0;
+      currentPage.value = orderPage.current ?? page;
+
+      if (can('request.view') && list.length) {
+        const reqList = await Promise.all(
+          list
+            .filter((o) => o.requestId != null)
+            .map((o) =>
+              fetchScopedRequests({
+                current: 1,
+                requestId: o.requestId!,
+                size: 1,
+              })
+                .then((r) => r.records?.[0])
+                .catch(() => undefined),
+            ),
+        );
+        if (seq !== loadSeq) return;
+        requests.value = reqList.filter((r): r is PurchaseRequestView => Boolean(r));
+      } else {
+        requests.value = [];
+      }
+    } else if (can('request.view')) {
+      const statusMap: Record<'all' | 'approved' | 'pending', null | number> = {
+        all: null,
+        approved: 20,
+        pending: 10,
+      };
+      const reqStatus =
+        activeStage.value === 'pending' || activeStage.value === 'approved'
+          ? statusMap[activeStage.value]
+          : null;
+      const [reqPage, orderPage] = await Promise.all([
+        fetchScopedRequests({
+          ...spatial,
+          current: page,
+          keyword: keyword.value.trim() || undefined,
+          size: pageSize.value,
+          status: reqStatus,
+        }),
+        can('order.view')
+          ? fetchScopedOrders({ ...spatial, current: 1, size: 100, status: null })
+          : Promise.resolve({ records: [] as PurchaseOrder[] }),
+      ]);
+      if (seq !== loadSeq) return;
+      requests.value = reqPage.records ?? [];
+      total.value = reqPage.total ?? 0;
+      currentPage.value = reqPage.current ?? page;
+      orders.value = orderPage.records ?? [];
+    }
+
+    await refreshStageCounts();
     if (activeRow.value?.order) {
       await loadOrderDetail(activeRow.value.order.id);
     }
   } catch (cause) {
-    message.error(cause instanceof Error ? cause.message : '加载采购流程数据失败');
+    if (seq === loadSeq) {
+      error.value = cause instanceof Error ? cause.message : '加载采购流程数据失败';
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -257,11 +321,24 @@ async function loadOrderDetail(orderId: number) {
     ]);
     activeOrderLines.value = lines;
     activeReceipts.value = receipts.records;
-    const remain = lines.reduce((sum, l) => sum + Math.max(0, l.quantity - (l.inboundQuantity ?? 0)), 0);
-    receiveDraft.acceptedQuantity = Math.max(1, remain);
+    const today = new Date().toISOString().slice(0, 10);
+    for (const key of Object.keys(lineDrafts)) {
+      delete lineDrafts[Number(key)];
+    }
+    for (const line of lines) {
+      const rem = Math.max(0, line.quantity - (line.inboundQuantity ?? 0));
+      lineDrafts[line.id] = {
+        acceptedQuantity: rem,
+        lineId: line.id,
+        producedAt: today,
+        rejectedQuantity: 0,
+        rejectionReason: '',
+      };
+    }
   } catch {
     activeOrderLines.value = [];
     activeReceipts.value = [];
+    message.warning('加载采购明细失败');
   }
 }
 
@@ -277,17 +354,15 @@ async function openDetail(row: UnifiedRow) {
   }
 }
 
-function openCreateModal() {
+function openCreateModal(prefill?: { locationId?: number; modelId?: number; quantity?: number }) {
   editingRequestId.value = null;
-  const firstScopedLoc = scopedLocationIds.value
-    ? locations.value.find((l) => scopedLocationIds.value!.has(l.id))
-    : locations.value[0];
+  const firstLoc = createLocationOptions.value[0];
   Object.assign(formDraft, {
-    modelId: models.value[0]?.id,
-    quantity: 2,
-    reason: 1,
-    remark: '',
-    targetLocationId: firstScopedLoc?.id ?? locations.value[0]?.id,
+    modelId: prefill?.modelId ?? models.value[0]?.id,
+    quantity: prefill?.quantity && prefill.quantity > 0 ? prefill.quantity : 2,
+    reason: prefill?.locationId ? 1 : 1,
+    remark: prefill?.locationId ? '由点位配备缺口发起补库申请' : '',
+    targetLocationId: prefill?.locationId ?? firstLoc?.id,
   });
   formOpen.value = true;
 }
@@ -326,7 +401,7 @@ async function submitForm() {
       message.success('采购申请已更新（已驳回单据自动重提为待审批）');
     }
     formOpen.value = false;
-    await refresh();
+    await refresh(1);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '提交失败');
   } finally {
@@ -339,7 +414,7 @@ async function handleApprove(req: PurchaseRequestView) {
   try {
     await approveRequest(req.id);
     message.success('已批准，请继续选择供应商转采购单');
-    await refresh();
+    await refresh(currentPage.value);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '批准失败');
   } finally {
@@ -347,22 +422,29 @@ async function handleApprove(req: PurchaseRequestView) {
   }
 }
 
-async function handleReject(req: PurchaseRequestView) {
+function handleReject(req: PurchaseRequestView) {
   if (!rejectReason.value.trim()) {
     message.warning('请填写驳回原因');
     return;
   }
-  saving.value = true;
-  try {
-    await rejectRequest(req.id, rejectReason.value.trim());
-    message.success('已驳回申请，申请人可修改后重新提交');
-    rejectReason.value = '';
-    await refresh();
-  } catch (cause) {
-    message.error(cause instanceof Error ? cause.message : '驳回失败');
-  } finally {
-    saving.value = false;
-  }
+  Modal.confirm({
+    content: `确定驳回采购申请 ${req.requestNo} 吗？驳回原因：${rejectReason.value.trim()}`,
+    okType: 'danger',
+    title: '确认驳回申请',
+    async onOk() {
+      saving.value = true;
+      try {
+        await rejectRequest(req.id, rejectReason.value.trim());
+        message.success('已驳回申请，申请人可修改后重新提交');
+        rejectReason.value = '';
+        await refresh(currentPage.value);
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '驳回失败');
+      } finally {
+        saving.value = false;
+      }
+    },
+  });
 }
 
 async function handleWithdraw(req: PurchaseRequestView) {
@@ -370,7 +452,7 @@ async function handleWithdraw(req: PurchaseRequestView) {
   try {
     await withdrawPurchaseRequest(req.id);
     message.success('已撤回批准，退回待审批状态');
-    await refresh();
+    await refresh(currentPage.value);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '撤回失败');
   } finally {
@@ -388,7 +470,7 @@ function handleDelete(req: PurchaseRequestView) {
         await deletePurchaseRequest(req.id);
         message.success('采购申请已作废');
         if (activeRowId.value === req.id) drawerOpen.value = false;
-        await refresh();
+        await refresh(currentPage.value);
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '作废失败');
       }
@@ -405,7 +487,7 @@ async function handleConvert(req: PurchaseRequestView) {
   try {
     await convertRequest(req.id, supplierDraftId.value);
     message.success('已转为采购单，进入待入库阶段');
-    await refresh();
+    await refresh(currentPage.value);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '转单失败');
   } finally {
@@ -422,7 +504,7 @@ async function handleChangeSupplier(order: PurchaseOrder) {
   try {
     await updateOrderSupplier(order.id, supplierDraftId.value);
     message.success('采购单供应商已更新');
-    await refresh();
+    await refresh(currentPage.value);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '修改供应商失败');
   } finally {
@@ -439,7 +521,7 @@ function handleCancelOrder(order: PurchaseOrder) {
       try {
         await cancelPurchaseOrder(order.id);
         message.success('采购单已取消，原申请已退回待转单');
-        await refresh();
+        await refresh(currentPage.value);
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : '取消失败');
       }
@@ -448,22 +530,19 @@ function handleCancelOrder(order: PurchaseOrder) {
 }
 
 async function handleReceive(order: PurchaseOrder) {
-  const line = activeOrderLines.value[0];
-  if (!line) return;
+  const { batches, error: valError } = buildReceiptBatches(activeOrderLines.value, lineDrafts);
+  if (valError) {
+    message.warning(valError);
+    return;
+  }
   saving.value = true;
   try {
     const key = `rcpt-${order.id}-${Date.now()}`;
-    const res = await receiveOrder(order.id, key, [
-      {
-        acceptedQuantity: receiveDraft.acceptedQuantity,
-        lineId: line.id,
-        producedAt: receiveDraft.producedAt,
-        rejectedQuantity: receiveDraft.rejectedQuantity,
-        rejectionReason: receiveDraft.rejectionReason || undefined,
-      },
-    ]);
-    message.success(`本次成功入库 ${res.generated} 台，生成编号：${res.equipmentNumbers.join('、')}`);
-    await refresh();
+    const res = await receiveOrder(order.id, key, batches);
+    message.success(
+      `本次入库 ${res.generated} 台${res.rejected ? `，拒收 ${res.rejected} 台` : ''}；编号：${res.equipmentNumbers.join('、') || '—'}`,
+    );
+    await refresh(currentPage.value);
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '入库失败');
   } finally {
@@ -471,93 +550,201 @@ async function handleReceive(order: PurchaseOrder) {
   }
 }
 
+function switchStage(stage: PurchaseStageKey) {
+  activeStage.value = stage;
+  currentPage.value = 1;
+  void refresh(1);
+}
+
+function applyRouteStageAndDraft() {
+  const q = route.query;
+  if (
+    typeof q.stage === 'string' &&
+    ['all', 'approved', 'pending', 'purchasing', 'received'].includes(q.stage)
+  ) {
+    activeStage.value = q.stage as PurchaseStageKey;
+  }
+  if (typeof q.coverageLocationId === 'string' && q.coverageLocationId && can('request.create')) {
+    openCreateModal({
+      locationId: Number(q.coverageLocationId),
+      modelId: typeof q.modelId === 'string' && q.modelId ? Number(q.modelId) : undefined,
+      quantity: typeof q.quantity === 'string' && q.quantity ? Number(q.quantity) : undefined,
+    });
+    void router.replace({ path: route.path, query: {} });
+  }
+}
+
 watch(selectedBuilding, () => {
   selectedFloor.value = undefined;
+  currentPage.value = 1;
+  void refresh(1);
 });
 
-onMounted(() => {
-  void refresh();
+watch(selectedFloor, () => {
+  currentPage.value = 1;
+  void refresh(1);
+});
+
+watch(currentRegionCode, () => {
+  selectedBuilding.value = undefined;
+  selectedFloor.value = undefined;
+  currentPage.value = 1;
+  void refresh(1);
+});
+
+onMounted(async () => {
+  await refresh(1);
+  applyRouteStageAndDraft();
 });
 </script>
 
 <template>
   <Page
-    :description="currentRegion ? `${currentRegion.name} · 申请 → 审批 → 转采购单 → 到货入库全流程管理` : '申请 → 审批 → 转采购单 → 到货入库全流程管理'"
-    :title="currentRegion ? `${currentRegion.name} · 采购流程` : '采购流程'"
+    :description="
+      currentRegion
+        ? `${currentRegion.name} · 申请 → 审批 → 转采购单 → 采购入库全流程管理`
+        : '申请 → 审批 → 转采购单 → 采购入库全流程管理'
+    "
+    auto-content-height
+    title="采购流程"
   >
-    <!-- 顶部 4 步流程卡片导航 -->
+    <a-alert v-if="error" :message="error" class="mb-4" closable show-icon type="error" @close="error = ''">
+      <template #action>
+        <a-button size="small" @click="refresh(currentPage)">重试</a-button>
+      </template>
+    </a-alert>
+
+    <!-- 流程阶段汇总导航卡片 -->
     <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
       <a-card
-        v-for="item in [
-          { key: 'all', title: '全部单据', count: stageCounts.all, sub: '全流程总览' },
-          { key: 'pending', title: '① 申请与审批', count: stageCounts.pending, sub: '待审批 / 已驳回' },
-          { key: 'approved', title: '② 待转采购单', count: stageCounts.approved, sub: '已批准待选供应商' },
-          { key: 'purchasing', title: '③ 采购与收货', count: stageCounts.purchasing, sub: '采购中待分批入库' },
-          { key: 'received', title: '④ 已全部入库', count: stageCounts.received, sub: '已生成台账资产' },
-        ]"
-        :key="item.key"
-        :class="['cursor-pointer transition-all', activeStage === item.key ? 'border-blue-500 ring-2 ring-blue-500/20' : '']"
+        :class="{ 'border-primary': activeStage === 'all' }"
+        class="cursor-pointer"
+        hoverable
         size="small"
-        @click="activeStage = item.key as StageKey"
+        @click="switchStage('all')"
       >
-        <div class="text-xs text-gray-500">{{ item.title }}</div>
-        <div class="my-1 text-2xl font-semibold">{{ item.count }}</div>
-        <div class="text-xs text-gray-400">{{ item.sub }}</div>
+        <div class="text-xs text-muted-foreground">全部单据</div>
+        <div class="mt-1 text-2xl font-semibold">{{ stageCounts.all }}</div>
+      </a-card>
+      <a-card
+        :class="{ 'border-primary': activeStage === 'pending' }"
+        class="cursor-pointer"
+        hoverable
+        size="small"
+        @click="switchStage('pending')"
+      >
+        <div class="text-xs text-muted-foreground">① 申请与审批</div>
+        <div class="mt-1 text-2xl font-semibold text-amber-500">{{ stageCounts.pending }}</div>
+      </a-card>
+      <a-card
+        :class="{ 'border-primary': activeStage === 'approved' }"
+        class="cursor-pointer"
+        hoverable
+        size="small"
+        @click="switchStage('approved')"
+      >
+        <div class="text-xs text-muted-foreground">② 待转采购单</div>
+        <div class="mt-1 text-2xl font-semibold text-blue-500">{{ stageCounts.approved }}</div>
+      </a-card>
+      <a-card
+        :class="{ 'border-primary': activeStage === 'purchasing' }"
+        class="cursor-pointer"
+        hoverable
+        size="small"
+        @click="switchStage('purchasing')"
+      >
+        <div class="text-xs text-muted-foreground">③ 采购与入库</div>
+        <div class="mt-1 text-2xl font-semibold text-cyan-500">{{ stageCounts.purchasing }}</div>
+      </a-card>
+      <a-card
+        :class="{ 'border-primary': activeStage === 'received' }"
+        class="cursor-pointer"
+        hoverable
+        size="small"
+        @click="switchStage('received')"
+      >
+        <div class="text-xs text-muted-foreground">④ 已全部入库</div>
+        <div class="mt-1 text-2xl font-semibold text-emerald-500">{{ stageCounts.received }}</div>
       </a-card>
     </div>
 
-    <!-- 筛选与工具栏 -->
-    <a-card>
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <a-input-search
+    <!-- 工具栏：楼栋/楼层/搜索 + 新建 -->
+    <a-card class="mb-4" size="small">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <a-space wrap>
+          <a-tag v-if="currentRegion" color="blue">片区：{{ currentRegion.name }}</a-tag>
+          <a-input
             v-model:value="keyword"
             allow-clear
-            placeholder="搜索单号 / 型号 / 点位"
+            placeholder="搜索申请单号 / 型号 / 点位"
             style="width: 220px"
+            @press-enter="refresh(1)"
           />
           <a-select
             v-model:value="selectedBuilding"
             allow-clear
-            placeholder="按楼栋筛选"
+            placeholder="筛选楼栋"
             style="width: 140px"
-            :options="buildingOptions"
-          />
+          >
+            <a-select-option v-for="b in buildingOptions" :key="b.value" :value="b.value">
+              {{ b.label }}
+            </a-select-option>
+          </a-select>
           <a-select
             v-model:value="selectedFloor"
-            allow-clear
             :disabled="!selectedBuilding"
-            placeholder="按楼层筛选"
+            allow-clear
+            placeholder="筛选楼层"
             style="width: 120px"
-            :options="floorOptions"
-          />
-        </div>
-        <a-space>
-          <a-button :loading="loading" @click="refresh">刷新</a-button>
-          <a-button v-if="can('request.create')" type="primary" @click="openCreateModal">
-            发起采购申请
-          </a-button>
+          >
+            <a-select-option v-for="f in floorOptions" :key="f.value" :value="f.value">
+              {{ f.label }}
+            </a-select-option>
+          </a-select>
+          <a-button :loading="loading" @click="refresh(1)">查询</a-button>
         </a-space>
-      </div>
 
+        <a-button v-if="can('request.create')" type="primary" @click="openCreateModal()">
+          发起采购申请
+        </a-button>
+      </div>
+    </a-card>
+
+    <!-- 主表格（服务端分页） -->
+    <a-card>
       <a-table
         :columns="columns"
-        :data-source="filteredRows"
+        :data-source="rows"
         :loading="loading"
-        :pagination="{ pageSize: 10 }"
-        row-key="request.id"
+        :pagination="{
+          current: currentPage,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          showTotal: (t: number) => `共 ${t} 条`,
+        }"
+        :scroll="{ x: 1120 }"
+        :row-key="(r: UnifiedRow) => r.request.id"
         size="middle"
+        @change="(p: any) => { pageSize = p.pageSize || 10; refresh(p.current || 1); }"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'requestNo'">
             <div class="font-medium">{{ record.request.requestNo }}</div>
-            <div v-if="record.order" class="text-xs text-gray-400">{{ record.order.orderNumber }}</div>
+            <div v-if="record.order" class="text-xs text-muted-foreground">{{ record.order.orderNumber }}</div>
           </template>
 
           <template v-else-if="column.key === 'model'">
             <div>{{ record.modelName }}</div>
-            <div class="text-xs text-gray-400">
+            <div class="text-xs text-muted-foreground">
               数量 {{ record.request.quantity }} 台 · {{ REQUEST_REASON_LABELS[record.request.reason] ?? '采购' }}
+            </div>
+          </template>
+
+          <template v-else-if="column.key === 'amount'">
+            <div>{{ formatMoney(record.order?.totalAmount) }}</div>
+            <div class="text-xs text-muted-foreground">
+              {{ record.order?.expectedDeliveryDate ? `交期 ${record.order.expectedDeliveryDate}` : '—' }}
             </div>
           </template>
 
@@ -569,12 +756,12 @@ onMounted(() => {
 
           <template v-else-if="column.key === 'applicant'">
             <div>{{ record.request.applicantName || '—' }}</div>
-            <div class="text-xs text-gray-400">{{ record.request.createTime?.slice(0, 16) || '—' }}</div>
+            <div class="text-xs text-muted-foreground">{{ record.request.createTime?.slice(0, 16) || '—' }}</div>
           </template>
 
           <template v-else-if="column.key === 'actions'">
             <a-space size="small">
-              <a-button size="small" type="link" @click="openDetail(record)">流程与处理</a-button>
+              <a-button size="small" type="link" @click="openDetail(record as UnifiedRow)">流程与处理</a-button>
               <a-button
                 v-if="(record.stage === 'pending' || record.stage === 'rejected') && canAt('request.create', record.request.targetLocationId ?? null)"
                 size="small"
@@ -582,15 +769,6 @@ onMounted(() => {
                 @click="openEditModal(record.request)"
               >
                 编辑
-              </a-button>
-              <a-button
-                v-if="(record.stage === 'pending' || record.stage === 'rejected' || record.stage === 'approved') && canAt('request.create', record.request.targetLocationId ?? null)"
-                danger
-                size="small"
-                type="link"
-                @click="handleDelete(record.request)"
-              >
-                作废
               </a-button>
             </a-space>
           </template>
@@ -602,41 +780,55 @@ onMounted(() => {
     <a-modal
       v-model:open="formOpen"
       :confirm-loading="saving"
-      :title="editingRequestId == null ? '发起采购申请' : '编辑采购申请（已驳回将自动重提）'"
+      :title="editingRequestId == null ? '发起采购申请' : '修改采购申请'"
       @ok="submitForm"
     >
       <a-form layout="vertical">
         <a-form-item label="器材型号" required>
-          <a-select v-model:value="formDraft.modelId" placeholder="请选择器材型号">
-            <a-select-option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</a-select-option>
+          <a-select v-model:value="formDraft.modelId" placeholder="请选择器材型号" show-search option-filter-prop="label">
+            <a-select-option v-for="m in models" :key="m.id" :label="m.name" :value="m.id">{{ m.name }}</a-select-option>
           </a-select>
         </a-form-item>
-        <a-form-item label="申请数量（台）" required>
-          <a-input-number v-model:value="formDraft.quantity" :min="1" :max="999" style="width: 100%" />
-        </a-form-item>
-        <a-form-item label="目标点位" required>
-          <a-select v-model:value="formDraft.targetLocationId" placeholder="请选择目标点位">
-            <a-select-option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</a-select-option>
+        <div class="grid grid-cols-2 gap-3">
+          <a-form-item label="申请数量（台）" required>
+            <a-input-number v-model:value="formDraft.quantity" :max="999" :min="1" style="width: 100%" />
+          </a-form-item>
+          <a-form-item label="申请原因">
+            <a-select v-model:value="formDraft.reason">
+              <a-select-option v-for="(label, val) in REQUEST_REASON_LABELS" :key="val" :value="Number(val)">
+                {{ label }}
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+        </div>
+        <a-form-item label="目标部署点位" required>
+          <a-select
+            v-model:value="formDraft.targetLocationId"
+            placeholder="请选择授权点位"
+            show-search
+            option-filter-prop="label"
+          >
+            <a-select-option
+              v-for="l in createLocationOptions"
+              :key="l.id"
+              :label="l.name"
+              :value="l.id"
+            >
+              {{ l.name }}
+            </a-select-option>
           </a-select>
         </a-form-item>
-        <a-form-item label="采购原因">
-          <a-radio-group v-model:value="formDraft.reason">
-            <a-radio :value="1">补库</a-radio>
-            <a-radio :value="2">新增点位</a-radio>
-            <a-radio :value="3">报废替换</a-radio>
-          </a-radio-group>
-        </a-form-item>
-        <a-form-item label="备注说明">
-          <a-textarea v-model:value="formDraft.remark" :rows="2" placeholder="可选填写紧急原因或规格说明" />
+        <a-form-item label="补充说明">
+          <a-textarea v-model:value="formDraft.remark" :maxlength="300" :rows="2" placeholder="可选填写紧急原因或规格说明" />
         </a-form-item>
       </a-form>
     </a-modal>
 
-    <!-- 右侧全链路时间轴抽屉 -->
+    <!-- 右侧全链路抽屉 -->
     <a-drawer
       v-model:open="drawerOpen"
-      :title="activeRow ? `采购单全链路 · ${activeRow.request.requestNo}` : '采购详情'"
-      width="620"
+      :title="activeRow ? `采购全链路 · ${activeRow.request.requestNo}` : '采购详情'"
+      width="640"
     >
       <template v-if="activeRow">
         <a-steps
@@ -648,7 +840,7 @@ onMounted(() => {
           <a-step title="发起申请" />
           <a-step :title="activeRow.stage === 'rejected' ? '审批驳回' : '安全审批'" />
           <a-step title="转采购单" />
-          <a-step title="到货入库" />
+          <a-step title="采购入库" />
         </a-steps>
 
         <a-descriptions :column="2" bordered class="mb-5" size="small">
@@ -660,6 +852,10 @@ onMounted(() => {
           <a-descriptions-item label="申请数量">{{ activeRow.request.quantity }} 台</a-descriptions-item>
           <a-descriptions-item label="目标点位">{{ activeRow.locationName }}</a-descriptions-item>
           <a-descriptions-item label="申请人">{{ activeRow.request.applicantName || '—' }}</a-descriptions-item>
+          <template v-if="activeRow.order">
+            <a-descriptions-item label="采购单总金额">{{ formatMoney(activeRow.order.totalAmount) }}</a-descriptions-item>
+            <a-descriptions-item label="预计交期">{{ activeRow.order.expectedDeliveryDate || '—' }}</a-descriptions-item>
+          </template>
           <a-descriptions-item v-if="activeRow.request.remark" :span="2" label="备注">
             {{ activeRow.request.remark }}
           </a-descriptions-item>
@@ -745,10 +941,16 @@ onMounted(() => {
           <a-card class="mb-4" size="small" :title="`采购单 ${activeRow.order.orderNumber}`">
             <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>供应商：<strong>{{ supplierNameMap.get(activeRow.order.supplierId ?? 0) || '—' }}</strong></span>
-              <span>入库进度：<strong>{{ totalInbound }} / {{ totalOrdered }} 台</strong></span>
+              <span>入库进度：<strong>{{ totalInbound }} / {{ totalOrdered }} 台</strong>（待入库 {{ remainingToReceive }} 台）</span>
             </div>
 
-            <template v-if="activeRow.stage === 'purchasing' && totalInbound === 0">
+            <template
+              v-if="
+                activeRow.stage === 'purchasing' &&
+                totalInbound === 0 &&
+                canAt('request.convert', activeRow.request.targetLocationId ?? null)
+              "
+            >
               <div class="mb-3 flex gap-2">
                 <a-select v-model:value="supplierDraftId" placeholder="更换供应商" style="flex: 1">
                   <a-select-option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</a-select-option>
@@ -765,21 +967,66 @@ onMounted(() => {
               type="info"
             />
 
-            <template v-if="activeRow.stage === 'purchasing' && remainingToReceive > 0 && canAt('order.receive', activeRow.request.targetLocationId ?? null)">
-              <a-divider orientation="left">登记到货批次入库（待收 {{ remainingToReceive }} 台）</a-divider>
-              <a-form layout="vertical">
-                <div class="grid grid-cols-2 gap-3">
-                  <a-form-item label="实际生产日期">
-                    <a-input v-model:value="receiveDraft.producedAt" type="date" />
-                  </a-form-item>
-                  <a-form-item label="本次合格入库台数">
-                    <a-input-number v-model:value="receiveDraft.acceptedQuantity" :max="remainingToReceive" :min="1" style="width: 100%" />
-                  </a-form-item>
+            <template
+              v-if="
+                activeRow.stage === 'purchasing' &&
+                remainingToReceive > 0 &&
+                canAt('order.receive', activeRow.request.targetLocationId ?? null)
+              "
+            >
+              <a-divider orientation="left">登记到货批次入库（待入库 {{ remainingToReceive }} 台）</a-divider>
+              <div class="flex flex-col gap-3">
+                <div
+                  v-for="(line, idx) in activeOrderLines"
+                  :key="line.id"
+                  class="rounded border border-border p-3"
+                >
+                  <div class="mb-2 flex items-center justify-between text-xs">
+                    <span class="font-medium">明细 #{{ idx + 1 }} · 单价 {{ formatMoney(line.unitPrice) }}</span>
+                    <span class="text-muted-foreground">
+                      已入 {{ line.inboundQuantity ?? 0 }} / {{ line.quantity }} 台
+                    </span>
+                  </div>
+                  <div
+                    v-if="line.quantity - (line.inboundQuantity ?? 0) > 0 && lineDrafts[line.id]"
+                    class="grid grid-cols-1 gap-2 md:grid-cols-3"
+                  >
+                    <div>
+                      <div class="mb-1 text-xs text-muted-foreground">生产日期</div>
+                      <a-input v-model:value="lineDrafts[line.id]!.producedAt" type="date" />
+                    </div>
+                    <div>
+                      <div class="mb-1 text-xs text-muted-foreground">合格入库</div>
+                      <a-input-number
+                        v-model:value="lineDrafts[line.id]!.acceptedQuantity"
+                        :max="line.quantity - (line.inboundQuantity ?? 0)"
+                        :min="0"
+                        style="width: 100%"
+                      />
+                    </div>
+                    <div>
+                      <div class="mb-1 text-xs text-muted-foreground">拒收台数</div>
+                      <a-input-number
+                        v-model:value="lineDrafts[line.id]!.rejectedQuantity"
+                        :max="line.quantity - (line.inboundQuantity ?? 0)"
+                        :min="0"
+                        style="width: 100%"
+                      />
+                    </div>
+                    <div v-if="(lineDrafts[line.id]?.rejectedQuantity ?? 0) > 0" class="md:col-span-3">
+                      <a-input
+                        v-model:value="lineDrafts[line.id]!.rejectionReason"
+                        placeholder="请填写拒收原因（必填）"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <a-button :loading="saving" type="primary" @click="handleReceive(activeRow.order)">
-                  确认入库并生成器材编号
-                </a-button>
-              </a-form>
+                <div>
+                  <a-button :loading="saving" type="primary" @click="handleReceive(activeRow.order)">
+                    确认入库并生成器材编号
+                  </a-button>
+                </div>
+              </div>
             </template>
           </a-card>
 
@@ -790,10 +1037,12 @@ onMounted(() => {
                   <div class="w-full text-xs">
                     <div class="flex justify-between font-medium">
                       <span>批次 #{{ item.id }}</span>
-                      <span class="text-gray-400">{{ item.receivedAt?.replace('T', ' ').slice(0, 16) }}</span>
+                      <span class="text-muted-foreground">{{ item.receivedAt?.replace('T', ' ').slice(0, 16) }}</span>
                     </div>
-                    <div v-for="(b, i) in item.batches" :key="i" class="mt-1 text-gray-500">
-                      入库 {{ b.acceptedQuantity }} 台 · 编号：{{ b.equipmentNumbers.join('、') || '—' }}
+                    <div v-for="(b, i) in item.batches" :key="i" class="mt-1 text-muted-foreground">
+                      入库 {{ b.acceptedQuantity }} 台
+                      <template v-if="b.rejectedQuantity"> · 拒收 {{ b.rejectedQuantity }} 台（{{ b.rejectionReason || '—' }}）</template>
+                      · 编号：{{ b.equipmentNumbers.join('、') || '—' }}
                     </div>
                   </div>
                 </a-list-item>

@@ -3,7 +3,7 @@ import type { AnalysisOverviewItem } from '@vben/common-ui';
 import type { EchartsUIType } from '@vben/plugins/echarts';
 import type { TabOption } from '@vben/types';
 
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import {
@@ -18,21 +18,37 @@ import {
   SvgDownloadIcon,
 } from '@vben/icons';
 import { EchartsUI, useEcharts } from '@vben/plugins/echarts';
+import { usePreferences } from '@vben/preferences';
 
-import { fetchRiskReport, type RiskReport } from '@legacy-admin/api/compliance';
-import {
-  fetchCoverage,
-  fetchTrends,
-  type CoverageReport,
-  type TrendReport,
-} from '@legacy-admin/api/complianceOperations';
+import { useRole } from '@legacy-admin/hooks/useRole';
+import { requestResult } from '@shared/src/http';
+import { toQuery } from '@shared/src/result';
 import { RISK_LABELS, type RiskLevel } from '@shared/src/risk';
 
+import {
+  fetchScopedCoverage,
+  fetchScopedRiskReport,
+  fetchScopedTrends,
+  type CoverageReport,
+  type RiskReport,
+  type TrendReport,
+} from '#/api/firesafety/compliance';
 import { fetchSpatialTree, type RegionNode } from '#/api/firesafety/spatial';
+import { findRegionByCode, resolveDrilldownPath } from '#/utils/spatial';
 
 defineOptions({ name: 'FireSafetyOverviewDashboard' });
 
+interface RoleTodoCard {
+  count: number;
+  key: string;
+  label: string;
+  path: string;
+  query?: Record<string, string>;
+}
+
 const router = useRouter();
+const { can } = useRole();
+const { isDark } = usePreferences();
 
 const loading = ref(false);
 const error = ref('');
@@ -42,6 +58,7 @@ const selectedRegionCode = ref<string>('all');
 const riskReport = ref<RiskReport | null>(null);
 const coverageReport = ref<CoverageReport | null>(null);
 const trendReport = ref<TrendReport | null>(null);
+const roleTodos = ref<RoleTodoCard[]>([]);
 
 const trendChartRef = ref<EchartsUIType>();
 const coverageChartRef = ref<EchartsUIType>();
@@ -55,6 +72,9 @@ const { renderEcharts: renderRiskPie } = useEcharts(riskPieRef);
 const { renderEcharts: renderDueBar } = useEcharts(dueBarRef);
 const { renderEcharts: renderLocationBar } = useEcharts(locationBarRef);
 
+let activeController: AbortController | undefined;
+let loadSeq = 0;
+
 const chartTabs: TabOption[] = [
   { label: '点位配备达标对比（点击柱子下钻）', value: 'coverage' },
   { label: '近 30 天合规趋势', value: 'trends' },
@@ -65,59 +85,43 @@ const regionOptions = computed(() => [
   ...regions.value.map((r) => ({ label: r.name, value: r.code })),
 ]);
 
-// 点位 ID -> 区域编码 映射，用于点击点位柱子精准跳到对应区域页面
-const locationToRegionCode = computed(() => {
-  const map = new Map<number, string>();
-  for (const r of regions.value) {
-    for (const b of r.buildings) {
-      for (const l of b.locations) {
-        map.set(l.id, r.code);
-      }
-    }
-  }
-  return map;
-});
+const activeRegion = computed(() =>
+  selectedRegionCode.value === 'all'
+    ? undefined
+    : findRegionByCode(regions.value, selectedRegionCode.value),
+);
 
-const allowedLocationIds = computed<null | Set<number>>(() => {
-  if (selectedRegionCode.value === 'all') return null;
-  const region = regions.value.find((r) => r.code === selectedRegionCode.value);
-  if (!region) return null;
-  return new Set(region.buildings.flatMap((b) => b.locations.map((l) => l.id)));
-});
-
-const filteredCoverageLocations = computed(() => {
-  const all = coverageReport.value?.locations ?? [];
-  if (!allowedLocationIds.value) return all;
-  return all.filter((l) => allowedLocationIds.value!.has(l.locationId));
-});
-
-const filteredRiskLocations = computed(() => {
-  const all = riskReport.value?.locations ?? [];
-  if (!allowedLocationIds.value) return all;
-  return all.filter((l) => l.locationId != null && allowedLocationIds.value!.has(l.locationId));
-});
-
-function targetRegionForDrilldown(locationId?: null | number): string {
-  if (locationId != null && locationToRegionCode.value.has(locationId)) {
-    return locationToRegionCode.value.get(locationId)!;
-  }
-  if (selectedRegionCode.value !== 'all') return selectedRegionCode.value;
-  return regions.value[0]?.code ?? '';
-}
+const activeRegionId = computed(() => activeRegion.value?.id ?? null);
 
 function goEquipment(query: Record<string, string>, locationId?: null | number) {
-  const code = targetRegionForDrilldown(locationId);
-  const path = code ? `/region/${code}/equipment` : '/equipment';
+  const path = resolveDrilldownPath(
+    regions.value,
+    selectedRegionCode.value,
+    locationId,
+    'equipment',
+    '/equipment',
+  );
   void router.push({ path, query });
 }
 
 function goCoverage(locationId?: null | number) {
-  const code = targetRegionForDrilldown(locationId);
-  const path = code ? `/region/${code}/coverage` : '/coverage';
+  const path = resolveDrilldownPath(
+    regions.value,
+    selectedRegionCode.value,
+    locationId,
+    'coverage',
+    '/coverage',
+  );
   void router.push({
     path,
     query: locationId != null ? { locationId: String(locationId) } : {},
   });
+}
+
+function targetModulePath(leaf: string, globalPath: string): string {
+  return selectedRegionCode.value !== 'all'
+    ? `/region/${selectedRegionCode.value}/${leaf}`
+    : globalPath;
 }
 
 const overviewItems = computed<AnalysisOverviewItem[]>(() => {
@@ -132,7 +136,7 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
     (report?.dueWindows?.[15] ?? 0) +
     (report?.dueWindows?.[30] ?? 0);
 
-  const locs = filteredCoverageLocations.value;
+  const locs = coverageReport.value?.locations ?? [];
   const totalGap = locs.reduce((sum, l) => sum + (l.gapCount ?? 0), 0);
   const compliantLocs = locs.filter((l) => (l.gapCount ?? 0) <= 0).length;
 
@@ -147,14 +151,14 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
     {
       icon: SvgBellIcon,
       title: '需处置高风险',
-      totalTitle: '超期 / 超龄 / 未落位',
+      totalTitle: '超期 / 超龄 / 点位缺失',
       totalValue: highRisk,
       value: highRisk,
     },
     {
       icon: SvgDownloadIcon,
-      title: '7 天内紧急临期',
-      totalTitle: '30 天临期预警合计',
+      title: '7 天内紧急到期',
+      totalTitle: '30 天到期预警合计',
       totalValue: dueTotal,
       value: due7,
     },
@@ -171,7 +175,8 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
 const riskPieOrder: RiskLevel[] = ['over', 'aged', 'noloc', 'soon', 'ok'];
 
 async function drawAllCharts() {
-  const locs = filteredCoverageLocations.value.slice(0, 12);
+  const pieBorder = isDark.value ? '#1f2937' : '#ffffff';
+  const locs = (coverageReport.value?.locations ?? []).slice(0, 12);
   if (coverageChartRef.value) {
     const inst = await renderCoverageChart({
       grid: { bottom: 28, containLabel: true, left: 16, right: 16, top: 36 },
@@ -218,13 +223,13 @@ async function drawAllCharts() {
   if (trendChartRef.value) {
     await renderTrendChart({
       grid: { bottom: 24, containLabel: true, left: 16, right: 16, top: 36 },
-      legend: { data: ['应检任务', '按时完成', '配备缺口', '逾期整改'], top: 4 },
+      legend: { data: ['待巡检待办', '按期完成', '配备缺口', '超期未结整改'], top: 4 },
       series: [
         {
           areaStyle: { opacity: 0.14 },
           data: trends.map((d) => d.inspectionsDue),
           itemStyle: { color: '#3b82f6' },
-          name: '应检任务',
+          name: '待巡检待办',
           smooth: true,
           type: 'line',
         },
@@ -232,7 +237,7 @@ async function drawAllCharts() {
           areaStyle: { opacity: 0.14 },
           data: trends.map((d) => d.inspectionsOnTime),
           itemStyle: { color: '#10b981' },
-          name: '按时完成',
+          name: '按期完成',
           smooth: true,
           type: 'line',
         },
@@ -246,7 +251,7 @@ async function drawAllCharts() {
         {
           data: trends.map((d) => d.overdueRemediations),
           itemStyle: { color: '#ef4444' },
-          name: '逾期整改',
+          name: '超期未结整改',
           smooth: true,
           type: 'line',
         },
@@ -283,7 +288,7 @@ async function drawAllCharts() {
             riskKey: key,
             value: counts?.[key] ?? 0,
           })),
-          itemStyle: { borderColor: '#fff', borderRadius: 6, borderWidth: 2 },
+          itemStyle: { borderColor: pieBorder, borderRadius: 6, borderWidth: 2 },
           label: { show: false },
           name: '风险分布',
           radius: ['42%', '68%'],
@@ -300,6 +305,7 @@ async function drawAllCharts() {
   }
 
   const due = riskReport.value?.dueWindows;
+  const dueWindows = [7, 15, 30] as const;
   if (dueBarRef.value) {
     const inst = await renderDueBar({
       grid: { bottom: 20, containLabel: true, left: 12, right: 16, top: 20 },
@@ -316,17 +322,20 @@ async function drawAllCharts() {
           type: 'bar',
         },
       ],
-      tooltip: { formatter: '{b}: {c} 台<br/>点击下钻查看临期台账', trigger: 'axis' },
+      tooltip: { formatter: '{b}: {c} 台<br/>点击下钻查看对应到期窗口台账', trigger: 'axis' },
       xAxis: { data: ['0–7 天', '8–15 天', '16–30 天'], type: 'category' },
       yAxis: { minInterval: 1, type: 'value' },
     });
     inst?.off('click');
-    inst?.on('click', () => {
-      goEquipment({ riskLevel: 'soon' });
+    inst?.on('click', (params: any) => {
+      const windowDays = dueWindows[params?.dataIndex];
+      goEquipment(
+        windowDays ? { dueWindow: String(windowDays), riskLevel: 'soon' } : { riskLevel: 'soon' },
+      );
     });
   }
 
-  const topLocs = [...filteredRiskLocations.value]
+  const topLocs = [...(riskReport.value?.locations ?? [])]
     .sort((a, b) => b.attentionCount - a.attentionCount || b.total - a.total)
     .slice(0, 6)
     .reverse();
@@ -340,11 +349,11 @@ async function drawAllCharts() {
           data: topLocs.map((l) => l.attentionCount),
           itemStyle: { borderRadius: [0, 6, 6, 0], color: '#f97316' },
           label: { position: 'right', show: true },
-          name: '异常台数',
+          name: '待处置器材数',
           type: 'bar',
         },
       ],
-      tooltip: { formatter: '{b}: {c} 台异常<br/>点击进入该点位台账', trigger: 'axis' },
+      tooltip: { formatter: '{b}: {c} 台待处置<br/>点击进入该点位台账', trigger: 'axis' },
       xAxis: { minInterval: 1, type: 'value' },
       yAxis: { data: topLocs.map((l) => l.locationName), type: 'category' },
     });
@@ -358,35 +367,149 @@ async function drawAllCharts() {
   }
 }
 
-async function loadAll() {
+async function loadRoleTodos(regionId: null | number, signal: AbortSignal) {
+  const qs = toQuery({ regionId });
+  const tasks: Array<Promise<RoleTodoCard | null>> = [];
+
+  if (can('todo.view')) {
+    tasks.push(
+      requestResult<{ pending: number }>(
+        `/api/todos/count?${toQuery({ regionId, todoType: 'INSPECTION' })}`,
+        { signal },
+      )
+        .then((res) => ({
+          count: res.pending ?? 0,
+          key: 'inspection-todo',
+          label: '待巡检待办',
+          path: targetModulePath('inspection', '/inspection-workbench'),
+        }))
+        .catch(() => null),
+    );
+  }
+  if (can('request.approve')) {
+    tasks.push(
+      requestResult<{ total: number }>(
+        `/api/purchase-requests/page?${toQuery({ current: 1, regionId, size: 1, status: 10 })}`,
+        { signal },
+      )
+        .then((res) => ({
+          count: res.total ?? 0,
+          key: 'purchase-approve',
+          label: '待审批采购',
+          path: targetModulePath('purchase', '/purchase-workbench'),
+          query: { stage: 'pending' },
+        }))
+        .catch(() => null),
+    );
+  }
+  if (can('remediation.assign') || can('remediation.review')) {
+    tasks.push(
+      requestResult<{ total: number }>(
+        `/api/remediations/page?${toQuery({ current: 1, open: true, regionId, size: 1 })}`,
+        { signal },
+      )
+        .then((res) => ({
+          count: res.total ?? 0,
+          key: 'remediation-open',
+          label: '待闭环整改',
+          path: targetModulePath('inspection', '/inspection-workbench'),
+          query: { stage: 'remediation' },
+        }))
+        .catch(() => null),
+    );
+  }
+  if (can('facility.verify') || can('facility.approve')) {
+    tasks.push(
+      requestResult<Record<string, number>>(`/api/facility-cases/stage-counts?${qs}`, { signal })
+        .then((res) => ({
+          count: (res.INTAKE ?? 0) + (res.PLAN ?? 0),
+          key: 'facility-plan',
+          label: '待核实/审批停用',
+          path: targetModulePath('facility-operations', '/facility-operations'),
+        }))
+        .catch(() => null),
+    );
+  }
+  if (can('request.convert')) {
+    tasks.push(
+      requestResult<{ total: number }>(
+        `/api/purchase-requests/page?${toQuery({ current: 1, regionId, size: 1, status: 20 })}`,
+        { signal },
+      )
+        .then((res) => ({
+          count: res.total ?? 0,
+          key: 'purchase-convert',
+          label: '待转采购单',
+          path: targetModulePath('purchase', '/purchase-workbench'),
+          query: { stage: 'approved' },
+        }))
+        .catch(() => null),
+    );
+  }
+  if (can('order.receive')) {
+    tasks.push(
+      requestResult<{ total: number }>(
+        `/api/purchase-orders/page?${toQuery({ current: 1, regionId, size: 1, status: 30 })}`,
+        { signal },
+      )
+        .then((res) => ({
+          count: res.total ?? 0,
+          key: 'order-receive',
+          label: '待入库采购单',
+          path: targetModulePath('purchase', '/purchase-workbench'),
+          query: { stage: 'purchasing' },
+        }))
+        .catch(() => null),
+    );
+  }
+
+  const settled = await Promise.all(tasks);
+  roleTodos.value = settled.filter((item): item is RoleTodoCard => item != null);
+}
+
+async function loadAll(reloadTree = false) {
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
+  const seq = ++loadSeq;
   loading.value = true;
   error.value = '';
-  const controller = new AbortController();
   try {
-    const [tree, risk, coverage, trends] = await Promise.all([
-      fetchSpatialTree(false).catch(() => [] as RegionNode[]),
-      fetchRiskReport(
-        { current: 1, dueWindow: null, locationId: null, modelId: null, riskLevel: null, size: 1 },
+    if (reloadTree || !regions.value.length) {
+      regions.value = await fetchSpatialTree(false);
+    }
+    const regionId = activeRegionId.value;
+    const [risk, coverage, trends] = await Promise.all([
+      fetchScopedRiskReport(
+        { current: 1, regionId, size: 1 },
         controller.signal,
       ),
-      fetchCoverage(undefined, controller.signal),
-      fetchTrends(30, null, controller.signal),
+      fetchScopedCoverage({ regionId }, controller.signal),
+      fetchScopedTrends({ days: 30, regionId }, controller.signal),
+      loadRoleTodos(regionId, controller.signal),
     ]);
-    regions.value = tree;
+    if (seq !== loadSeq) return;
     riskReport.value = risk;
     coverageReport.value = coverage;
     trendReport.value = trends;
     await nextTick();
     await drawAllCharts();
   } catch (cause) {
+    if (controller.signal.aborted || seq !== loadSeq) return;
     error.value = cause instanceof Error ? cause.message : '无法加载看板数据';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
+watch(selectedRegionCode, () => {
+  void loadAll(false);
+});
+
 watch(
-  [selectedRegionCode, trendChartRef, coverageChartRef, riskPieRef, dueBarRef, locationBarRef],
+  [isDark, trendChartRef, coverageChartRef, riskPieRef, dueBarRef, locationBarRef],
   () => {
     if (riskReport.value || coverageReport.value || trendReport.value) {
       void nextTick().then(() => drawAllCharts());
@@ -395,7 +518,11 @@ watch(
 );
 
 onMounted(() => {
-  void loadAll();
+  void loadAll(true);
+});
+
+onBeforeUnmount(() => {
+  activeController?.abort();
 });
 </script>
 
@@ -407,20 +534,32 @@ onMounted(() => {
         v-model:value="selectedRegionCode"
         :options="regionOptions"
       />
-      <div class="flex items-center gap-3 text-xs text-gray-500">
-        <span>提示：点击任意柱状图或饼图扇区，可直接下钻跳转到对应区域明细页面</span>
-        <a-button :loading="loading" size="small" @click="loadAll">刷新看板</a-button>
+      <div class="flex items-center gap-3 text-xs text-muted-foreground">
+        <span>提示：点击柱状图或饼图扇区，可直接下钻至对应片区或台账明细</span>
+        <a-button :loading="loading" size="small" @click="loadAll(true)">刷新看板</a-button>
       </div>
     </div>
 
-    <a-alert
-      v-if="error"
-      :message="error"
-      class="mb-4"
-      closable
-      show-icon
-      type="error"
-    />
+    <a-alert v-if="error" :message="error" class="mb-4" closable show-icon type="error" @close="error = ''">
+      <template #action>
+        <a-button size="small" @click="loadAll(false)">重试</a-button>
+      </template>
+    </a-alert>
+
+    <a-card v-if="roleTodos.length" class="mb-4" size="small" title="我的待办">
+      <div class="flex flex-wrap gap-3">
+        <a-button
+          v-for="item in roleTodos"
+          :key="item.key"
+          :type="item.count > 0 ? 'primary' : 'default'"
+          ghost
+          size="small"
+          @click="router.push({ path: item.path, query: item.query })"
+        >
+          {{ item.label }}：{{ item.count }}
+        </a-button>
+      </div>
+    </a-card>
 
     <AnalysisOverview :items="overviewItems" />
 
@@ -438,12 +577,12 @@ onMounted(() => {
     </AnalysisChartsTabs>
 
     <div class="mt-5 w-full md:flex">
-      <AnalysisChartCard class="mt-5 md:mr-4 md:mt-0 md:w-1/3" title="器材风险等级分布（点击下钻）">
+      <AnalysisChartCard class="mt-5 md:mr-4 md:mt-0 md:w-1/3" title="器材合规风险分布（点击下钻）">
         <div class="h-[270px] w-full">
           <EchartsUI ref="riskPieRef" />
         </div>
       </AnalysisChartCard>
-      <AnalysisChartCard class="mt-5 md:mr-4 md:mt-0 md:w-1/3" title="临期处置时间窗口（点击下钻）">
+      <AnalysisChartCard class="mt-5 md:mr-4 md:mt-0 md:w-1/3" title="到期处置时间窗口（点击下钻）">
         <div class="h-[270px] w-full">
           <EchartsUI ref="dueBarRef" />
         </div>

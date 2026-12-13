@@ -24,7 +24,7 @@ const routes: RouteRecordRaw[] = [
       },
       // 保留旧直链与命名路由兼容（不在侧边栏重复展示，供旧业务组件内 <RouterLink :to="{ name }"> 使用）
       {
-        component: () => import('@legacy-admin/views/EquipmentLedgerView.vue'),
+        component: () => import('#/views/firesafety/equipment/index.vue'),
         meta: { authority: ['equipment.view'], hideInMenu: true, title: '器材台账' },
         name: 'equipment',
         path: '/equipment',
