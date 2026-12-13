@@ -26,6 +26,10 @@ public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
             WHERE o.deleted = 0
             <if test='status != null'>AND o.status = #{status}</if>
             <if test='requestId != null'>AND o.request_id = #{requestId}</if>
+            <if test='keyword != null and keyword != ""'>
+                AND (o.order_number ILIKE CONCAT('%', #{keyword}, '%')
+                     OR r.request_no ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
             <if test='locationIds != null'>
             <choose>
                 <when test='locationIds.isEmpty()'>AND 1 = 0</when>
@@ -41,7 +45,13 @@ public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
             </script>
             """)
     Page<PurchaseOrder> selectPageWithTarget(Page<PurchaseOrder> page, @Param("status") Integer status,
-                                         @Param("requestId") Long requestId, @Param("locationIds") List<Long> locationIds);
+                                         @Param("requestId") Long requestId, @Param("locationIds") List<Long> locationIds,
+                                         @Param("keyword") String keyword);
+
+    default Page<PurchaseOrder> selectPageWithTarget(Page<PurchaseOrder> page, Integer status,
+                                                     Long requestId, List<Long> locationIds) {
+        return selectPageWithTarget(page, status, requestId, locationIds, null);
+    }
 
     /**
      * 物理删除订单（绕过 @TableLogic 软删除，直接从数据库删除）

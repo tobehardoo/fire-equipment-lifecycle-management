@@ -104,18 +104,55 @@ const remediationDetail = ref<RemediationDetail | null>(null);
 const assignees = ref<RemediationAssignee[]>([]);
 const evidenceUrls = ref<Record<number, string>>({});
 
+function localToday(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+const fileInputKey = ref(0);
+const showReassignForm = ref(false);
+
 const assignForm = reactive({
   assigneeId: undefined as number | undefined,
   disposition: 'ONSITE' as RemediationDisposition,
-  dueDate: new Date().toISOString().slice(0, 10),
+  dueDate: localToday(),
+  note: '',
 });
 const workForm = reactive({
+  cost: undefined as number | undefined,
+  maintenanceType: 1,
   note: '',
   photoFile: null as File | null,
+  vendor: '',
+});
+const scrapForm = reactive({
+  note: '',
 });
 const reviewForm = reactive({
   note: '',
+  photoFile: null as File | null,
 });
+
+const lastRectifierId = computed<null | number>(() => {
+  const events = remediationDetail.value?.events ?? [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev?.eventType === 'REMEDIATION_RECTIFIED' && ev.operatorId != null) {
+      return ev.operatorId;
+    }
+  }
+  return null;
+});
+
+const isSelfRectified = computed(
+  () =>
+    lastRectifierId.value != null &&
+    currentBusinessUserId.value != null &&
+    lastRectifierId.value === currentBusinessUserId.value,
+);
 
 const routeRegionCode = computed(() => (route.meta.regionCode as string | undefined) ?? '');
 const currentRegion = computed(() => findRegionByCode(regions.value, routeRegionCode.value));
@@ -362,16 +399,30 @@ async function openRemediationDrawer(id: number) {
   detailLoading.value = true;
   clearEvidenceUrls();
   assignees.value = [];
+  showReassignForm.value = false;
+  assignForm.dueDate = localToday();
+  assignForm.note = '';
   workForm.note = '';
   workForm.photoFile = null;
+  workForm.maintenanceType = 1;
+  workForm.vendor = '';
+  workForm.cost = undefined;
+  scrapForm.note = '';
   reviewForm.note = '';
+  reviewForm.photoFile = null;
+  fileInputKey.value += 1;
   try {
     const detail = await getRemediation(id);
     remediationDetail.value = detail;
     const rem = detail.remediation;
-    if (rem.status === 'REPORTED' && canAt('remediation.assign', rem.locationId ?? null)) {
+    if (
+      (rem.status === 'REPORTED' || rem.status === 'ASSIGNED') &&
+      canAt('remediation.assign', rem.locationId ?? null)
+    ) {
       assignees.value = await getRemediationAssignees(id).catch(() => []);
-      assignForm.assigneeId = assignees.value[0]?.id;
+      assignForm.assigneeId = rem.assigneeId ?? assignees.value[0]?.id;
+      if (rem.disposition) assignForm.disposition = rem.disposition;
+      if (rem.dueDate) assignForm.dueDate = rem.dueDate;
     }
     for (const ev of detail.events) {
       if (ev.evidenceId != null) {
@@ -410,12 +461,17 @@ async function handleAssign() {
     message.warning('请选择整改责任人');
     return;
   }
+  if (!assignForm.note.trim()) {
+    message.warning('请填写分派处置说明');
+    return;
+  }
   saving.value = true;
   try {
     await submitRemediationAction(remediationDetail.value.remediation.id, 'assign', {
       assigneeId: assignForm.assigneeId,
       disposition: assignForm.disposition,
       dueDate: assignForm.dueDate,
+      note: assignForm.note.trim(),
     });
     message.success('已分派整改责任人');
     await openRemediationDrawer(remediationDetail.value.remediation.id);
@@ -433,12 +489,24 @@ async function handleWorkSubmit() {
     message.warning('请填写整改处置说明');
     return;
   }
+  const isMaintenance = remediationDetail.value.remediation.disposition === 'MAINTENANCE';
+  if (isMaintenance && !workForm.vendor.trim()) {
+    message.warning('送维保整改提交复验时必须填写维保执行方');
+    return;
+  }
   saving.value = true;
   try {
     const photoBase64 = await encodeInspectionPhoto(workForm.photoFile);
     await submitRemediationAction(remediationDetail.value.remediation.id, 'work', {
       note: workForm.note.trim(),
       photoBase64,
+      ...(isMaintenance
+        ? {
+            cost: workForm.cost ?? undefined,
+            maintenanceType: workForm.maintenanceType,
+            vendor: workForm.vendor.trim(),
+          }
+        : {}),
     });
     message.success('整改结果已提交，进入待复验');
     await openRemediationDrawer(remediationDetail.value.remediation.id);
@@ -461,7 +529,7 @@ function handleReferScrap() {
       saving.value = true;
       try {
         await submitRemediationAction(id, 'refer-scrap', {
-          note: workForm.note.trim() || '整改评估不可修复，转报批报废',
+          note: scrapForm.note.trim() || '整改评估不可修复，转报批报废',
         });
         message.success('已转入报批报废流程');
         await openRemediationDrawer(id);
@@ -484,9 +552,11 @@ async function handleReview(passed: boolean) {
   const run = async () => {
     saving.value = true;
     try {
+      const photoBase64 = await encodeInspectionPhoto(reviewForm.photoFile);
       await submitRemediationAction(remediationDetail.value!.remediation.id, 'review', {
         note: reviewForm.note.trim() || (passed ? '复核通过，恢复可用' : ''),
         passed,
+        photoBase64,
       });
       message.success(passed ? '复核通过，器材已恢复可用' : '已退回责任人重新整改');
       await openRemediationDrawer(remediationDetail.value!.remediation.id);
@@ -886,15 +956,15 @@ onBeforeUnmount(() => {
             </a-descriptions-item>
           </a-descriptions>
 
-          <!-- 状态 1：待分派 -->
+          <!-- 状态 1：待分派（或已分派状态支持改派/变更处置方式） -->
           <a-card
             v-if="
-              remediationDetail.remediation.status === 'REPORTED' &&
+              (remediationDetail.remediation.status === 'REPORTED' || showReassignForm) &&
               canAt('remediation.assign', remediationDetail.remediation.locationId ?? null)
             "
             class="mb-4"
             size="small"
-            title="分派整改处置"
+            :title="remediationDetail.remediation.status === 'REPORTED' ? '分派整改处置' : '重新分派 / 变更处置方式'"
           >
             <a-form layout="vertical">
               <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -914,13 +984,60 @@ onBeforeUnmount(() => {
                   <a-input v-model:value="assignForm.dueDate" type="date" />
                 </a-form-item>
               </div>
-              <a-button :loading="saving" type="primary" @click="handleAssign">确认分派</a-button>
+              <a-form-item label="分派与处置说明" required>
+                <a-textarea
+                  v-model:value="assignForm.note"
+                  :maxlength="500"
+                  :rows="2"
+                  placeholder="请说明整改要求、更换部件或处置注意事项"
+                />
+              </a-form-item>
+              <a-space>
+                <a-button :loading="saving" type="primary" @click="handleAssign">确认分派</a-button>
+                <a-button v-if="showReassignForm" @click="showReassignForm = false">取消</a-button>
+              </a-space>
             </a-form>
           </a-card>
 
-          <!-- 状态 2：待整改 -->
+          <div
+            v-if="
+              remediationDetail.remediation.status === 'ASSIGNED' &&
+              !showReassignForm &&
+              canAt('remediation.assign', remediationDetail.remediation.locationId ?? null)
+            "
+            class="mb-3 flex justify-end"
+          >
+            <a-button size="small" @click="showReassignForm = true">改派责任人 / 变更处置方式</a-button>
+          </div>
+
+          <!-- 状态 2A：安全员确认转入报批报废（与责任人权限解耦，解除死锁） -->
           <a-card
-            v-else-if="
+            v-if="
+              remediationDetail.remediation.status === 'ASSIGNED' &&
+              remediationDetail.remediation.disposition === 'SCRAP' &&
+              canAt('remediation.review', remediationDetail.remediation.locationId ?? null)
+            "
+            class="mb-4"
+            size="small"
+            title="安全员确认转入报批报废"
+          >
+            <a-form layout="vertical">
+              <a-form-item label="转报废评估说明">
+                <a-textarea
+                  v-model:value="scrapForm.note"
+                  :maxlength="500"
+                  :rows="2"
+                  placeholder="选填，默认记录为「整改评估不可修复，转报批报废」"
+                />
+              </a-form-item>
+              <a-button :loading="saving" danger @click="handleReferScrap">转入报批报废</a-button>
+            </a-form>
+          </a-card>
+
+          <!-- 状态 2B：待整改（现场整改 / 送维保） -->
+          <a-card
+            v-if="
+              remediationDetail.remediation.disposition !== 'SCRAP' &&
               canExecuteRemediationWork(
                 remediationDetail.remediation,
                 currentBusinessUserId,
@@ -932,40 +1049,49 @@ onBeforeUnmount(() => {
             title="提交整改处置"
           >
             <a-form layout="vertical">
+              <template v-if="remediationDetail.remediation.disposition === 'MAINTENANCE'">
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <a-form-item label="维保类型" required>
+                    <a-select v-model:value="workForm.maintenanceType">
+                      <a-select-option :value="1">定期维保</a-select-option>
+                      <a-select-option :value="2">充装/换药</a-select-option>
+                      <a-select-option :value="3">水压试验</a-select-option>
+                      <a-select-option :value="4">部件更换</a-select-option>
+                    </a-select>
+                  </a-form-item>
+                  <a-form-item label="维保执行方" required>
+                    <a-input v-model:value="workForm.vendor" :maxlength="100" placeholder="填写维保服务商名称" />
+                  </a-form-item>
+                  <a-form-item label="维保费用（元）">
+                    <a-input-number
+                      v-model:value="workForm.cost"
+                      :min="0"
+                      :precision="2"
+                      style="width: 100%"
+                    />
+                  </a-form-item>
+                </div>
+              </template>
               <a-form-item label="处置结果说明" required>
                 <a-textarea v-model:value="workForm.note" :maxlength="500" :rows="3" placeholder="填写已完成的修复/换件/送维保情况" />
               </a-form-item>
               <a-form-item label="整改后证据照片（≤ 2 MB，选填）">
                 <input
+                  :key="`work-${fileInputKey}`"
                   accept="image/jpeg,image/png"
                   type="file"
                   @change="(e: Event) => { workForm.photoFile = (e.target as HTMLInputElement).files?.[0] ?? null; }"
                 />
               </a-form-item>
-              <a-space>
-                <a-button
-                  v-if="remediationDetail.remediation.disposition !== 'SCRAP'"
-                  :loading="saving"
-                  type="primary"
-                  @click="handleWorkSubmit"
-                >
-                  提交复验
-                </a-button>
-                <a-button
-                  v-if="remediationDetail.remediation.disposition === 'SCRAP'"
-                  :loading="saving"
-                  danger
-                  @click="handleReferScrap"
-                >
-                  转入报批报废
-                </a-button>
-              </a-space>
+              <a-button :loading="saving" type="primary" @click="handleWorkSubmit">
+                提交复验
+              </a-button>
             </a-form>
           </a-card>
 
-          <!-- 状态 3：待复验 -->
+          <!-- 状态 3：待复验（含职责分离 SoD 校验 + 证据上传） -->
           <a-card
-            v-else-if="
+            v-if="
               remediationDetail.remediation.status === 'REVIEW' &&
               canAt('remediation.review', remediationDetail.remediation.locationId ?? null)
             "
@@ -973,9 +1099,23 @@ onBeforeUnmount(() => {
             size="small"
             title="复核确认"
           >
-            <a-form layout="vertical">
+            <a-alert
+              v-if="isSelfRectified"
+              message="职责分离限制：您是本次整改结果的提交人，复核确认须由其他具备复核权限的人员执行。"
+              show-icon
+              type="warning"
+            />
+            <a-form v-else layout="vertical">
               <a-form-item label="复核意见（退回时必填）">
                 <a-textarea v-model:value="reviewForm.note" :maxlength="500" :rows="2" placeholder="填写复核结论或退回原因" />
+              </a-form-item>
+              <a-form-item label="复核现场照片（≤ 2 MB，选填）">
+                <input
+                  :key="`review-${fileInputKey}`"
+                  accept="image/jpeg,image/png"
+                  type="file"
+                  @change="(e: Event) => { reviewForm.photoFile = (e.target as HTMLInputElement).files?.[0] ?? null; }"
+                />
               </a-form-item>
               <a-space>
                 <a-button :loading="saving" type="primary" @click="handleReview(true)">

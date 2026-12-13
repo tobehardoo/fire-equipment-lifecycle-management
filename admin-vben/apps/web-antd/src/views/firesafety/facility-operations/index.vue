@@ -53,7 +53,7 @@ defineOptions({ name: 'FacilityOperationsPage' });
 
 const route = useRoute();
 const authStore = useAuthStore();
-const { can } = useRole();
+const { can, canAt } = useRole();
 
 const loading = ref(false);
 const saving = ref(false);
@@ -153,9 +153,39 @@ const matchedAreaCount = computed(() => {
   ).size;
 });
 
+const FACILITY_EVENT_LABELS: Record<string, string> = {
+  ACTIVATED: '进入停用执行',
+  CANCELLED: '取消停用事项',
+  CLOSED: '结案归档',
+  PLAN_APPROVED: '停用方案批准',
+  PLAN_REJECTED: '停用方案驳回',
+  PLAN_SUBMITTED: '提交停用方案',
+  REPORTED: '上报故障/停用',
+  RESTORED: '确认分区恢复',
+  VERIFIED: '现场影响核实',
+  WORK_RECORDED: '登记现场复验',
+};
+
+function localDateTimeInput(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const availableActions = computed(() => {
   if (!activeCase.value) return [];
-  return getVisibleFacilityActions(activeCase.value.allowedActions, (p) => can(p));
+  const locId = (activeCase.value.summary as { locationId?: null | number }).locationId ?? null;
+  return getVisibleFacilityActions(activeCase.value.allowedActions, (p) =>
+    locId != null ? canAt(p, locId) : can(p),
+  );
+});
+
+const restoreBlockedBySod = computed(() => {
+  if (activeAction.value !== 'RESTORE' || !activeCase.value) return false;
+  if (actionImpactChoices.value.length > 0) return false;
+  return activeCase.value.impacts.some(
+    (imp) => imp.status === 'REINSPECTION_PASSED' && imp.testedBy === currentBusinessUserId.value,
+  );
 });
 
 const actionPairChoices = computed<FacilityCoverage[]>(() => {
@@ -261,7 +291,7 @@ function openCreate(entry: FacilityCaseEntry) {
     eventKey: '',
     facilityId: undefined,
     measures: '',
-    occurredAt: new Date().toISOString().slice(0, 16),
+    occurredAt: localDateTimeInput(),
     summary: '',
     windowEnd: '',
     windowStart: '',
@@ -911,6 +941,34 @@ onMounted(async () => {
             </a-descriptions-item>
           </a-descriptions>
 
+          <!-- 停用方案与审批版本（防止盲批） -->
+          <a-card v-if="activeCase.versions?.length" class="mb-4" size="small" title="停用方案与审批记录">
+            <div class="flex flex-col gap-2 text-xs">
+              <div
+                v-for="ver in activeCase.versions"
+                :key="ver.version"
+                class="rounded border border-border p-2.5"
+              >
+                <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <span class="font-medium">方案 v{{ ver.version }}</span>
+                  <a-tag :color="FACILITY_APPROVAL_TAG[ver.status]?.color || 'default'">
+                    {{ FACILITY_APPROVAL_TAG[ver.status]?.label || ver.status }}
+                  </a-tag>
+                </div>
+                <div v-if="ver.windowStart || ver.windowEnd" class="text-muted-foreground">
+                  计划时间窗：{{ facilityTime(ver.windowStart) }} ~ {{ facilityTime(ver.windowEnd) }}
+                </div>
+                <div v-if="ver.measures" class="mt-1">
+                  <span class="text-muted-foreground">临时安全措施：</span>{{ ver.measures }}
+                </div>
+                <div v-if="ver.decisionNote || ver.approvedAt" class="mt-1 text-muted-foreground">
+                  审批意见：{{ ver.decisionNote || '—' }}
+                  <span v-if="ver.approvedAt"> · {{ facilityTime(ver.approvedAt) }}</span>
+                </div>
+              </div>
+            </div>
+          </a-card>
+
           <!-- 影响来源明细 -->
           <a-card class="mb-4" size="small" title="受影响保护区域与复验恢复状态">
             <a-empty v-if="!activeCase.impacts.length" description="尚未核实或激活影响范围" />
@@ -924,6 +982,10 @@ onMounted(async () => {
                   <span class="font-medium">{{ imp.circuitCode }} · {{ imp.areaName }}</span>
                   <span v-if="imp.floor" class="text-muted-foreground">（{{ imp.floor }}）</span>
                   <span class="ml-2 text-muted-foreground">版本 v{{ imp.coverageVersion }}</span>
+                  <div v-if="imp.testedAt || imp.restoredAt" class="mt-0.5 text-muted-foreground">
+                    <span v-if="imp.testedAt">复验：{{ facilityTime(imp.testedAt) }}</span>
+                    <span v-if="imp.restoredAt" class="ml-2">恢复：{{ facilityTime(imp.restoredAt) }}</span>
+                  </div>
                 </div>
                 <a-tag :color="FACILITY_IMPACT_TAG[imp.status]?.color">
                   {{ FACILITY_IMPACT_TAG[imp.status]?.label }}
@@ -1009,7 +1071,13 @@ onMounted(async () => {
                     :label="activeAction === 'RESTORE' ? '选择待确认恢复的区域（职责分离：不可自验自批）' : '选择影响来源'"
                     required
                   >
-                    <a-empty v-if="!actionImpactChoices.length" description="暂无满足条件的影响来源" />
+                    <a-alert
+                      v-if="restoreBlockedBySod"
+                      message="职责分离限制：已通过复验的区域由您本人提交复验，确认恢复须由其他人员执行。"
+                      show-icon
+                      type="warning"
+                    />
+                    <a-empty v-else-if="!actionImpactChoices.length" description="暂无满足条件的影响来源" />
                     <a-checkbox-group v-else v-model:value="selectedImpacts" class="flex flex-col gap-1">
                       <a-checkbox v-for="imp in actionImpactChoices" :key="imp.id" :value="imp.id">
                         {{ imp.circuitCode }} · {{ imp.areaName }}
@@ -1068,7 +1136,7 @@ onMounted(async () => {
           <a-timeline class="mt-3">
             <a-timeline-item v-for="ev in activeCase.events" :key="ev.id">
               <div class="flex items-center justify-between text-sm">
-                <span class="font-medium">{{ ev.type }}</span>
+                <span class="font-medium">{{ FACILITY_EVENT_LABELS[ev.type] || ev.type }}</span>
                 <span class="text-xs text-muted-foreground">
                   {{ ev.actorName || '系统' }} · {{ facilityTime(ev.occurredAt) }}
                 </span>

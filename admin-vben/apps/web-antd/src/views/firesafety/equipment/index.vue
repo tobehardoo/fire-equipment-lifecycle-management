@@ -125,7 +125,11 @@ const columns = [
   { fixed: 'right' as const, key: 'actions', title: '操作', width: 200 },
 ];
 
+const drawerRef = ref<InstanceType<typeof EquipmentDetailDrawer> | null>(null);
+let syncingRouteQuery = false;
+
 function applyRouteQuery() {
+  syncingRouteQuery = true;
   const q = route.query;
   filters.keyword = typeof q.keyword === 'string' ? q.keyword : '';
   filters.locationId = typeof q.locationId === 'string' && q.locationId ? Number(q.locationId) : undefined;
@@ -140,6 +144,9 @@ function applyRouteQuery() {
     filters.regionId =
       typeof q.regionId === 'string' && q.regionId ? Number(q.regionId) : undefined;
   }
+  queueMicrotask(() => {
+    syncingRouteQuery = false;
+  });
 }
 
 async function loadMeta() {
@@ -208,6 +215,7 @@ function handleReset() {
   currentPage.value = 1;
   if (Object.keys(route.query).length > 0) {
     void router.replace({ path: route.path, query: {} });
+    return;
   }
   void loadLedger(1);
 }
@@ -240,7 +248,9 @@ async function submitAction() {
     }
     payload.locationId = actionForm.locationId;
     if (actionForm.reason.trim()) payload.reason = actionForm.reason.trim();
-  } else if (act === 'startMaintenance' || act === 'finishMaintenance') {
+  } else if (act === 'startMaintenance') {
+    if (actionForm.reason.trim()) payload.reason = actionForm.reason.trim();
+  } else if (act === 'finishMaintenance') {
     payload.maintenanceType = actionForm.maintenanceType;
     if (actionForm.vendor.trim()) payload.vendor = actionForm.vendor.trim();
     if (actionForm.cost != null) payload.cost = actionForm.cost;
@@ -260,9 +270,7 @@ async function submitAction() {
     actionModalOpen.value = false;
     await loadLedger(currentPage.value);
     if (drawerOpen.value && activeItemId.value === activeItem.value.id) {
-      const id = activeItem.value.id;
-      activeItemId.value = null;
-      activeItemId.value = id;
+      drawerRef.value?.reload();
     }
   } catch (cause) {
     message.error(cause instanceof Error ? cause.message : '操作失败');
@@ -274,18 +282,21 @@ async function submitAction() {
 function quickFilterStatus(status?: number) {
   filters.status = status;
   filters.riskLevel = undefined;
+  filters.dueWindow = undefined;
   handleSearch();
 }
 
 function quickFilterRisk(risk?: RiskLevel) {
   filters.status = undefined;
   filters.riskLevel = risk;
+  filters.dueWindow = undefined;
   handleSearch();
 }
 
 watch(
   () => filters.regionId,
   () => {
+    if (syncingRouteQuery) return;
     filters.building = undefined;
     filters.floor = undefined;
     filters.locationId = undefined;
@@ -536,6 +547,23 @@ onMounted(async () => {
               >
                 {{ ACTION_META[act].label }}
               </a-button>
+              <a-dropdown
+                v-if="getVisibleEquipmentActions(record as EquipmentItemView, canAt).length > 2"
+              >
+                <a-button size="small" type="link">更多</a-button>
+                <template #overlay>
+                  <a-menu>
+                    <a-menu-item
+                      v-for="act in getVisibleEquipmentActions(record as EquipmentItemView, canAt).slice(2)"
+                      :key="act"
+                      :danger="ACTION_META[act].danger"
+                      @click="openActionModal(act, record as EquipmentItemView)"
+                    >
+                      {{ ACTION_META[act].label }}
+                    </a-menu-item>
+                  </a-menu>
+                </template>
+              </a-dropdown>
             </a-space>
           </template>
         </template>
@@ -543,6 +571,7 @@ onMounted(async () => {
     </a-card>
 
     <EquipmentDetailDrawer
+      ref="drawerRef"
       v-model:open="drawerOpen"
       :equipment-id="activeItemId"
       :regions="regions"
@@ -594,7 +623,7 @@ onMounted(async () => {
           </a-select>
         </a-form-item>
 
-        <template v-if="activeAction === 'startMaintenance' || activeAction === 'finishMaintenance'">
+        <template v-if="activeAction === 'finishMaintenance'">
           <a-form-item label="维保类型">
             <a-select v-model:value="actionForm.maintenanceType">
               <a-select-option :value="1">定期维保</a-select-option>
@@ -607,7 +636,7 @@ onMounted(async () => {
             <a-input v-model:value="actionForm.vendor" placeholder="选填，例如：维保服务商" />
           </a-form-item>
           <a-form-item label="维保费用（元）">
-            <a-input-number v-model:value="actionForm.cost" :min="0" style="width: 100%" />
+            <a-input-number v-model:value="actionForm.cost" :min="0" :precision="2" style="width: 100%" />
           </a-form-item>
         </template>
 

@@ -265,6 +265,15 @@ public class InspectionRemediationService {
         }
         var evidence = InspectionEvidence.decode(request.photoBase64());
         var locked = lock(id, Status.REVIEW);
+        Long lastRectifier = jdbc.query("""
+                SELECT operator_id FROM lifecycle_event
+                WHERE related_type = 'INSPECTION_REMEDIATION' AND related_id = ? AND event_type = ?
+                ORDER BY occurred_at DESC, id DESC LIMIT 1
+                """, (rs, rowNum) -> rs.getObject("operator_id", Long.class),
+                id, LifecycleEventTypeEnum.REMEDIATION_RECTIFIED.name()).stream().findFirst().orElse(null);
+        if (operator != null && Objects.equals(lastRectifier, operator)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "整改复核须由整改提交人以外的人员执行（职责分离）");
+        }
         var before = locked.item().currentStatus();
         if (request.passed()) {
             items.releaseAfterReinspection(locked.item());

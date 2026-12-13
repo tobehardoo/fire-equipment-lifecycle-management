@@ -72,6 +72,7 @@ const stageCounts = reactive<Record<PurchaseStageKey, number>>({
   pending: 0,
   purchasing: 0,
   received: 0,
+  rejected: 0,
 });
 
 const regions = ref<RegionNode[]>([]);
@@ -94,6 +95,7 @@ const formDraft = reactive({
 
 const drawerOpen = ref(false);
 const activeRowId = ref<null | number>(null);
+const activeRowSnapshot = ref<UnifiedRow | null>(null);
 const activeOrderLines = ref<OrderLine[]>([]);
 const activeReceipts = ref<OrderReceiptRecord[]>([]);
 const rejectReason = ref('');
@@ -135,8 +137,36 @@ interface UnifiedRow {
   stepIndex: number;
 }
 
-const rows = computed<UnifiedRow[]>(() =>
-  requests.value.map((req) => {
+const rows = computed<UnifiedRow[]>(() => {
+  if (
+    (activeStage.value === 'purchasing' || activeStage.value === 'received') &&
+    !can('request.view')
+  ) {
+    return orders.value.map((order) => {
+      const stage: RowStage = order.status === 40 ? 'received' : 'purchasing';
+      const stepIndex = stage === 'received' ? 3 : 2;
+      const syntheticReq: PurchaseRequestView = {
+        id: order.requestId ?? -order.id,
+        locationName: '—',
+        modelId: 0,
+        modelName: '采购单',
+        quantity: 0,
+        reason: 1,
+        requestNo: order.orderNumber,
+        status: 40,
+        targetLocationId: null,
+      };
+      return {
+        locationName: '—',
+        modelName: `采购单 ${order.orderNumber}`,
+        order,
+        request: syntheticReq,
+        stage,
+        stepIndex,
+      };
+    });
+  }
+  return requests.value.map((req) => {
     const order = orderByRequestId.value.get(req.id);
     const { stage, stepIndex } = derivePurchaseStage(req, order);
     return {
@@ -147,12 +177,15 @@ const rows = computed<UnifiedRow[]>(() =>
       stage,
       stepIndex,
     };
-  }),
-);
+  });
+});
 
-const activeRow = computed(() =>
-  activeRowId.value == null ? null : rows.value.find((r) => r.request.id === activeRowId.value) ?? null,
-);
+const activeRow = computed(() => {
+  if (activeRowId.value == null) return null;
+  const matched = rows.value.find((r) => r.request.id === activeRowId.value);
+  if (matched) return matched;
+  return activeRowSnapshot.value?.request.id === activeRowId.value ? activeRowSnapshot.value : null;
+});
 
 const totalInbound = computed(() =>
   activeOrderLines.value.reduce((sum, l) => sum + (l.inboundQuantity ?? 0), 0),
@@ -188,7 +221,7 @@ async function refreshStageCounts() {
     regionId: activeRegionId.value,
     size: 1,
   };
-  const [allRes, pendingRes, approvedRes, purchasingRes, receivedRes] = await Promise.all([
+  const [allRes, pendingRes, approvedRes, purchasingRes, receivedRes, rejectedRes] = await Promise.all([
     can('request.view')
       ? fetchScopedRequests({ ...base, status: null }).catch(() => ({ total: 0 }))
       : Promise.resolve({ total: 0 }),
@@ -204,12 +237,16 @@ async function refreshStageCounts() {
     can('order.view')
       ? fetchScopedOrders({ ...base, status: 40 }).catch(() => ({ total: 0 }))
       : Promise.resolve({ total: 0 }),
+    can('request.view')
+      ? fetchScopedRequests({ ...base, status: 30 }).catch(() => ({ total: 0 }))
+      : Promise.resolve({ total: 0 }),
   ]);
   stageCounts.all = allRes.total ?? 0;
   stageCounts.pending = pendingRes.total ?? 0;
   stageCounts.approved = approvedRes.total ?? 0;
   stageCounts.purchasing = purchasingRes.total ?? 0;
   stageCounts.received = receivedRes.total ?? 0;
+  stageCounts.rejected = rejectedRes.total ?? 0;
 }
 
 async function refresh(page = currentPage.value) {
@@ -241,6 +278,7 @@ async function refresh(page = currentPage.value) {
       const orderPage = await fetchScopedOrders({
         ...spatial,
         current: page,
+        keyword: keyword.value.trim() || undefined,
         size: pageSize.value,
         status: orderStatus,
       });
@@ -270,13 +308,16 @@ async function refresh(page = currentPage.value) {
         requests.value = [];
       }
     } else if (can('request.view')) {
-      const statusMap: Record<'all' | 'approved' | 'pending', null | number> = {
+      const statusMap: Record<'all' | 'approved' | 'pending' | 'rejected', null | number> = {
         all: null,
         approved: 20,
         pending: 10,
+        rejected: 30,
       };
       const reqStatus =
-        activeStage.value === 'pending' || activeStage.value === 'approved'
+        activeStage.value === 'pending' ||
+        activeStage.value === 'approved' ||
+        activeStage.value === 'rejected'
           ? statusMap[activeStage.value]
           : null;
       const [reqPage, orderPage] = await Promise.all([
@@ -292,13 +333,63 @@ async function refresh(page = currentPage.value) {
           : Promise.resolve({ records: [] as PurchaseOrder[] }),
       ]);
       if (seq !== loadSeq) return;
-      requests.value = reqPage.records ?? [];
+      const pageRequests = reqPage.records ?? [];
+      const mergedOrders = [...(orderPage.records ?? [])];
+      if (can('order.view')) {
+        const knownReqIds = new Set(
+          mergedOrders.filter((o) => o.requestId != null && o.status !== 50).map((o) => o.requestId!),
+        );
+        const missingOrderReqIds = pageRequests
+          .filter((r) => r.status === 40 && !knownReqIds.has(r.id))
+          .map((r) => r.id);
+        if (missingOrderReqIds.length) {
+          const fetched = await Promise.all(
+            missingOrderReqIds.map((rid) =>
+              fetchScopedOrders({ current: 1, requestId: rid, size: 5, status: null })
+                .then((p) => p.records ?? [])
+                .catch(() => [] as PurchaseOrder[]),
+            ),
+          );
+          if (seq !== loadSeq) return;
+          for (const extra of fetched.flat()) mergedOrders.push(extra);
+        }
+      }
+      requests.value = pageRequests;
       total.value = reqPage.total ?? 0;
       currentPage.value = reqPage.current ?? page;
-      orders.value = orderPage.records ?? [];
+      orders.value = mergedOrders;
     }
 
     await refreshStageCounts();
+    if (drawerOpen.value && activeRowId.value != null) {
+      const inCurrent = rows.value.find((r) => r.request.id === activeRowId.value);
+      if (inCurrent) {
+        activeRowSnapshot.value = inCurrent;
+      } else if (activeRowId.value > 0 && can('request.view')) {
+        const [singleReq, singleOrders] = await Promise.all([
+          fetchScopedRequests({ current: 1, requestId: activeRowId.value, size: 1 })
+            .then((r) => r.records?.[0])
+            .catch(() => undefined),
+          can('order.view')
+            ? fetchScopedOrders({ current: 1, requestId: activeRowId.value, size: 5, status: null })
+                .then((p) => p.records ?? [])
+                .catch(() => [] as PurchaseOrder[])
+            : Promise.resolve([] as PurchaseOrder[]),
+        ]);
+        if (singleReq) {
+          const activeOrder = singleOrders.find((o) => o.status !== 50);
+          const { stage, stepIndex } = derivePurchaseStage(singleReq, activeOrder);
+          activeRowSnapshot.value = {
+            locationName: singleReq.locationName || '未指定点位',
+            modelName: singleReq.modelName || `型号#${singleReq.modelId}`,
+            order: activeOrder,
+            request: singleReq,
+            stage,
+            stepIndex,
+          };
+        }
+      }
+    }
     if (activeRow.value?.order) {
       await loadOrderDetail(activeRow.value.order.id);
     }
@@ -344,6 +435,7 @@ async function loadOrderDetail(orderId: number) {
 
 async function openDetail(row: UnifiedRow) {
   activeRowId.value = row.request.id;
+  activeRowSnapshot.value = row;
   rejectReason.value = '';
   supplierDraftId.value = row.order?.supplierId ?? suppliers.value[0]?.id;
   activeOrderLines.value = [];
@@ -360,7 +452,7 @@ function openCreateModal(prefill?: { locationId?: number; modelId?: number; quan
   Object.assign(formDraft, {
     modelId: prefill?.modelId ?? models.value[0]?.id,
     quantity: prefill?.quantity && prefill.quantity > 0 ? prefill.quantity : 2,
-    reason: prefill?.locationId ? 1 : 1,
+    reason: 1,
     remark: prefill?.locationId ? '由点位配备缺口发起补库申请' : '',
     targetLocationId: prefill?.locationId ?? firstLoc?.id,
   });
@@ -447,17 +539,23 @@ function handleReject(req: PurchaseRequestView) {
   });
 }
 
-async function handleWithdraw(req: PurchaseRequestView) {
-  saving.value = true;
-  try {
-    await withdrawPurchaseRequest(req.id);
-    message.success('已撤回批准，退回待审批状态');
-    await refresh(currentPage.value);
-  } catch (cause) {
-    message.error(cause instanceof Error ? cause.message : '撤回失败');
-  } finally {
-    saving.value = false;
-  }
+function handleWithdraw(req: PurchaseRequestView) {
+  Modal.confirm({
+    content: `确定撤回申请单 ${req.requestNo} 的批准状态吗？将退回待审批阶段。`,
+    title: '确认撤回批准',
+    async onOk() {
+      saving.value = true;
+      try {
+        await withdrawPurchaseRequest(req.id);
+        message.success('已撤回批准，退回待审批状态');
+        await refresh(currentPage.value);
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : '撤回失败');
+      } finally {
+        saving.value = false;
+      }
+    },
+  });
 }
 
 function handleDelete(req: PurchaseRequestView) {
@@ -560,7 +658,7 @@ function applyRouteStageAndDraft() {
   const q = route.query;
   if (
     typeof q.stage === 'string' &&
-    ['all', 'approved', 'pending', 'purchasing', 'received'].includes(q.stage)
+    ['all', 'approved', 'pending', 'purchasing', 'received', 'rejected'].includes(q.stage)
   ) {
     activeStage.value = q.stage as PurchaseStageKey;
   }
@@ -593,8 +691,8 @@ watch(currentRegionCode, () => {
 });
 
 onMounted(async () => {
-  await refresh(1);
   applyRouteStageAndDraft();
+  await refresh(1);
 });
 </script>
 
@@ -615,7 +713,7 @@ onMounted(async () => {
     </a-alert>
 
     <!-- 流程阶段汇总导航卡片 -->
-    <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+    <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
       <a-card
         :class="{ 'border-primary': activeStage === 'all' }"
         class="cursor-pointer"
@@ -633,7 +731,7 @@ onMounted(async () => {
         size="small"
         @click="switchStage('pending')"
       >
-        <div class="text-xs text-muted-foreground">① 申请与审批</div>
+        <div class="text-xs text-muted-foreground">① 待审批</div>
         <div class="mt-1 text-2xl font-semibold text-amber-500">{{ stageCounts.pending }}</div>
       </a-card>
       <a-card
@@ -665,6 +763,16 @@ onMounted(async () => {
       >
         <div class="text-xs text-muted-foreground">④ 已全部入库</div>
         <div class="mt-1 text-2xl font-semibold text-emerald-500">{{ stageCounts.received }}</div>
+      </a-card>
+      <a-card
+        :class="{ 'border-primary': activeStage === 'rejected' }"
+        class="cursor-pointer"
+        hoverable
+        size="small"
+        @click="switchStage('rejected')"
+      >
+        <div class="text-xs text-muted-foreground">已驳回</div>
+        <div class="mt-1 text-2xl font-semibold text-red-500">{{ stageCounts.rejected }}</div>
       </a-card>
     </div>
 
@@ -999,8 +1107,9 @@ onMounted(async () => {
                       <div class="mb-1 text-xs text-muted-foreground">合格入库</div>
                       <a-input-number
                         v-model:value="lineDrafts[line.id]!.acceptedQuantity"
-                        :max="line.quantity - (line.inboundQuantity ?? 0)"
+                        :max="Math.max(0, line.quantity - (line.inboundQuantity ?? 0) - (lineDrafts[line.id]?.rejectedQuantity ?? 0))"
                         :min="0"
+                        :precision="0"
                         style="width: 100%"
                       />
                     </div>
@@ -1008,8 +1117,9 @@ onMounted(async () => {
                       <div class="mb-1 text-xs text-muted-foreground">拒收台数</div>
                       <a-input-number
                         v-model:value="lineDrafts[line.id]!.rejectedQuantity"
-                        :max="line.quantity - (line.inboundQuantity ?? 0)"
+                        :max="Math.max(0, line.quantity - (line.inboundQuantity ?? 0) - (lineDrafts[line.id]?.acceptedQuantity ?? 0))"
                         :min="0"
+                        :precision="0"
                         style="width: 100%"
                       />
                     </div>

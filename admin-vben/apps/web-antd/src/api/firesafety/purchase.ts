@@ -35,7 +35,7 @@ export function fetchScopedRequests(
 }
 
 export function fetchScopedOrders(
-  query: Omit<ScopedPurchaseQuery, 'keyword'>,
+  query: ScopedPurchaseQuery,
 ): Promise<PageResult<PurchaseOrder>> {
   return requestResult<PageResult<PurchaseOrder>>(
     `/api/purchase-orders/page?${toQuery({ ...query })}`,

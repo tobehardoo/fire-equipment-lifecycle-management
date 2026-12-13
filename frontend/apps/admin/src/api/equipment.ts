@@ -49,7 +49,15 @@ export interface LifecycleEvent {
 
 export interface EquipmentDetail {
   item: EquipmentItemView;
-  model?: { id: number; name: string; modelCode?: string | null } | null;
+  model?: {
+    id: number;
+    name: string;
+    modelCode?: string | null;
+    specification?: string | null;
+    inspectionCycleDays?: number | null;
+    maintenanceCycleDays?: number | null;
+    serviceLifeYears?: number | null;
+  } | null;
   location?: { id: number; name: string; building?: string | null } | null;
   events: LifecycleEvent[];
 }

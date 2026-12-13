@@ -5,8 +5,8 @@ import type {
   ReceiptBatch,
 } from '#/api/firesafety/purchase';
 
-export type PurchaseStageKey = 'all' | 'pending' | 'approved' | 'purchasing' | 'received';
-export type RowStage = Exclude<PurchaseStageKey, 'all'> | 'rejected';
+export type PurchaseStageKey = 'all' | 'pending' | 'approved' | 'rejected' | 'purchasing' | 'received';
+export type RowStage = Exclude<PurchaseStageKey, 'all'>;
 
 export interface LineReceiptDraft {
   acceptedQuantity: number;

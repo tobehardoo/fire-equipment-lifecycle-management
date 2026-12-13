@@ -76,6 +76,11 @@ public interface PurchaseFlowService {
 
     default Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId,
                                            List<Long> scopedLocationIds) {
+        return pageOrders(page, status, requestId, scopedLocationIds, null);
+    }
+
+    default Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId,
+                                           List<Long> scopedLocationIds, String keyword) {
         return pageOrders(page, status, requestId);
     }
 

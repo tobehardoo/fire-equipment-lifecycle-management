@@ -41,12 +41,13 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
-const { canAt } = useRole();
+const { can, canAt } = useRole();
 
 const loading = ref(false);
 const error = ref('');
 const detail = ref<EquipmentDetail | null>(null);
 const showQr = ref(false);
+const qrFailed = ref(false);
 let loadSeq = 0;
 
 const EVENT_LABELS: Record<string, string> = {
@@ -102,6 +103,7 @@ watch(
   ([isOpen, id]) => {
     if (isOpen && id != null) {
       showQr.value = false;
+      qrFailed.value = false;
       void loadDetail(id);
     } else if (!isOpen) {
       detail.value = null;
@@ -110,6 +112,14 @@ watch(
   },
   { immediate: true },
 );
+
+function reload() {
+  if (props.equipmentId != null) {
+    void loadDetail(props.equipmentId);
+  }
+}
+
+defineExpose({ reload });
 
 function closeDrawer() {
   emit('update:open', false);
@@ -136,10 +146,10 @@ function goInspectionWorkbench() {
 }
 
 function goRegionLedger() {
-  if (!detail.value || !resolvedRegion.value) return;
+  if (!detail.value) return;
   closeDrawer();
   void router.push({
-    path: `/region/${resolvedRegion.value.code}/equipment`,
+    path: resolvedRegion.value ? `/region/${resolvedRegion.value.code}/equipment` : '/equipment',
     query: { keyword: detail.value.item.equipmentNo },
   });
 }
@@ -175,7 +185,14 @@ function formatDateTime(value?: null | string): string {
           type="warning"
         >
           <template #action>
-            <a-button size="small" type="link" @click="goInspectionWorkbench">前往整改</a-button>
+            <a-button
+              v-if="can('remediation.view')"
+              size="small"
+              type="link"
+              @click="goInspectionWorkbench"
+            >
+              前往整改
+            </a-button>
           </template>
         </a-alert>
 
@@ -192,31 +209,43 @@ function formatDateTime(value?: null | string): string {
             </span>
           </a-space>
           <a-space size="small">
-            <a-button size="small" @click="showQr = !showQr">
+            <a-button v-if="can('inspection.view')" size="small" @click="showQr = !showQr; qrFailed = false">
               {{ showQr ? '收起二维码' : '查看二维码' }}
             </a-button>
-            <a-button size="small" @click="goMobileInspection">扫码巡检</a-button>
             <a-button
-              v-if="showGoToRegion && resolvedRegion"
+              v-if="can('inspection.view') || can('inspection.submit')"
+              size="small"
+              @click="goMobileInspection"
+            >
+              扫码巡检
+            </a-button>
+            <a-button
+              v-if="showGoToRegion"
               size="small"
               type="primary"
               @click="goRegionLedger"
             >
-              前往{{ resolvedRegion.name }}台账
+              {{ resolvedRegion ? `前往${resolvedRegion.name}台账` : '前往全局台账' }}
             </a-button>
           </a-space>
         </div>
 
-        <div v-if="showQr" class="mb-4 flex items-center gap-4 rounded-lg border border-border p-3">
+        <div v-if="showQr && can('inspection.view')" class="mb-4 flex items-center gap-4 rounded-lg border border-border p-3">
           <img
+            v-if="!qrFailed"
             :alt="detail.item.equipmentNo"
             :src="`/api/mobile-inspection/label?equipmentNo=${encodeURIComponent(detail.item.equipmentNo)}`"
             class="h-24 w-24 rounded bg-white p-1"
+            @error="qrFailed = true"
           />
+          <div v-else class="flex h-24 w-24 items-center justify-center rounded border border-dashed border-border text-xs text-muted-foreground">
+            标签加载失败
+          </div>
           <div class="text-xs text-muted-foreground">
             <div class="mb-1 font-medium text-foreground">器材标签二维码</div>
             <div>编号：{{ detail.item.equipmentNo }}</div>
             <a
+              v-if="!qrFailed"
               :download="`${detail.item.equipmentNo}.png`"
               :href="`/api/mobile-inspection/label?equipmentNo=${encodeURIComponent(detail.item.equipmentNo)}`"
               class="text-primary underline"
@@ -232,8 +261,14 @@ function formatDateTime(value?: null | string): string {
           <a-descriptions-item label="器材型号">
             {{ detail.model?.name || detail.item.modelName || '—' }}
           </a-descriptions-item>
+          <a-descriptions-item label="规格型号">
+            {{ detail.model?.specification || '—' }}
+          </a-descriptions-item>
           <a-descriptions-item label="所属片区">
             {{ resolvedRegion?.name || '未归属片区' }}
+          </a-descriptions-item>
+          <a-descriptions-item label="周期与年限">
+            检 {{ detail.model?.inspectionCycleDays ?? '—' }} 天 / 维 {{ detail.model?.maintenanceCycleDays ?? '—' }} 天 / {{ detail.model?.serviceLifeYears ?? '—' }} 年
           </a-descriptions-item>
           <a-descriptions-item :span="2" label="部署点位">
             {{
@@ -244,9 +279,14 @@ function formatDateTime(value?: null | string): string {
           </a-descriptions-item>
           <a-descriptions-item label="生产日期">{{ detail.item.producedAt || '—' }}</a-descriptions-item>
           <a-descriptions-item label="启用日期">{{ detail.item.enabledAt || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="上次检验">{{ formatDateTime(detail.item.lastInspectionAt) }}</a-descriptions-item>
           <a-descriptions-item label="下次检验">{{ detail.item.nextInspectionAt || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="上次维保">{{ formatDateTime(detail.item.lastMaintenanceAt) }}</a-descriptions-item>
           <a-descriptions-item label="下次维保">{{ detail.item.nextMaintenanceAt || '—' }}</a-descriptions-item>
           <a-descriptions-item :span="2" label="报废到期">{{ detail.item.expireAt || '—' }}</a-descriptions-item>
+          <a-descriptions-item v-if="detail.item.remark" :span="2" label="备注">
+            {{ detail.item.remark }}
+          </a-descriptions-item>
         </a-descriptions>
 
         <div v-if="visibleActions.length" class="mb-5 rounded-lg border border-border p-3">

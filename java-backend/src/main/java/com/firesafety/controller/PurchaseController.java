@@ -148,12 +148,13 @@ public class PurchaseController {
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：30 采购中，40 已入库") @RequestParam(required = false) Integer status,
             @RequestParam(required = false) Long requestId,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long regionId,
             @RequestParam(required = false) String building,
             @RequestParam(required = false) String floor) {
         Page<PurchaseOrder> page = new Page<>(current, size);
         var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
-        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status, requestId, scoped)));
+        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status, requestId, scoped, keyword)));
     }
 
     @Operation(summary = "查询采购单明细行")

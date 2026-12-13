@@ -315,12 +315,15 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
     @Override
     public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId,
-                                          List<Long> scopedLocationIds) {
+                                          List<Long> scopedLocationIds, String keyword) {
         var scope = BusinessDataScope.current();
         List<Long> effective = scopedLocationIds != null
                 ? scopedLocationIds
                 : (scope.restricted() ? scope.locationIds() : null);
-        return orderMapper.selectPageWithTarget(page, status, requestId, effective);
+        String kw = keyword != null && !keyword.isBlank() ? keyword.strip() : null;
+        return kw == null
+                ? orderMapper.selectPageWithTarget(page, status, requestId, effective)
+                : orderMapper.selectPageWithTarget(page, status, requestId, effective, kw);
     }
 
     @Override
