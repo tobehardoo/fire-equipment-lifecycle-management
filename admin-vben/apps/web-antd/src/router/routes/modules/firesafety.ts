@@ -30,7 +30,7 @@ const routes: RouteRecordRaw[] = [
         path: '/equipment',
       },
       {
-        component: () => import('@legacy-admin/views/CoverageView.vue'),
+        component: () => import('#/views/firesafety/coverage/index.vue'),
         meta: { authority: ['dashboard.view'], hideInMenu: true, title: '点位配备' },
         name: 'coverage',
         path: '/coverage',
@@ -60,7 +60,7 @@ const routes: RouteRecordRaw[] = [
         path: '/facility-operations',
       },
       {
-        component: () => import('@legacy-admin/views/FacilityCatalogView.vue'),
+        component: () => import('#/views/firesafety/facility-catalog/index.vue'),
         meta: { authority: ['facility.view'], hideInMenu: true, title: '消防设施档案' },
         name: 'facility-catalog',
         path: '/facility-catalog',

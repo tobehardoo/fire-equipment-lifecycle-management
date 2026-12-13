@@ -28,7 +28,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
             path: `${basePath}/equipment`,
           },
           {
-            component: () => import('@legacy-admin/views/CoverageView.vue'),
+            component: () => import('#/views/firesafety/coverage/index.vue'),
             meta: {
               authority: ['dashboard.view'],
               icon: 'lucide:map-pinned',
@@ -80,7 +80,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
             path: `${basePath}/facility-operations`,
           },
           {
-            component: () => import('@legacy-admin/views/FacilityCatalogView.vue'),
+            component: () => import('#/views/firesafety/facility-catalog/index.vue'),
             meta: {
               authority: ['facility.view'],
               icon: 'lucide:file-text',
