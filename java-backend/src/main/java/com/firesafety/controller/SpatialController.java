@@ -34,7 +34,10 @@ public class SpatialController {
     public record RegionDraft(String code, String name, Integer sortOrder, Boolean enabled) {}
     public record BuildingDraft(Long regionId, String code, String name, Integer sortOrder, Boolean enabled) {}
 
-    public record LocationNode(Long id, String locationCode, String name, String building, String floor, String area, Long regionId, Long buildingId) {}
+    public record LocationNode(
+            Long id, String locationCode, String name, String building, String floor, String area,
+            Long regionId, Long buildingId, String categoryRequired, Long responsibleUserId, String description
+    ) {}
     public record BuildingNode(Long id, Long regionId, String code, String name, Integer sortOrder, Boolean enabled, List<String> floors, List<LocationNode> locations) {}
     public record RegionNode(Long id, String code, String name, Integer sortOrder, Boolean enabled, List<BuildingNode> buildings) {}
 
@@ -65,7 +68,8 @@ public class SpatialController {
         List<Map<String, Object>> buildingRows = jdbc.queryForList(buildingSql);
 
         List<Map<String, Object>> locRows = jdbc.queryForList(
-                "SELECT id, location_code, name, building, floor, area, region_id, building_id " +
+                "SELECT id, location_code, name, building, floor, area, region_id, building_id, " +
+                "category_required, responsible_user_id, description " +
                 "FROM placement_location WHERE deleted = 0 ORDER BY building, floor, id");
 
         Map<Long, List<LocationNode>> locsByBuilding = new LinkedHashMap<>();
@@ -76,6 +80,7 @@ public class SpatialController {
             }
             Long bId = row.get("building_id") == null ? null : ((Number) row.get("building_id")).longValue();
             Long rId = row.get("region_id") == null ? null : ((Number) row.get("region_id")).longValue();
+            Long respId = row.get("responsible_user_id") == null ? null : ((Number) row.get("responsible_user_id")).longValue();
             if (bId == null) continue;
             locsByBuilding.computeIfAbsent(bId, k -> new ArrayList<>()).add(new LocationNode(
                     locId,
@@ -85,7 +90,10 @@ public class SpatialController {
                     (String) row.get("floor"),
                     (String) row.get("area"),
                     rId,
-                    bId
+                    bId,
+                    (String) row.get("category_required"),
+                    respId,
+                    (String) row.get("description")
             ));
         }
 

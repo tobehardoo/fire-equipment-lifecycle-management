@@ -19,6 +19,7 @@ export interface PermissionGroup {
 
 const ACTION_MENU: Record<string, string> = {
   "facility.catalog.manage": "facility-catalog",
+  "lobby.model.manage": "scene-models",
   "masterdata.manage": "equipment-setup",
 };
 
@@ -38,7 +39,7 @@ const ACTION_PREREQUISITES: Record<string, string[]> = {
   "request.convert": ["request.view"],
   "order.receive": ["order.view"],
   "remediation.assign": ["remediation.view"],
-  "remediation.submit": ["remediation.view"],
+  "remediation.work": ["remediation.view"],
   "remediation.review": ["remediation.view"],
 };
 

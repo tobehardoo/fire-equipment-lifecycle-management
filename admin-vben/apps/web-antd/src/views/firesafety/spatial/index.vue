@@ -1,8 +1,9 @@
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
+import { Modal } from 'ant-design-vue';
 
 import {
   createBuilding,
@@ -46,13 +47,20 @@ const buildingDraft = reactive({
 
 const locationDrawerOpen = ref(false);
 const editingLocationId = ref<null | number>(null);
+const drawerError = ref('');
 const locationDraft = reactive({
   area: '',
   buildingId: undefined as number | undefined,
+  categoryRequired: '',
+  description: '',
   floor: '',
   locationCode: '',
   name: '',
   regionId: undefined as number | undefined,
+});
+
+watch(activeRegionId, () => {
+  activeBuildingId.value = undefined;
 });
 
 const buildings = computed<Array<BuildingNode & { regionName: string }>>(() => {
@@ -79,12 +87,13 @@ const allBuildings = computed<Array<BuildingNode & { regionName: string }>>(() =
 
 const locationColumns = [
   { dataIndex: 'locationCode', key: 'locationCode', title: '点位编码', width: 130 },
-  { dataIndex: 'name', key: 'name', title: '点位名称', width: 160 },
-  { dataIndex: 'regionName', key: 'regionName', title: '所属片区', width: 120 },
-  { dataIndex: 'buildingName', key: 'buildingName', title: '所属楼栋', width: 120 },
-  { dataIndex: 'floor', key: 'floor', title: '楼层', width: 90 },
-  { dataIndex: 'area', key: 'area', title: '区域', width: 120 },
-  { key: 'actions', title: '操作', width: 90 },
+  { dataIndex: 'name', key: 'name', title: '点位名称', width: 150 },
+  { dataIndex: 'regionName', key: 'regionName', title: '所属片区', width: 105 },
+  { dataIndex: 'buildingName', key: 'buildingName', title: '所属楼栋', width: 105 },
+  { dataIndex: 'floor', key: 'floor', title: '楼层', width: 80 },
+  { dataIndex: 'area', key: 'area', title: '区域', width: 105 },
+  { dataIndex: 'categoryRequired', key: 'categoryRequired', title: '应配类别', width: 150 },
+  { key: 'actions', title: '操作', width: 80 },
 ];
 
 const regionColumns = [
@@ -120,12 +129,14 @@ async function refresh() {
 
 function openCreateRegion() {
   editingRegionId.value = null;
+  drawerError.value = '';
   Object.assign(regionDraft, { code: '', enabled: true, name: '', sortOrder: (regions.value.length + 1) * 10 });
   regionDrawerOpen.value = true;
 }
 
 function openEditRegion(row: RegionNode) {
   editingRegionId.value = row.id;
+  drawerError.value = '';
   Object.assign(regionDraft, {
     code: row.code,
     enabled: row.enabled,
@@ -135,30 +146,56 @@ function openEditRegion(row: RegionNode) {
   regionDrawerOpen.value = true;
 }
 
-async function saveRegion() {
+async function doSaveRegion() {
   saving.value = true;
+  drawerError.value = '';
   error.value = '';
   notice.value = '';
   try {
     if (editingRegionId.value == null) {
-      await createRegion({ ...regionDraft });
+      await createRegion({ ...regionDraft, code: regionDraft.code.trim(), name: regionDraft.name.trim() });
       notice.value = '片区已创建，侧边栏菜单已同步';
     } else {
-      await updateRegion(editingRegionId.value, { ...regionDraft });
+      await updateRegion(editingRegionId.value, { ...regionDraft, name: regionDraft.name.trim() });
       notice.value = '片区已更新，侧边栏菜单已同步';
     }
     regionDrawerOpen.value = false;
     await refresh();
     await refreshDynamicRegionMenus(router);
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存片区失败';
+    drawerError.value = cause instanceof Error ? cause.message : '保存片区失败';
   } finally {
     saving.value = false;
   }
 }
 
+async function saveRegion() {
+  if (editingRegionId.value == null && !/^[a-z0-9_-]{2,40}$/i.test(regionDraft.code.trim())) {
+    drawerError.value = '片区编码须为 2–40 位字母、数字、下划线或短横线';
+    return;
+  }
+  if (!regionDraft.name.trim()) {
+    drawerError.value = '请填写片区名称';
+    return;
+  }
+  if (editingRegionId.value != null && !regionDraft.enabled) {
+    const existing = regions.value.find((r) => r.id === editingRegionId.value);
+    if (existing?.enabled && existing.buildings.length > 0) {
+      Modal.confirm({
+        content: `该片区下仍有 ${existing.buildings.length} 栋楼栋，停用后将从左侧导航菜单移除。确定继续停用吗？`,
+        okType: 'danger',
+        title: '确认停用片区',
+        onOk: () => doSaveRegion(),
+      });
+      return;
+    }
+  }
+  await doSaveRegion();
+}
+
 function openCreateBuilding() {
   editingBuildingId.value = null;
+  drawerError.value = '';
   Object.assign(buildingDraft, {
     code: '',
     enabled: true,
@@ -178,51 +215,81 @@ function openEditBuilding(row: BuildingNode) {
     regionId: row.regionId,
     sortOrder: row.sortOrder,
   });
+  drawerError.value = '';
   buildingDrawerOpen.value = true;
 }
 
-async function saveBuilding() {
-  if (!buildingDraft.regionId) {
-    error.value = '请选择所属区域';
-    return;
-  }
+async function doSaveBuilding() {
   saving.value = true;
+  drawerError.value = '';
   error.value = '';
   notice.value = '';
   try {
     if (editingBuildingId.value == null) {
       await createBuilding({
-        code: buildingDraft.code,
+        code: buildingDraft.code.trim(),
         enabled: buildingDraft.enabled,
-        name: buildingDraft.name,
-        regionId: buildingDraft.regionId,
+        name: buildingDraft.name.trim(),
+        regionId: buildingDraft.regionId!,
         sortOrder: buildingDraft.sortOrder,
       });
       notice.value = '楼栋已创建';
     } else {
       await updateBuilding(editingBuildingId.value, {
         enabled: buildingDraft.enabled,
-        name: buildingDraft.name,
-        regionId: buildingDraft.regionId,
+        name: buildingDraft.name.trim(),
+        regionId: buildingDraft.regionId!,
         sortOrder: buildingDraft.sortOrder,
       });
       notice.value = '楼栋已更新，关联点位已同步归属';
     }
     buildingDrawerOpen.value = false;
     await refresh();
+    await refreshDynamicRegionMenus(router);
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存楼栋失败';
+    drawerError.value = cause instanceof Error ? cause.message : '保存楼栋失败';
   } finally {
     saving.value = false;
   }
 }
 
+async function saveBuilding() {
+  if (!buildingDraft.regionId) {
+    drawerError.value = '请选择所属片区';
+    return;
+  }
+  if (editingBuildingId.value == null && !buildingDraft.code.trim()) {
+    drawerError.value = '请填写楼栋编码';
+    return;
+  }
+  if (!buildingDraft.name.trim()) {
+    drawerError.value = '请填写楼栋名称';
+    return;
+  }
+  if (editingBuildingId.value != null && !buildingDraft.enabled) {
+    const existing = allBuildings.value.find((b) => b.id === editingBuildingId.value);
+    if (existing?.enabled && existing.locations.length > 0) {
+      Modal.confirm({
+        content: `该楼栋下仍有 ${existing.locations.length} 个点位，确定停用该楼栋吗？`,
+        okType: 'danger',
+        title: '确认停用楼栋',
+        onOk: () => doSaveBuilding(),
+      });
+      return;
+    }
+  }
+  await doSaveBuilding();
+}
+
 function openCreateLocation() {
   editingLocationId.value = null;
+  drawerError.value = '';
   const fallbackBuilding = buildings.value.find((b) => b.id === activeBuildingId.value) ?? buildings.value[0];
   Object.assign(locationDraft, {
     area: '',
     buildingId: fallbackBuilding?.id,
+    categoryRequired: '',
+    description: '',
     floor: '',
     locationCode: '',
     name: '',
@@ -233,9 +300,12 @@ function openCreateLocation() {
 
 function openEditLocation(row: LocationNode) {
   editingLocationId.value = row.id;
+  drawerError.value = '';
   Object.assign(locationDraft, {
     area: row.area ?? '',
     buildingId: row.buildingId ?? undefined,
+    categoryRequired: row.categoryRequired ?? '',
+    description: row.description ?? '',
     floor: row.floor ?? '',
     locationCode: row.locationCode,
     name: row.name,
@@ -247,10 +317,15 @@ function openEditLocation(row: LocationNode) {
 async function saveLocation() {
   const building = allBuildings.value.find((b) => b.id === locationDraft.buildingId);
   if (!building) {
-    error.value = '请选择所属楼栋';
+    drawerError.value = '请选择所属楼栋';
+    return;
+  }
+  if (!locationDraft.locationCode.trim() || !locationDraft.name.trim()) {
+    drawerError.value = '请填写点位编码和点位名称';
     return;
   }
   saving.value = true;
+  drawerError.value = '';
   error.value = '';
   notice.value = '';
   try {
@@ -258,6 +333,8 @@ async function saveLocation() {
       area: locationDraft.area.trim() || undefined,
       building: building.name,
       buildingId: building.id,
+      categoryRequired: locationDraft.categoryRequired.trim() || undefined,
+      description: locationDraft.description.trim() || undefined,
       floor: locationDraft.floor.trim() || undefined,
       locationCode: locationDraft.locationCode.trim(),
       name: locationDraft.name.trim(),
@@ -273,7 +350,7 @@ async function saveLocation() {
     locationDrawerOpen.value = false;
     await refresh();
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '保存点位失败';
+    drawerError.value = cause instanceof Error ? cause.message : '保存点位失败';
   } finally {
     saving.value = false;
   }
@@ -415,6 +492,7 @@ onMounted(() => {
       :title="editingRegionId == null ? '新建片区' : '编辑片区'"
       width="420"
     >
+      <a-alert v-if="drawerError" :message="drawerError" class="mb-3" show-icon type="error" />
       <a-form layout="vertical">
         <a-form-item v-if="editingRegionId == null" label="片区编码（英文/数字，用于路由）" required>
           <a-input v-model:value="regionDraft.code" placeholder="例如：north" />
@@ -442,6 +520,7 @@ onMounted(() => {
       :title="editingBuildingId == null ? '新建楼栋' : '编辑楼栋'"
       width="420"
     >
+      <a-alert v-if="drawerError" :message="drawerError" class="mb-3" show-icon type="error" />
       <a-form layout="vertical">
         <a-form-item label="所属片区" required>
           <a-select v-model:value="buildingDraft.regionId" placeholder="请选择所属片区">
@@ -472,8 +551,9 @@ onMounted(() => {
     <a-drawer
       v-model:open="locationDrawerOpen"
       :title="editingLocationId == null ? '新建点位' : '编辑点位'"
-      width="420"
+      width="440"
     >
+      <a-alert v-if="drawerError" :message="drawerError" class="mb-3" show-icon type="error" />
       <a-form layout="vertical">
         <a-form-item label="所属楼栋" required>
           <a-select v-model:value="locationDraft.buildingId" placeholder="请选择所属楼栋">
@@ -493,6 +573,15 @@ onMounted(() => {
         </a-form-item>
         <a-form-item label="区域/房间">
           <a-input v-model:value="locationDraft.area" placeholder="例如：东侧走廊" />
+        </a-form-item>
+        <a-form-item label="应配器材类别（逗号分隔）">
+          <a-input
+            v-model:value="locationDraft.categoryRequired"
+            placeholder="例如：灭火器,消火栓,应急照明"
+          />
+        </a-form-item>
+        <a-form-item label="备注说明">
+          <a-textarea v-model:value="locationDraft.description" :maxlength="200" :rows="2" />
         </a-form-item>
       </a-form>
       <template #footer>

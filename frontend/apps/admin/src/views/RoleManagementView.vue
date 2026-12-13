@@ -89,6 +89,11 @@ function menuSelected(menu: MenuPermissionNode) {
   return menu.permissions.every((p) => draft.permissions.includes(p.key));
 }
 
+function menuIndeterminate(menu: MenuPermissionNode) {
+  const count = menu.permissions.filter((p) => draft.permissions.includes(p.key)).length;
+  return count > 0 && count < menu.permissions.length;
+}
+
 function toggleMenu(menu: MenuPermissionNode, checked: boolean) {
   draft.permissions = toggleMenuPermissions(draft.permissions, menu, checked);
 }
@@ -213,6 +218,7 @@ onMounted(() => {
       width="560"
       :destroy-on-close="false"
     >
+      <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom: 12px" />
       <a-alert
         v-if="editingRole?.platform"
         message="平台管理员角色固定，不可编辑权限，仅支持在用户管理中查看任职。"
@@ -242,6 +248,7 @@ onMounted(() => {
                 <input
                   type="checkbox"
                   :checked="menuSelected(menu)"
+                  :indeterminate.prop="menuIndeterminate(menu)"
                   @change="toggleMenu(menu, ($event.target as HTMLInputElement).checked)"
                 />
                 <strong>{{ menu.label }}</strong>

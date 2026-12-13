@@ -212,6 +212,7 @@ onMounted(() => {
       width="480"
       :destroy-on-close="false"
     >
+      <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom: 12px" />
       <a-form layout="vertical">
         <a-form-item label="部门名称" required>
           <a-input v-model:value="draft.name" :maxlength="100" placeholder="例如：安全保卫部" />

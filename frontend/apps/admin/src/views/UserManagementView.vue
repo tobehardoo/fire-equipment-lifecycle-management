@@ -234,8 +234,13 @@ async function saveAuthAccount() {
 
 async function resetPassword() {
   if (!editingUser.value) return;
+  const pwd = accountDraft.resetPassword;
+  if (pwd.length < 8 || pwd.length > 64) {
+    error.value = "新密码长度须为 8–64 位";
+    return;
+  }
   await runAction("认证密码已重置，旧会话已失效", () =>
-    resetAuthPassword(editingUser.value!.id, accountDraft.resetPassword),
+    resetAuthPassword(editingUser.value!.id, pwd),
   );
   accountDraft.resetPassword = "";
 }
@@ -303,7 +308,7 @@ onMounted(() => {
       :columns="columns"
       :data-source="rows"
       :loading="loading"
-      :pagination="false"
+      :pagination="{ pageSize: 15, showSizeChanger: false }"
       row-key="id"
       size="middle"
     >
@@ -344,6 +349,7 @@ onMounted(() => {
       width="580"
       :destroy-on-close="false"
     >
+      <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom: 12px" />
       <a-form layout="vertical">
         <a-form-item v-if="!editingUser" label="业务用户名" required>
           <a-input v-model:value="userDraft.username" :maxlength="50" placeholder="例如：inspect02" />
@@ -404,7 +410,14 @@ onMounted(() => {
               placeholder="输入 8–64 位新密码"
               style="width: 240px"
             />
-            <a-button :loading="saving" @click="resetPassword">重置密码</a-button>
+            <a-popconfirm
+              title="重置密码将立即使该用户当前会话下线，确定继续吗？"
+              ok-text="确认重置"
+              cancel-text="取消"
+              @confirm="resetPassword"
+            >
+              <a-button :loading="saving">重置密码</a-button>
+            </a-popconfirm>
           </a-space>
         </template>
         <template v-else>

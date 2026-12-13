@@ -4,11 +4,14 @@ export interface LocationNode {
   area: null | string;
   building: null | string;
   buildingId: null | number;
+  categoryRequired?: null | string;
+  description?: null | string;
   floor: null | string;
   id: number;
   locationCode: string;
   name: string;
   regionId: null | number;
+  responsibleUserId?: null | number;
 }
 
 export interface BuildingNode {
@@ -50,10 +53,13 @@ export interface LocationDraft {
   area?: string;
   building?: string;
   buildingId: number;
+  categoryRequired?: string;
+  description?: string;
   floor?: string;
   locationCode: string;
   name: string;
   regionId: number;
+  responsibleUserId?: null | number;
 }
 
 export function fetchSpatialTree(includeDisabled = false): Promise<RegionNode[]> {

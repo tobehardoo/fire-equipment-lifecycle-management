@@ -22,16 +22,24 @@ html.dark {
   --color-brand-soft: rgba(59, 130, 246, 0.18);
   --vben-bg-page: #0f1115;
   --vben-bg-card: #171a21;
+  --vben-bg-surface: #171a21;
   --vben-bg-subtle: #1f242d;
   --vben-text-primary: #eef2f8;
   --vben-text-secondary: #c5cdd9;
   --vben-text-muted: #8f99a8;
+  --vben-ink-1: #eef2f8;
+  --vben-ink-2: #c5cdd9;
+  --vben-ink-3: #8f99a8;
   --vben-border: #2a313c;
+  --vben-border-soft: #2a313c;
+  --vben-primary-soft: rgba(59, 130, 246, 0.18);
 }
 
 html.dark .org-page,
 html.dark .setup-page,
-html.dark .scene-page {
+html.dark .scene-page,
+html.dark .operations-stack,
+html.dark .system-management {
   color: var(--color-ink-1);
 }
 
@@ -41,6 +49,18 @@ html.dark .perm-node {
   background: var(--color-surface);
   border-color: var(--color-line);
   color: var(--color-ink-1);
+}
+
+html.dark .operations-stack table,
+html.dark .operations-card table {
+  color: var(--color-ink-1);
+}
+
+html.dark .operations-stack th,
+html.dark .operations-stack td,
+html.dark .operations-card th,
+html.dark .operations-card td {
+  border-color: var(--color-line);
 }
 
 html.dark .operations-error {
@@ -55,6 +75,12 @@ html.dark .operations-success {
   color: #86efac;
 }
 
+html.dark .operations-button:not(.operations-primary) {
+  background: var(--color-bg-subtle);
+  border-color: var(--color-line-strong);
+  color: var(--color-ink-1);
+}
+
 html.dark .org-page input,
 html.dark .org-page select,
 html.dark .org-page textarea,
@@ -63,7 +89,13 @@ html.dark .setup-page select,
 html.dark .setup-page textarea,
 html.dark .scene-page input,
 html.dark .scene-page select,
-html.dark .scene-page textarea {
+html.dark .scene-page textarea,
+html.dark .operations-stack input,
+html.dark .operations-stack select,
+html.dark .operations-stack textarea,
+html.dark .operations-card input,
+html.dark .operations-card select,
+html.dark .operations-card textarea {
   background: var(--color-bg-subtle);
   border-color: var(--color-line-strong);
   color: var(--color-ink-1);
