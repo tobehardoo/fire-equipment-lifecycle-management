@@ -236,7 +236,40 @@ onMounted(async () => {
         <button class="operations-button operations-primary" :disabled="busy">保存类型</button>
       </form>
       <template v-if="selectedType">
-        <h3>字典项</h3>
+        <h3>字典项列表</h3>
+        <div class="operations-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>项编码</th>
+                <th>显示名称</th>
+                <th>顺序</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="entry in data?.dictionaryItems.filter((item) => item.typeKey === typeKey)"
+                :key="entry.id"
+              >
+                <td><code>{{ entry.key }}</code></td>
+                <td>{{ entry.label }}</td>
+                <td>{{ entry.order }}</td>
+                <td>{{ entry.enabled ? "启用" : "停用" }}</td>
+                <td>
+                  <button
+                    class="operations-button"
+                    type="button"
+                    @click="itemId = entry.id; selectItem()"
+                  >
+                    编辑
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <label>
           选择字典项
           <select v-model.number="itemId" @change="selectItem">

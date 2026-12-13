@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { ROLE_LABELS, isRole } from "@shared/src/role";
 import { fetchAudit, fetchScopeDirectory, saveScope, type AuditEntry, type ScopeDirectory } from "../api/enterprise";
 
-defineProps<{ auditOnly?: boolean }>();
+const props = defineProps<{ auditOnly?: boolean }>();
 
 const directory = ref<ScopeDirectory>();
 const selected = ref<number | "">("");
@@ -65,7 +65,9 @@ function resultLabel(code: string | null) {
 }
 
 onMounted(() => {
-  void refreshScopes().catch((cause: unknown) => { scopeError.value = cause instanceof Error ? cause.message : "无法加载业务人员"; });
+  if (!props.auditOnly) {
+    void refreshScopes().catch((cause: unknown) => { scopeError.value = cause instanceof Error ? cause.message : "无法加载业务人员"; });
+  }
   void loadAudit();
 });
 </script>

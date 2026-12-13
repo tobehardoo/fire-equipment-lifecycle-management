@@ -115,6 +115,8 @@ async function processFile(commit = false) {
       importSuccess.value = `已导入 ${result.imported} 台器材。`;
       file.value = null;
       preview.value = null;
+      const inputEl = document.querySelector<HTMLInputElement>('.setup-page input[type="file"]');
+      if (inputEl) inputEl.value = "";
     } else {
       preview.value = await previewEquipmentImport(selected);
     }

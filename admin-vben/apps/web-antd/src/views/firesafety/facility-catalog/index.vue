@@ -310,7 +310,8 @@ watch(selectedBuilding, () => {
   ) {
     const next = filteredSystems.value[0];
     if (next) {
-      void selectSystem(next.id);
+      activeSystemId.value = next.id;
+      void loadSystemDetail(next.id);
     } else {
       activeSystemId.value = undefined;
       detail.value = null;

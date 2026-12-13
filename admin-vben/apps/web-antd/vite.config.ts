@@ -9,6 +9,23 @@ export default defineConfig(async () => {
   return {
     application: {},
     vite: {
+      build: {
+        rollupOptions: {
+          output: {
+            manualChunks(id) {
+              if (id.includes('node_modules/echarts') || id.includes('node_modules/zrender')) {
+                return 'vendor-echarts';
+              }
+              if (id.includes('node_modules/three')) {
+                return 'vendor-three';
+              }
+              if (id.includes('node_modules/ant-design-vue') || id.includes('node_modules/@ant-design')) {
+                return 'vendor-antd';
+              }
+            },
+          },
+        },
+      },
       resolve: {
         alias: {
           '@shared': fileURLToPath(
