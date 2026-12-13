@@ -31,7 +31,7 @@ export function createAdminRouter(history: RouterHistory = createWebHistory("/ad
           {
             path: "facility-operations",
             name: "facility-operations",
-            component: () => import("../views/FacilityOperationsView.vue"),
+            component: { template: "<div>migrated</div>" },
             meta: { title: "设施运行与停用" },
           },
           {

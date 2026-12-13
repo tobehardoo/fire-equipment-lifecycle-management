@@ -67,7 +67,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
             path: `${basePath}/inspection`,
           },
           {
-            component: () => import('@legacy-admin/views/FacilityOperationsView.vue'),
+            component: () => import('#/views/firesafety/facility-operations/index.vue'),
             meta: {
               authority: ['facility.view'],
               icon: 'lucide:activity',
