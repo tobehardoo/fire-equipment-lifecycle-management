@@ -27,6 +27,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -55,17 +56,26 @@ public class InspectionServiceImpl extends ServiceImpl<InspectionRecordMapper, I
 
     @Override
     public Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result, Long todoId) {
+        return pageRecords(page, itemId, result, todoId, null);
+    }
+
+    @Override
+    public Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result,
+                                              Long todoId, List<Long> scopedLocationIds) {
         LambdaQueryWrapper<InspectionRecord> wrapper = new LambdaQueryWrapper<>();
         var scope = BusinessDataScope.current();
-        if (scope.restricted()) {
-            if (scope.locationIds().isEmpty()) {
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        if (effective != null) {
+            if (effective.isEmpty()) {
                 return page;
             }
-            String locations = IntStream.range(0, scope.locationIds().size())
+            String locations = IntStream.range(0, effective.size())
                     .mapToObj(index -> "{" + index + "}")
                     .collect(Collectors.joining(", "));
             wrapper.apply("item_id IN (SELECT id FROM equipment_item WHERE deleted = 0 AND location_id IN ("
-                    + locations + "))", scope.locationIds().toArray());
+                    + locations + "))", effective.toArray());
         }
         if (itemId != null) {
             wrapper.eq(InspectionRecord::getItemId, itemId);

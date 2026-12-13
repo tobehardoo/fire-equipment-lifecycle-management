@@ -2,9 +2,9 @@ package com.firesafety.controller;
 
 import com.firesafety.auth.BusinessPermission;
 
-import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.dto.LocationCoverageReport;
 import com.firesafety.service.LocationCoverageService;
+import com.firesafety.service.SpatialScopeResolver;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -22,19 +22,21 @@ import java.util.stream.Collectors;
 @RestController
 public class CoverageExportController {
     private final LocationCoverageService coverage;
+    private final SpatialScopeResolver spatialScope;
 
-    public CoverageExportController(LocationCoverageService coverage) {
+    public CoverageExportController(LocationCoverageService coverage, SpatialScopeResolver spatialScope) {
         this.coverage = coverage;
+        this.spatialScope = spatialScope;
     }
 
     @BusinessPermission("dashboard.view")
     @GetMapping("/api/compliance/coverage/export")
-    public ResponseEntity<byte[]> export(@RequestParam(required = false) Long locationId) throws IOException {
-        var scope = BusinessDataScope.current();
-        if (locationId != null) {
-            scope.requireLocation(locationId);
-        }
-        List<Long> locations = locationId != null ? List.of(locationId) : scope.restricted() ? scope.locationIds() : null;
+    public ResponseEntity<byte[]> export(
+            @RequestParam(required = false) Long locationId,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) throws IOException {
+        List<Long> locations = spatialScope.resolveLocationIds(locationId, regionId, building, floor);
         LocationCoverageReport report = coverage.report(locations);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))

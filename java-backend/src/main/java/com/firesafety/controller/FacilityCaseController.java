@@ -11,6 +11,7 @@ import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
 import com.firesafety.dto.FacilityCase.*;
 import com.firesafety.service.FacilityCaseService;
+import com.firesafety.service.SpatialScopeResolver;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -26,14 +27,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/facility-cases")
 public class FacilityCaseController {
     private final FacilityCaseService cases;
+    private final SpatialScopeResolver spatialScope;
 
-    public FacilityCaseController(FacilityCaseService cases) {
+    public FacilityCaseController(FacilityCaseService cases, SpatialScopeResolver spatialScope) {
         this.cases = cases;
+        this.spatialScope = spatialScope;
     }
 
     @BusinessPermission("facility.view")
@@ -42,17 +46,34 @@ public class FacilityCaseController {
     public Result<PageResult<Summary>> page(@RequestParam(required = false) String building,
                                             @RequestParam(required = false) String kind,
                                             @RequestParam(required = false) String stage,
+                                            @RequestParam(required = false) Long regionId,
+                                            @RequestParam(required = false) String floor,
                                             @RequestParam(defaultValue = "1") long current,
                                             @RequestParam(defaultValue = "20") long size) {
-        return Result.success(cases.page(building, kind, stage, current, size));
+        var scoped = spatialScope.resolveLocationIds(regionId, null, floor);
+        return Result.success(cases.page(building, kind, stage, current, size, scoped));
+    }
+
+    @BusinessPermission("facility.view")
+    @GetMapping("/stage-counts")
+    @BusinessMemberRead
+    public Result<Map<String, Long>> stageCounts(@RequestParam(required = false) String building,
+                                                 @RequestParam(required = false) String kind,
+                                                 @RequestParam(required = false) Long regionId,
+                                                 @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, null, floor);
+        return Result.success(cases.stageCounts(building, kind, scoped));
     }
 
     @BusinessPermission("facility.view")
     @GetMapping("/board")
     @BusinessMemberRead
     public Result<List<BoardArea>> board(@RequestParam(required = false) String building,
-                                        @RequestParam(required = false) Long areaId) {
-        return Result.success(cases.board(building, areaId));
+                                        @RequestParam(required = false) Long areaId,
+                                        @RequestParam(required = false) Long regionId,
+                                        @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, null, floor);
+        return Result.success(cases.board(building, areaId, scoped));
     }
 
     @BusinessPermission("facility.plan")

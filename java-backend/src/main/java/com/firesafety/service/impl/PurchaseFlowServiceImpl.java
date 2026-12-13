@@ -85,13 +85,24 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
     @Override
     public PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId, Long requestId) {
+        return pageRequests(current, size, status, modelId, requestId, null, null);
+    }
+
+    @Override
+    public PageResult<PurchaseRequestView> pageRequests(long current, long size, Integer status, Long modelId,
+                                                      Long requestId, String keyword, List<Long> scopedLocationIds) {
         long pageSize = size > 0 ? size : 10;
         long pageNo = current > 0 ? current : 1;
         Page<PurchaseRequestView> page = new Page<>(pageNo, pageSize);
         // 审批界面要的是"谁提的、什么型号、装到哪"，一次 JOIN 取齐，避免前端再拼一遍
         var scope = BusinessDataScope.current();
-        return PageResult.from(requestMapper.selectViewPage(page, status, modelId, requestId,
-                scope.restricted() ? scope.locationIds() : null));
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        var result = org.springframework.util.StringUtils.hasText(keyword)
+                ? requestMapper.selectViewPage(page, status, modelId, requestId, keyword.trim(), effective)
+                : requestMapper.selectViewPage(page, status, modelId, requestId, effective);
+        return PageResult.from(result);
     }
 
     @Override
@@ -299,8 +310,17 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
 
     @Override
     public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId) {
+        return pageOrders(page, status, requestId, null);
+    }
+
+    @Override
+    public Page<PurchaseOrder> pageOrders(Page<PurchaseOrder> page, Integer status, Long requestId,
+                                          List<Long> scopedLocationIds) {
         var scope = BusinessDataScope.current();
-        return orderMapper.selectPageWithTarget(page, status, requestId, scope.restricted() ? scope.locationIds() : null);
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        return orderMapper.selectPageWithTarget(page, status, requestId, effective);
     }
 
     @Override

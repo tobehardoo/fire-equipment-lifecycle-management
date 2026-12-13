@@ -12,6 +12,7 @@ import com.firesafety.dto.ItemActionRequest;
 import com.firesafety.dto.MaintenanceFinishRequest;
 import com.firesafety.entity.EquipmentItem;
 import com.firesafety.service.EquipmentItemService;
+import com.firesafety.service.SpatialScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +37,7 @@ import java.util.Map;
 public class EquipmentItemController {
 
     private final EquipmentItemService itemService;
+    private final SpatialScopeResolver spatialScope;
 
     @Operation(summary = "分页查询器材台账（含型号名、点位名、风险等级）")
     @BusinessPermission("equipment.view")
@@ -48,8 +50,16 @@ public class EquipmentItemController {
             @Parameter(description = "点位ID") @RequestParam(required = false) Long locationId,
             @Parameter(description = "生命周期阶段") @RequestParam(required = false) Integer status,
             @Parameter(description = "合规风险：ok/soon/over/aged/noloc")
-            @RequestParam(required = false) String riskLevel) {
-        return Result.success(itemService.pageItems(current, size, keyword, modelId, locationId, status, riskLevel));
+            @RequestParam(required = false) String riskLevel,
+            @Parameter(description = "到期窗口天数（7/15/30）") @RequestParam(required = false) Integer dueWindow,
+            @Parameter(description = "是否包含在库未绑定点位器材") @RequestParam(required = false) Boolean includeUnassigned,
+            @Parameter(description = "片区ID") @RequestParam(required = false) Long regionId,
+            @Parameter(description = "楼栋名称") @RequestParam(required = false) String building,
+            @Parameter(description = "楼层") @RequestParam(required = false) String floor) {
+        var scopedLocations = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(itemService.pageItems(
+                current, size, keyword, modelId, locationId, status, riskLevel,
+                dueWindow, includeUnassigned, scopedLocations));
     }
 
     @Operation(summary = "获取器材详情与完整履历")

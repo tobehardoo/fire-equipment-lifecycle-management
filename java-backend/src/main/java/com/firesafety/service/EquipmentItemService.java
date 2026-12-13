@@ -1,5 +1,6 @@
 package com.firesafety.service;
 
+import java.util.List;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.firesafety.common.PageResult;
 import com.firesafety.dto.EquipmentDetail;
@@ -33,6 +34,11 @@ public interface EquipmentItemService extends IService<EquipmentItem> {
     PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
                                             Long modelId, Long locationId, Integer status,
                                             String riskLevel);
+
+    PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
+                                            Long modelId, Long locationId, Integer status,
+                                            String riskLevel, Integer dueWindow,
+                                            Boolean includeUnassigned, List<Long> scopedLocationIds);
 
     /**
      * 查询器材详情，含型号、点位与完整履历。

@@ -9,6 +9,7 @@ import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.InspectionRemediation;
 import com.firesafety.service.InspectionRemediationService;
+import com.firesafety.service.SpatialScopeResolver;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,9 +27,11 @@ import java.util.List;
 @RequestMapping("/api/remediations")
 public class InspectionRemediationController {
     private final InspectionRemediationService service;
+    private final SpatialScopeResolver spatialScope;
 
-    public InspectionRemediationController(InspectionRemediationService service) {
+    public InspectionRemediationController(InspectionRemediationService service, SpatialScopeResolver spatialScope) {
         this.service = service;
+        this.spatialScope = spatialScope;
     }
 
     @BusinessPermission("remediation.view")
@@ -41,8 +44,12 @@ public class InspectionRemediationController {
             @RequestParam(defaultValue = "false") boolean overdue,
             @RequestParam(required = false) Long itemId,
             @RequestParam(required = false) Long inspectionId,
-            @RequestParam(required = false) List<InspectionRemediation.Status> status) {
-        return Result.success(service.page(current, size, open, overdue, itemId, inspectionId, status));
+            @RequestParam(required = false) List<InspectionRemediation.Status> status,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(service.page(current, size, open, overdue, itemId, inspectionId, status, scoped));
     }
 
     @BusinessPermission("remediation.view")

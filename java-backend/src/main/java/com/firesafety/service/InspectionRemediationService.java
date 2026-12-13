@@ -102,17 +102,26 @@ public class InspectionRemediationService {
 
     public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
             boolean overdue, Long itemId, Long inspectionId, List<InspectionRemediation.Status> status) {
+        return page(current, size, open, overdue, itemId, inspectionId, status, null);
+    }
+
+    public PageResult<InspectionRemediation.Summary> page(long current, long size, Boolean open,
+            boolean overdue, Long itemId, Long inspectionId, List<InspectionRemediation.Status> status,
+            List<Long> scopedLocationIds) {
         long pageSize = Math.max(1, Math.min(100, size));
         long pageNumber = Math.max(1, current);
         var scope = BusinessDataScope.current();
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
         var params = new MapSqlParameterSource();
         StringBuilder where = new StringBuilder(FROM_CASES);
-        if (scope.restricted()) {
-            if (scope.locationIds().isEmpty()) {
+        if (effective != null) {
+            if (effective.isEmpty()) {
                 return PageResult.of(pageNumber, pageSize, 0L, List.of());
             }
             where.append(" AND r.location_id IN (:locationIds)");
-            params.addValue("locationIds", scope.locationIds());
+            params.addValue("locationIds", effective);
         }
         if (itemId != null) {
             where.append(" AND r.item_id = :itemId");

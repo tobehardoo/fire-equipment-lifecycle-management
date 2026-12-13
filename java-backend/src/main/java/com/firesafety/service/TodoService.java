@@ -1,5 +1,6 @@
 package com.firesafety.service;
 
+import java.util.List;
 import com.firesafety.common.PageResult;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.firesafety.dto.TodoView;
@@ -26,10 +27,19 @@ public interface TodoService extends IService<Todo> {
     PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority,
                                    boolean overdue);
 
+    default PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority,
+                                           boolean overdue, List<Long> scopedLocationIds) {
+        return pageTodos(current, size, status, todoType, priority, overdue);
+    }
+
     /**
      * 统计待处理数量，用于前端角标。
      */
     long countPending();
+
+    default long countPending(String todoType, List<Long> scopedLocationIds) {
+        return countPending();
+    }
 
     /**
      * 扫描到期与超期器材并生成待办。

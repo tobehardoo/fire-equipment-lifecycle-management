@@ -62,6 +62,21 @@ public final class BusinessAuthority {
         return scopes;
     }
 
+    /** Union of all location scopes across every permission held by this actor. */
+    public BusinessDataScope unionScope() {
+        if (scopes.isEmpty()) {
+            return DENIED;
+        }
+        Set<Long> merged = new LinkedHashSet<>();
+        for (BusinessDataScope s : scopes.values()) {
+            if (!s.restricted()) {
+                return BusinessDataScope.UNRESTRICTED;
+            }
+            merged.addAll(s.locationIds());
+        }
+        return new BusinessDataScope(true, List.copyOf(merged));
+    }
+
     record Grant(String permission, boolean platform, boolean allBuildings, Long locationId) {
     }
 }

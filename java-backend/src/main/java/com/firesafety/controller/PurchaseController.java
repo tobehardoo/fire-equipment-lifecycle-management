@@ -15,6 +15,7 @@ import com.firesafety.dto.PurchaseRequestView;
 import com.firesafety.entity.PurchaseOrder;
 import com.firesafety.entity.PurchaseRequest;
 import com.firesafety.service.PurchaseFlowService;
+import com.firesafety.service.SpatialScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,11 +32,21 @@ import java.util.Map;
 @Tag(name = "采购链路")
 @RestController
 @RequestMapping("/api")
-@RequiredArgsConstructor
 @Validated
 public class PurchaseController {
 
     private final PurchaseFlowService purchaseFlowService;
+    private final SpatialScopeResolver spatialScope;
+
+    public PurchaseController(PurchaseFlowService purchaseFlowService) {
+        this(purchaseFlowService, SpatialScopeResolver.NO_OP);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PurchaseController(PurchaseFlowService purchaseFlowService, SpatialScopeResolver spatialScope) {
+        this.purchaseFlowService = purchaseFlowService;
+        this.spatialScope = spatialScope;
+    }
 
     // ============================================================
     // 采购申请
@@ -86,8 +97,14 @@ public class PurchaseController {
             @Parameter(description = "状态：10 待审批，20 已批准，30 已驳回，40 已转单")
             @RequestParam(required = false) Integer status,
             @Parameter(description = "型号ID") @RequestParam(required = false) Long modelId,
-            @RequestParam(required = false) Long requestId) {
-        return Result.success(purchaseFlowService.pageRequests(current, size, status, modelId, requestId));
+            @RequestParam(required = false) Long requestId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(purchaseFlowService.pageRequests(
+                current, size, status, modelId, requestId, keyword, scoped));
     }
 
     @Operation(summary = "批准采购申请")
@@ -130,9 +147,13 @@ public class PurchaseController {
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "状态：30 采购中，40 已入库") @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) Long requestId) {
+            @RequestParam(required = false) Long requestId,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
         Page<PurchaseOrder> page = new Page<>(current, size);
-        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status, requestId)));
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(PageResult.from(purchaseFlowService.pageOrders(page, status, requestId, scoped)));
     }
 
     @Operation(summary = "查询采购单明细行")

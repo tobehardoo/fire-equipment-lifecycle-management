@@ -58,6 +58,12 @@ public class FacilityCaseService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<Summary> page(String building, String kind, String stage, long current, long size) {
+        return page(building, kind, stage, current, size, null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Summary> page(String building, String kind, String stage, long current, long size,
+                                    List<Long> scopedLocationIds) {
         String selectedKind = optional(kind, 12);
         if (selectedKind != null && !Set.of("FAULT", "PLANNED").contains(selectedKind)) {
             throw invalid("请选择有效的停用类型");
@@ -67,12 +73,26 @@ public class FacilityCaseService {
             throw invalid("请选择有效的处置阶段");
         }
         return records.page(optional(building, 100), selectedKind, selectedStage, Math.max(1, Math.min(10_000, current)),
-                Math.max(1, Math.min(100, size)));
+                Math.max(1, Math.min(100, size)), scopedLocationIds);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String, Long> stageCounts(String building, String kind, List<Long> scopedLocationIds) {
+        String selectedKind = optional(kind, 12);
+        if (selectedKind != null && !Set.of("FAULT", "PLANNED").contains(selectedKind)) {
+            throw invalid("请选择有效的停用类型");
+        }
+        return records.stageCounts(optional(building, 100), selectedKind, scopedLocationIds);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<BoardArea> board(String building, Long areaId) {
-        return records.board(optional(building, 100), areaId);
+        return board(building, areaId, null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<BoardArea> board(String building, Long areaId, List<Long> scopedLocationIds) {
+        return records.board(optional(building, 100), areaId, scopedLocationIds);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

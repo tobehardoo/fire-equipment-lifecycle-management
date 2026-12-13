@@ -10,4 +10,7 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface BusinessPermission {
     String value();
+
+    /** Optional alternative permissions; any match satisfies the route check. */
+    String[] anyOf() default {};
 }

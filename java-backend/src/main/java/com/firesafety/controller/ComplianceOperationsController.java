@@ -10,6 +10,7 @@ import com.firesafety.dto.LocationCoverageReport;
 import com.firesafety.dto.LocationCoverageReport.Requirement;
 import com.firesafety.service.ComplianceTrendService;
 import com.firesafety.service.LocationCoverageService;
+import com.firesafety.service.SpatialScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,17 +27,30 @@ import java.util.List;
 public class ComplianceOperationsController {
     private final LocationCoverageService coverage;
     private final ComplianceTrendService trends;
+    private final SpatialScopeResolver spatialScope;
 
     public ComplianceOperationsController(LocationCoverageService coverage, ComplianceTrendService trends) {
+        this(coverage, trends, SpatialScopeResolver.NO_OP);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ComplianceOperationsController(LocationCoverageService coverage,
+                                          ComplianceTrendService trends,
+                                          SpatialScopeResolver spatialScope) {
         this.coverage = coverage;
         this.trends = trends;
+        this.spatialScope = spatialScope;
     }
 
     @Operation(summary = "按类别统计点位应配、可用台数和缺口")
     @BusinessPermission("dashboard.view")
     @GetMapping("/coverage")
-    public Result<LocationCoverageReport> coverage(@RequestParam(required = false) Long locationId) {
-        return Result.success(coverage.report(locationIds(locationId)));
+    public Result<LocationCoverageReport> coverage(
+            @RequestParam(required = false) Long locationId,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        return Result.success(coverage.report(spatialScope.resolveLocationIds(locationId, regionId, building, floor)));
     }
 
     @Operation(summary = "配置点位器材应配台数")
@@ -52,17 +66,12 @@ public class ComplianceOperationsController {
     @Operation(summary = "查询合规历史快照")
     @BusinessPermission("dashboard.view")
     @GetMapping("/trends")
-    public Result<ComplianceTrendReport> trends(@RequestParam(required = false) Long locationId,
-                                                @RequestParam(defaultValue = "30") int days) {
-        return Result.success(trends.history(days, locationIds(locationId)));
-    }
-
-    private List<Long> locationIds(Long selected) {
-        BusinessDataScope scope = BusinessDataScope.current();
-        if (selected != null) {
-            scope.requireLocation(selected);
-            return List.of(selected);
-        }
-        return scope.restricted() ? scope.locationIds() : null;
+    public Result<ComplianceTrendReport> trends(
+            @RequestParam(required = false) Long locationId,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor,
+            @RequestParam(defaultValue = "30") int days) {
+        return Result.success(trends.history(days, spatialScope.resolveLocationIds(locationId, regionId, building, floor)));
     }
 }

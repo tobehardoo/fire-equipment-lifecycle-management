@@ -71,6 +71,9 @@ public class BusinessAccess implements HandlerInterceptor {
         }
         request.setAttribute(BusinessActor.ATTRIBUTE, actor);
         if (ownAccess) {
+            if (actor.id() != null) {
+                request.setAttribute(BusinessAuthority.ATTRIBUTE, scopes.authority(actor));
+            }
             return true;
         }
         if (actor.id() == null) {
@@ -78,10 +81,11 @@ public class BusinessAccess implements HandlerInterceptor {
         }
         BusinessAuthority authority = scopes.authority(actor);
         request.setAttribute(BusinessAuthority.ATTRIBUTE, authority);
-        if (action == null || !BusinessPermissionCatalog.contains(action) || !authority.allows(action)) {
+        String effectiveAction = resolveAllowedAction(declared, authority);
+        if (effectiveAction == null) {
             return reject(response, 403, "当前任职未获得此操作权限");
         }
-        request.setAttribute(BusinessDataScope.ATTRIBUTE, authority.scope(action));
+        request.setAttribute(BusinessDataScope.ATTRIBUTE, authority.scope(effectiveAction));
         if (read) {
             return true;
         }
@@ -98,6 +102,22 @@ public class BusinessAccess implements HandlerInterceptor {
         }
         request.setAttribute(BusinessAudit.ATTRIBUTE, audit.begin(request, actor, tool, approvalRequired));
         return true;
+    }
+
+    private static String resolveAllowedAction(BusinessPermission declared, BusinessAuthority authority) {
+        if (declared == null) {
+            return null;
+        }
+        String primary = declared.value();
+        if (primary != null && BusinessPermissionCatalog.contains(primary) && authority.allows(primary)) {
+            return primary;
+        }
+        for (String alt : declared.anyOf()) {
+            if (alt != null && BusinessPermissionCatalog.contains(alt) && authority.allows(alt)) {
+                return alt;
+            }
+        }
+        return null;
     }
 
     private boolean trustedMcp(String supplied) {

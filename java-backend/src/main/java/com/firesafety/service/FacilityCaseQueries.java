@@ -61,16 +61,24 @@ class FacilityCaseQueries {
     }
 
     PageResult<Summary> page(String building, String kind, String stage, long current, long size) {
+        return page(building, kind, stage, current, size, null);
+    }
+
+    PageResult<Summary> page(String building, String kind, String stage, long current, long size,
+                             List<Long> scopedLocationIds) {
         var scope = BusinessDataScope.current();
-        if (scope.restricted() && scope.locationIds().isEmpty()) {
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        if (effective != null && effective.isEmpty()) {
             return PageResult.of(current, size, 0L, List.of());
         }
         var params = new MapSqlParameterSource().addValue("building", building).addValue("kind", kind)
                 .addValue("limit", size).addValue("offset", (current - 1) * size);
         String filters = " WHERE TRUE";
-        if (scope.restricted()) {
+        if (effective != null) {
             filters += " AND c.scope_location_id IN (:locations)";
-            params.addValue("locations", scope.locationIds());
+            params.addValue("locations", effective);
         }
         if (building != null) {
             filters += " AND c.building = :building";
@@ -182,8 +190,55 @@ class FacilityCaseQueries {
                 row.getString("file_name"), row.getString("media_type"), row.getBytes("content")), args);
     }
 
+    Map<String, Long> stageCounts(String building, String kind, List<Long> scopedLocationIds) {
+        var scope = BusinessDataScope.current();
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        if (effective != null && effective.isEmpty()) {
+            return Map.of("INTAKE", 0L, "PLAN", 0L, "WORK", 0L, "RESTORE", 0L);
+        }
+        var params = new MapSqlParameterSource().addValue("building", building).addValue("kind", kind);
+        String filters = " WHERE TRUE";
+        if (effective != null) {
+            filters += " AND c.scope_location_id IN (:locations)";
+            params.addValue("locations", effective);
+        }
+        if (building != null) {
+            filters += " AND c.building = :building";
+        }
+        if (kind != null) {
+            filters += " AND c.kind = :kind";
+        }
+        return named.queryForObject("""
+                SELECT
+                  COUNT(*) FILTER (WHERE c.status = 'REPORTED') AS intake_count,
+                  COUNT(*) FILTER (WHERE c.status = 'OPEN' OR (c.status = 'ACTIVE'
+                    AND NOT EXISTS (SELECT 1 FROM facility_case_plan phase_plan
+                      WHERE phase_plan.case_id = c.id AND phase_plan.version = c.latest_version
+                      AND phase_plan.status = 'APPROVED'))) AS plan_count,
+                  COUNT(*) FILTER (WHERE c.status = 'ACTIVE' AND EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                    WHERE phase_impact.case_id = c.id
+                    AND phase_impact.status IN ('ACTIVE', 'REINSPECTION_FAILED'))) AS work_count,
+                  COUNT(*) FILTER (WHERE c.status IN ('CLOSED', 'CANCELLED') OR (c.status = 'ACTIVE'
+                    AND (EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                      WHERE phase_impact.case_id = c.id AND phase_impact.status = 'REINSPECTION_PASSED')
+                    OR NOT EXISTS (SELECT 1 FROM facility_case_impact phase_impact
+                      WHERE phase_impact.case_id = c.id AND phase_impact.status <> 'RESTORED')))) AS restore_count
+                FROM facility_case c
+                """ + filters, params, (rs, idx) -> Map.of(
+                "INTAKE", rs.getLong("intake_count"),
+                "PLAN", rs.getLong("plan_count"),
+                "WORK", rs.getLong("work_count"),
+                "RESTORE", rs.getLong("restore_count")));
+    }
+
     List<BoardArea> board(String building, Long areaId) {
-        var areas = topology.areaCatalog().stream()
+        return board(building, areaId, null);
+    }
+
+    List<BoardArea> board(String building, Long areaId, List<Long> scopedLocationIds) {
+        var areas = topology.areaCatalog(scopedLocationIds).stream()
                 .filter(area -> building == null || area.building().equals(building))
                 .filter(area -> areaId == null || area.id() == areaId).toList();
         if (areas.isEmpty()) {
@@ -192,9 +247,15 @@ class FacilityCaseQueries {
         Map<Long, List<BoardSource>> sources = new HashMap<>();
         var params = new MapSqlParameterSource("areas", areas.stream().map(FacilityTopologyService.BoardArea::id).toList());
         var scope = BusinessDataScope.current();
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
         String locationScope = "";
-        if (scope.restricted()) {
-            params.addValue("allowed", scope.locationIds());
+        if (effective != null) {
+            if (effective.isEmpty()) {
+                return List.of();
+            }
+            params.addValue("allowed", effective);
             locationScope = " AND c.scope_location_id IN (:allowed)";
         }
         named.query("""

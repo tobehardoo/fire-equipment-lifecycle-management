@@ -1,5 +1,6 @@
 package com.firesafety.service;
 
+import java.util.List;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.firesafety.dto.InspectionRequest;
@@ -21,6 +22,11 @@ public interface InspectionService extends IService<InspectionRecord> {
      * @param result 结果（可选）
      */
     Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result, Long todoId);
+
+    default Page<InspectionRecord> pageRecords(Page<InspectionRecord> page, Long itemId, Integer result,
+                                               Long todoId, List<Long> scopedLocationIds) {
+        return pageRecords(page, itemId, result, todoId);
+    }
 
     InspectionRecord getRecord(Long id);
 

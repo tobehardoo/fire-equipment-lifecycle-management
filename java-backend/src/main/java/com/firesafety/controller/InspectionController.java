@@ -11,6 +11,7 @@ import com.firesafety.common.enums.ResultCode;
 import com.firesafety.dto.InspectionRequest;
 import com.firesafety.entity.InspectionRecord;
 import com.firesafety.service.InspectionService;
+import com.firesafety.service.SpatialScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.*;
 public class InspectionController {
 
     private final InspectionService inspectionService;
+    private final SpatialScopeResolver spatialScope;
 
     @Operation(summary = "提交巡检记录")
     @BusinessPermission("inspection.submit")
@@ -47,9 +49,13 @@ public class InspectionController {
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") Long size,
             @Parameter(description = "器材ID") @RequestParam(required = false) Long itemId,
             @Parameter(description = "结果：1 正常，2 异常") @RequestParam(required = false) Integer result,
-            @RequestParam(required = false) Long todoId) {
+            @RequestParam(required = false) Long todoId,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
         Page<InspectionRecord> page = new Page<>(current, size);
-        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result, todoId)));
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(PageResult.from(inspectionService.pageRecords(page, itemId, result, todoId, scoped)));
     }
 
     @Operation(summary = "获取单条巡检记录")

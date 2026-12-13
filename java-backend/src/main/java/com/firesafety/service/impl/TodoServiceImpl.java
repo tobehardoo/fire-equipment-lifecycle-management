@@ -47,25 +47,49 @@ public class TodoServiceImpl extends ServiceImpl<TodoMapper, Todo> implements To
     @Override
     public PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority,
                                          boolean overdue) {
+        return pageTodos(current, size, status, todoType, priority, overdue, null);
+    }
+
+    @Override
+    public PageResult<TodoView> pageTodos(long current, long size, Integer status, String todoType, Integer priority,
+                                          boolean overdue, List<Long> scopedLocationIds) {
         long pageSize = size > 0 ? size : 10;
         long pageNo = current > 0 ? current : 1;
         Page<TodoView> page = new Page<>(pageNo, pageSize);
         LocalDate dueBefore = overdue ? LocalDate.now() : null;
         Integer wantedStatus = overdue ? Integer.valueOf(Todo.STATUS_PENDING) : status;
         var scope = BusinessDataScope.current();
-        return PageResult.from(scope.restricted()
-                ? baseMapper.selectViewPageInLocations(page, wantedStatus, todoType, priority, dueBefore, scope.locationIds())
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        return PageResult.from(effective != null
+                ? baseMapper.selectViewPageInLocations(page, wantedStatus, todoType, priority, dueBefore, effective)
                 : baseMapper.selectViewPage(page, wantedStatus, todoType, priority, dueBefore));
     }
 
     @Override
     public long countPending() {
+        return countPending(null, null);
+    }
+
+    @Override
+    public long countPending(String todoType, List<Long> scopedLocationIds) {
         var scope = BusinessDataScope.current();
-        if (scope.restricted()) {
-            return baseMapper.countPendingInLocations(scope.locationIds());
+        List<Long> effective = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        if (effective != null) {
+            if (todoType == null) {
+                return baseMapper.countPendingInLocations(effective);
+            }
+            return baseMapper.selectViewPageInLocations(
+                    new Page<>(1, 1, true), Todo.STATUS_PENDING, todoType, null, null, effective).getTotal();
         }
         LambdaQueryWrapper<Todo> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Todo::getStatus, Todo.STATUS_PENDING);
+        if (todoType != null) {
+            wrapper.eq(Todo::getTodoType, todoType);
+        }
         return baseMapper.selectCount(wrapper);
     }
 

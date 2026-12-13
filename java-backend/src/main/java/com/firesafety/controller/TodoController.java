@@ -9,6 +9,7 @@ import com.firesafety.common.PageResult;
 import com.firesafety.common.Result;
 import com.firesafety.dto.TodoView;
 import com.firesafety.entity.Todo;
+import com.firesafety.service.SpatialScopeResolver;
 import com.firesafety.service.TodoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,6 +34,7 @@ import java.util.Map;
 public class TodoController {
 
     private final TodoService todoService;
+    private final SpatialScopeResolver spatialScope;
 
     @Operation(summary = "分页查询待办")
     @BusinessPermission("todo.view")
@@ -43,15 +45,24 @@ public class TodoController {
             @Parameter(description = "状态：0 待处理，1 已处理") @RequestParam(required = false) Integer status,
             @Parameter(description = "类型：INSPECTION/MAINTENANCE/SCRAP") @RequestParam(required = false) String todoType,
             @Parameter(description = "优先级：1 最高") @RequestParam(required = false) Integer priority,
-            @Parameter(description = "只查询已超期且待处理的待办") @RequestParam(defaultValue = "false") boolean overdue) {
-        return Result.success(todoService.pageTodos(current, size, status, todoType, priority, overdue));
+            @Parameter(description = "只查询已超期且待处理的待办") @RequestParam(defaultValue = "false") boolean overdue,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(todoService.pageTodos(current, size, status, todoType, priority, overdue, scoped));
     }
 
     @Operation(summary = "待处理待办数量（前端角标）")
     @BusinessPermission("todo.view")
     @GetMapping("/count")
-    public Result<Map<String, Object>> count() {
-        return Result.success(Map.of("pending", todoService.countPending()));
+    public Result<Map<String, Object>> count(
+            @RequestParam(required = false) String todoType,
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(Map.of("pending", todoService.countPending(todoType, scoped)));
     }
 
     @Operation(summary = "处理待办")

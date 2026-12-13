@@ -1,5 +1,6 @@
 package com.firesafety.controller;
 
+import com.firesafety.auth.BusinessAuthority;
 import com.firesafety.auth.BusinessDataScope;
 import com.firesafety.auth.BusinessPermission;
 import com.firesafety.auth.BusinessSelfRead;
@@ -7,6 +8,7 @@ import com.firesafety.auth.BusinessWrite;
 import com.firesafety.common.Result;
 import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
@@ -39,7 +41,19 @@ public class SpatialController {
     @BusinessSelfRead
     @GetMapping("/tree")
     public Result<List<RegionNode>> tree(@RequestParam(defaultValue = "false") boolean includeDisabled) {
-        var scope = BusinessDataScope.current();
+        BusinessAuthority authority = BusinessAuthority.current();
+        BusinessDataScope scope;
+        if (includeDisabled) {
+            if (!authority.allows("masterdata.manage")) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "当前任职未获得空间架构管理权限");
+            }
+            scope = authority.scope("masterdata.manage");
+        } else {
+            scope = authority.unionScope();
+        }
+        if (scope.restricted() && scope.locationIds().isEmpty() && !includeDisabled) {
+            return Result.success(List.of());
+        }
         String regionSql = includeDisabled
                 ? "SELECT id, code, name, sort_order, enabled FROM site_region ORDER BY sort_order, id"
                 : "SELECT id, code, name, sort_order, enabled FROM site_region WHERE enabled = true ORDER BY sort_order, id";
@@ -124,21 +138,25 @@ public class SpatialController {
     @PostMapping("/regions")
     public Result<Long> createRegion(@RequestBody RegionDraft draft) {
         if (!StringUtils.hasText(draft.code()) || !StringUtils.hasText(draft.name())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "区域编码和名称不能为空");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "片区编码和名称不能为空");
         }
         String code = draft.code().trim().toLowerCase();
         if (!code.matches("[a-z0-9_-]{2,40}")) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "区域编码仅支持 2-40 位小写字母、数字、下划线或短横线");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "片区编码仅支持 2-40 位小写字母、数字、下划线或短横线");
         }
-        Long id = jdbc.queryForObject(
-                "INSERT INTO site_region (code, name, sort_order, enabled) VALUES (?, ?, ?, ?) RETURNING id",
-                Long.class,
-                code,
-                draft.name().trim(),
-                draft.sortOrder() == null ? 10 : draft.sortOrder(),
-                draft.enabled() == null || draft.enabled()
-        );
-        return Result.success(id);
+        try {
+            Long id = jdbc.queryForObject(
+                    "INSERT INTO site_region (code, name, sort_order, enabled) VALUES (?, ?, ?, ?) RETURNING id",
+                    Long.class,
+                    code,
+                    draft.name().trim(),
+                    draft.sortOrder() == null ? 10 : draft.sortOrder(),
+                    draft.enabled() == null || draft.enabled()
+            );
+            return Result.success(id);
+        } catch (DuplicateKeyException duplicate) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "片区编码已存在：" + code);
+        }
     }
 
     @BusinessPermission("masterdata.manage")
@@ -146,7 +164,7 @@ public class SpatialController {
     @PutMapping("/regions/{id}")
     public Result<Void> updateRegion(@PathVariable Long id, @RequestBody RegionDraft draft) {
         if (!StringUtils.hasText(draft.name())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "区域名称不能为空");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "片区名称不能为空");
         }
         int rows = jdbc.update(
                 "UPDATE site_region SET name = ?, sort_order = ?, enabled = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?",
@@ -156,7 +174,7 @@ public class SpatialController {
                 id
         );
         if (rows == 0) {
-            throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "区域不存在");
+            throw new BusinessException(ResultCode.DATA_NOT_EXISTS, "片区不存在");
         }
         return Result.success();
     }
@@ -166,18 +184,22 @@ public class SpatialController {
     @PostMapping("/buildings")
     public Result<Long> createBuilding(@RequestBody BuildingDraft draft) {
         if (draft.regionId() == null || !StringUtils.hasText(draft.code()) || !StringUtils.hasText(draft.name())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "所属区域、楼栋编码和名称不能为空");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "所属片区、楼栋编码和名称不能为空");
         }
-        Long id = jdbc.queryForObject(
-                "INSERT INTO site_building (region_id, code, name, sort_order, enabled) VALUES (?, ?, ?, ?, ?) RETURNING id",
-                Long.class,
-                draft.regionId(),
-                draft.code().trim(),
-                draft.name().trim(),
-                draft.sortOrder() == null ? 10 : draft.sortOrder(),
-                draft.enabled() == null || draft.enabled()
-        );
-        return Result.success(id);
+        try {
+            Long id = jdbc.queryForObject(
+                    "INSERT INTO site_building (region_id, code, name, sort_order, enabled) VALUES (?, ?, ?, ?, ?) RETURNING id",
+                    Long.class,
+                    draft.regionId(),
+                    draft.code().trim(),
+                    draft.name().trim(),
+                    draft.sortOrder() == null ? 10 : draft.sortOrder(),
+                    draft.enabled() == null || draft.enabled()
+            );
+            return Result.success(id);
+        } catch (DuplicateKeyException duplicate) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "楼栋编码已存在：" + draft.code().trim());
+        }
     }
 
     @BusinessPermission("masterdata.manage")
@@ -185,7 +207,7 @@ public class SpatialController {
     @PutMapping("/buildings/{id}")
     public Result<Void> updateBuilding(@PathVariable Long id, @RequestBody BuildingDraft draft) {
         if (draft.regionId() == null || !StringUtils.hasText(draft.name())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "所属区域和楼栋名称不能为空");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "所属片区和楼栋名称不能为空");
         }
         int rows = jdbc.update(
                 "UPDATE site_building SET region_id = ?, name = ?, sort_order = ?, enabled = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?",

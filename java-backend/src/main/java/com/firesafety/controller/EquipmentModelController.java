@@ -40,7 +40,7 @@ public class EquipmentModelController {
     private final SystemManagementService management;
 
     @Operation(summary = "分页查询器材型号")
-    @BusinessPermission("equipment.view")
+    @BusinessPermission(value = "equipment.view", anyOf = {"masterdata.manage"})
     @GetMapping("/page")
     public Result<PageResult<EquipmentModel>> page(
             @Parameter(description = "当前页码") @RequestParam(defaultValue = "1") Long current,
@@ -52,7 +52,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "按类别查询型号列表")
-    @BusinessPermission("equipment.view")
+    @BusinessPermission(value = "equipment.view", anyOf = {"masterdata.manage"})
     @GetMapping("/list")
     public Result<List<EquipmentModel>> list(
             @Parameter(description = "器材类别，缺省返回全部") @RequestParam(required = false) String category) {
@@ -60,7 +60,7 @@ public class EquipmentModelController {
     }
 
     @Operation(summary = "获取单个器材型号")
-    @BusinessPermission("equipment.view")
+    @BusinessPermission(value = "equipment.view", anyOf = {"masterdata.manage"})
     @GetMapping("/get/{id}")
     public Result<EquipmentModel> getById(@Parameter(description = "型号ID") @PathVariable Long id) {
         EquipmentModel model = modelService.getById(id);

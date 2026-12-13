@@ -126,16 +126,35 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     public PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
                                                    Long modelId, Long locationId, Integer status,
                                                    String riskLevel) {
+        return pageItems(current, size, keyword, modelId, locationId, status, riskLevel, null, null, null);
+    }
+
+    @Override
+    public PageResult<EquipmentItemView> pageItems(long current, long size, String keyword,
+                                                   Long modelId, Long locationId, Integer status,
+                                                   String riskLevel, Integer dueWindow,
+                                                   Boolean includeUnassigned, List<Long> scopedLocationIds) {
         String wantedRisk = StringUtils.hasText(riskLevel) ? riskLevel.trim() : null;
         if (wantedRisk != null && !ComplianceRisk.isCode(wantedRisk)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "未知的风险等级：" + riskLevel);
         }
+        if (dueWindow != null && dueWindow <= 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "到期窗口天数必须大于 0");
+        }
 
         LocalDate today = LocalDate.now();
-        BusinessDataScope scope = BusinessDataScope.current();
-        List<EquipmentItemView> rows = scope.restricted()
-                ? baseMapper.selectViewListInLocations(keyword, modelId, locationId, status, scope.locationIds())
+        BusinessDataScope authScope = BusinessDataScope.current();
+        List<Long> effectiveLocations = scopedLocationIds != null
+                ? scopedLocationIds
+                : (authScope.restricted() ? authScope.locationIds() : null);
+
+        List<EquipmentItemView> rows = effectiveLocations != null
+                ? baseMapper.selectViewListInLocations(keyword, modelId, locationId, status, effectiveLocations)
                 : baseMapper.selectViewList(keyword, modelId, locationId, status);
+
+        if (Boolean.FALSE.equals(includeUnassigned) && effectiveLocations != null) {
+            rows.removeIf(row -> row.getLocationId() == null);
+        }
         for (EquipmentItemView row : rows) {
             row.setRiskLevel(ComplianceRisk.classify(row, today, Todo.ALERT_WINDOW_DAYS).getCode());
             row.setDaysToDue(ComplianceRisk.daysToDue(row, today));
@@ -144,6 +163,11 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
         if (wantedRisk != null) {
             final String risk = wantedRisk;
             rows.removeIf(row -> !risk.equals(row.getRiskLevel()));
+        }
+        if (dueWindow != null) {
+            rows.removeIf(row -> row.getDaysToDue() == null
+                    || row.getDaysToDue() < 0
+                    || row.getDaysToDue() > dueWindow);
         }
         rows.sort(LEDGER_ORDER);
 
@@ -411,7 +435,9 @@ public class EquipmentItemServiceImpl extends ServiceImpl<EquipmentItemMapper, E
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EquipmentItem markPendingScrap(Long id, String reason, Long operatorId) {
-        EquipmentItem item = requireScopedItem(id);
+        EquipmentItem item = requireItem(id);
+        requireVisibleItem(item);
+        BusinessAudit.linkEquipment(id);
         requireNoInspectionHold(item);
         return markPendingScrap(item, reason, operatorId);
     }

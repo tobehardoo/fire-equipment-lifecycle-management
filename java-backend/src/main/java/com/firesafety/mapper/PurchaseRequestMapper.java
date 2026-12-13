@@ -36,6 +36,10 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
             + "<if test='status != null'> AND r.status = #{status} </if>"
             + "<if test='modelId != null'> AND r.model_id = #{modelId} </if>"
             + "<if test='requestId != null'> AND r.id = #{requestId} </if>"
+            + "<if test='keyword != null and keyword != \"\"'>"
+            + " AND (r.request_no LIKE CONCAT('%', #{keyword}, '%') "
+            + "      OR m.name LIKE CONCAT('%', #{keyword}, '%') "
+            + "      OR l.name LIKE CONCAT('%', #{keyword}, '%')) </if>"
             + "<if test='locationIds != null'>"
             + "  <choose><when test='locationIds.isEmpty()'>AND 1 = 0</when>"
             + "  <otherwise>AND r.target_location_id IN "
@@ -43,10 +47,19 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
             + "    #{locationId}</foreach></otherwise></choose></if>"
             + " ORDER BY r.status ASC, r.create_time DESC "
             + "</script>")
+    default IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
+                                                      Integer status,
+                                                      Long modelId,
+                                                      Long requestId,
+                                                      List<Long> locationIds) {
+        return selectViewPage(page, status, modelId, requestId, null, locationIds);
+    }
+
     IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
                                               @Param("status") Integer status,
                                               @Param("modelId") Long modelId,
                                               @Param("requestId") Long requestId,
+                                              @Param("keyword") String keyword,
                                               @Param("locationIds") List<Long> locationIds);
 
     /**

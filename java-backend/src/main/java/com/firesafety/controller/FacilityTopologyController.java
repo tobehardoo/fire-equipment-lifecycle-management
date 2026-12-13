@@ -13,6 +13,7 @@ import com.firesafety.service.FacilityTopologyService.Circuit;
 import com.firesafety.service.FacilityTopologyService.CoverageCandidate;
 import com.firesafety.service.FacilityTopologyService.FacilitySystem;
 import com.firesafety.service.FacilityTopologyService.SystemDetail;
+import com.firesafety.service.SpatialScopeResolver;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -32,16 +33,22 @@ import java.util.List;
 @RequestMapping("/api/facilities")
 public class FacilityTopologyController {
     private final FacilityTopologyService topology;
+    private final SpatialScopeResolver spatialScope;
 
-    public FacilityTopologyController(FacilityTopologyService topology) {
+    public FacilityTopologyController(FacilityTopologyService topology, SpatialScopeResolver spatialScope) {
         this.topology = topology;
+        this.spatialScope = spatialScope;
     }
 
     @BusinessPermission("facility.view")
     @GetMapping
     @BusinessMemberRead
-    public Result<Catalog> catalog() {
-        return Result.success(topology.catalog());
+    public Result<Catalog> catalog(
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required = false) String building,
+            @RequestParam(required = false) String floor) {
+        var scoped = spatialScope.resolveLocationIds(regionId, building, floor);
+        return Result.success(topology.catalog(scoped));
     }
 
     @BusinessPermission("facility.view")

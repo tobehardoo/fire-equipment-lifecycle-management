@@ -44,18 +44,31 @@ public class ComplianceRiskReportService {
 
     public ComplianceRiskReport riskReport(Long modelId, Long locationId, String riskLevel, Integer dueWindow,
                                            long current, long size) {
-        return riskReportAt(modelId, locationId, riskLevel, dueWindow, current, size, LocalDate.now());
+        return riskReportAt(modelId, locationId, riskLevel, dueWindow, current, size, LocalDate.now(), null);
+    }
+
+    public ComplianceRiskReport riskReport(Long modelId, Long locationId, String riskLevel, Integer dueWindow,
+                                           long current, long size, List<Long> scopedLocationIds) {
+        return riskReportAt(modelId, locationId, riskLevel, dueWindow, current, size, LocalDate.now(), scopedLocationIds);
     }
 
     ComplianceRiskReport riskReportAt(Long modelId, Long locationId, String riskLevel, Integer dueWindow,
                                       long current, long size, LocalDate asOf) {
+        return riskReportAt(modelId, locationId, riskLevel, dueWindow, current, size, asOf, null);
+    }
+
+    ComplianceRiskReport riskReportAt(Long modelId, Long locationId, String riskLevel, Integer dueWindow,
+                                      long current, long size, LocalDate asOf, List<Long> scopedLocationIds) {
         validateFilters(riskLevel, dueWindow);
         var scope = BusinessDataScope.current();
         if (locationId != null) {
             scope.requireLocation(locationId);
         }
-        List<EquipmentItemView> rows = scope.restricted()
-                ? equipmentMapper.selectViewListInLocations(null, modelId, locationId, null, scope.locationIds())
+        List<Long> effectiveLocations = scopedLocationIds != null
+                ? scopedLocationIds
+                : (scope.restricted() ? scope.locationIds() : null);
+        List<EquipmentItemView> rows = effectiveLocations != null
+                ? equipmentMapper.selectViewListInLocations(null, modelId, locationId, null, effectiveLocations)
                 : equipmentMapper.selectViewList(null, modelId, locationId, null);
 
         Map<String, Long> risks = new LinkedHashMap<>();

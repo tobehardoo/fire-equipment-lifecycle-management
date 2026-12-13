@@ -57,7 +57,12 @@ public class FacilityTopologyService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Catalog catalog() {
-        var scope = locationFilter();
+        return catalog(null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Catalog catalog(List<Long> scopedLocationIds) {
+        var scope = locationFilter(scopedLocationIds);
         var locations = jdbc.query("SELECT l.id, l.location_code, l.name, l.building FROM placement_location l WHERE "
                         + ACTIVE_LOCATION + scope.sql() + " ORDER BY l.building, l.location_code, l.id",
                 scope.parameters(), (row, ignored) -> new Location(row.getLong("id"), row.getString("location_code"),
@@ -68,7 +73,11 @@ public class FacilityTopologyService {
     }
 
     public List<BoardArea> areaCatalog() {
-        var scope = locationFilter();
+        return areaCatalog(null);
+    }
+
+    public List<BoardArea> areaCatalog(List<Long> scopedLocationIds) {
+        var scope = locationFilter(scopedLocationIds);
         return jdbc.query("""
                 SELECT a.id, a.system_id, a.code, a.name, a.floor, l.building
                 FROM facility_area a JOIN facility_system s ON s.id = a.system_id
@@ -237,7 +246,13 @@ public class FacilityTopologyService {
                 """, parameters, CIRCUIT_ROW);
     }
 
-    private static ScopeFilter locationFilter() {
+    private static ScopeFilter locationFilter(List<Long> scopedLocationIds) {
+        if (scopedLocationIds != null) {
+            if (scopedLocationIds.isEmpty()) {
+                return new ScopeFilter(" AND FALSE", Map.of());
+            }
+            return new ScopeFilter(" AND l.id IN (:locationIds)", Map.of("locationIds", scopedLocationIds));
+        }
         var scope = BusinessDataScope.current();
         if (!scope.restricted()) {
             return new ScopeFilter("", Map.of());
