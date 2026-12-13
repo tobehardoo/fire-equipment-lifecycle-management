@@ -3,7 +3,10 @@
   "extends": "@vben/tsconfig/web-app.json",
   "compilerOptions": {
     "paths": {
-      "#/*": ["./src/*"]
+      "#/*": ["./src/*"],
+      "@shared/*": ["../../../frontend/packages/shared/*"],
+      "@fe/scene3d/*": ["../../../frontend/packages/scene3d/*"],
+      "@legacy-admin/*": ["../../../frontend/apps/admin/src/*"]
     }
   },
   "references": [{ "path": "./tsconfig.node.json" }],

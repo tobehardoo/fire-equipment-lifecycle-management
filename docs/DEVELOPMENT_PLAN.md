@@ -134,7 +134,7 @@
   - **依赖**：无。
   - **验收标准**：轮次与审核结论入档；阻断性问题先修复并复验。
 
-- [ ] **E1. 修复工程基线（CI 与 E2E 先行）**
+- [x] **E1. 修复工程基线（CI 与 E2E 先行）**
   - **任务**：`.github/workflows/ci.yml` 支持 pnpm 安装并执行 `admin-vben` 的构建、类型检查与测试；清理未挂载的 Vben 模板页（`demos/antd`、`dashboard/analytics`、`dashboard/workspace`）；`tests/e2e_*.cjs` 适配新后台页面结构。
   - **依赖**：E0。
   - **验收标准**：CI 全绿；现有工作台、跨楼栋撤权、窄屏巡检 E2E 在新后台上通过。

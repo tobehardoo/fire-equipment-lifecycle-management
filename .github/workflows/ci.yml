@@ -43,24 +43,32 @@ jobs:
   frontend-test:
     name: Frontend Typecheck, Test & Build
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install dependencies
+      - name: Install frontend dependencies
+        working-directory: frontend
         run: npm ci
+      - name: Install admin-vben dependencies
+        working-directory: admin-vben
+        run: pnpm install --frozen-lockfile
       - name: Typecheck all apps
+        working-directory: frontend
         run: |
           npm run typecheck:agent
           npm run typecheck:admin
+          npm run typecheck:admin:legacy
           npm run typecheck:display
       - name: Run unit tests
+        working-directory: frontend
         run: npm test
       - name: Build all apps
+        working-directory: frontend
         run: npm run build

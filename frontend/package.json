@@ -20,10 +20,12 @@
     "build:display": "npm run build -w @fe/display",
     "test": "npm run test:agent && npm run test:admin && npm run test:display",
     "test:agent": "npm run test -w @fe/agent",
-    "typecheck:admin": "npm run typecheck -w @fe/admin",
+    "typecheck:admin": "pnpm --dir ../admin-vben --filter @vben/web-antd typecheck",
+    "typecheck:admin:legacy": "npm run typecheck -w @fe/admin",
     "typecheck:agent": "npm run typecheck -w @fe/agent",
     "typecheck:display": "npm run typecheck -w @fe/display",
-    "test:admin": "npm run test -w @fe/admin",
+    "test:admin": "npm run test:admin:legacy && pnpm --dir ../admin-vben exec vitest run apps/web-antd",
+    "test:admin:legacy": "npm run test -w @fe/admin",
     "test:display": "npm run test -w @fe/display"
   },
   "dependencies": {

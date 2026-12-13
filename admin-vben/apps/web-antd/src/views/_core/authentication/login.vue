@@ -11,15 +11,16 @@ import { useAuthStore } from '#/store';
 defineOptions({ name: 'Login' });
 
 const authStore = useAuthStore();
+const autoFillDev = import.meta.env.DEV && import.meta.env.VITE_DEV_AUTOFILL === 'true';
 
 const formSchema = computed((): VbenFormSchema[] => {
   return [
     {
       component: 'VbenInput',
       componentProps: {
-        placeholder: '请输入账号（默认管理员：admin）',
+        placeholder: '请输入账号',
       },
-      defaultValue: 'admin',
+      defaultValue: autoFillDev ? 'admin' : '',
       fieldName: 'username',
       label: $t('authentication.username'),
       rules: z.string().min(1, { message: '请输入账号' }),
@@ -27,9 +28,9 @@ const formSchema = computed((): VbenFormSchema[] => {
     {
       component: 'VbenInputPassword',
       componentProps: {
-        placeholder: '请输入密码（默认管理员：admin）',
+        placeholder: '请输入密码',
       },
-      defaultValue: 'admin',
+      defaultValue: autoFillDev ? 'admin' : '',
       fieldName: 'password',
       label: $t('authentication.password'),
       rules: z.string().min(1, { message: '请输入密码' }),

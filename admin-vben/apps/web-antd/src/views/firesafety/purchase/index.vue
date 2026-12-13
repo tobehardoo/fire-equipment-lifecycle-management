@@ -562,8 +562,8 @@ onMounted(() => {
           </template>
 
           <template v-else-if="column.key === 'stage'">
-            <a-tag :color="stageTagMeta[record.stage].color">
-              {{ stageTagMeta[record.stage].text }}
+            <a-tag :color="stageTagMeta[(record as UnifiedRow).stage].color">
+              {{ stageTagMeta[(record as UnifiedRow).stage].text }}
             </a-tag>
           </template>
 
