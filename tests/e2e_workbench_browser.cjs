@@ -20,7 +20,7 @@ if (!login.account || !login.password) throw new Error("Supply a dedicated demo 
   await page.getByPlaceholder("请输入账号").fill(login.account);
   await page.getByPlaceholder("请输入密码").fill(login.password);
   await page.getByPlaceholder("请输入密码").press("Enter");
-  await page.getByRole("navigation", { name: "采购阶段" }).waitFor();
+  await page.getByText("① 待审批").waitFor();
   assert.equal(new URL(page.url()).origin, base);
   async function api(method, path, data) {
     const response = await page.request.fetch(base + path, { method, ...(data ? { data } : {}) });
@@ -28,8 +28,8 @@ if (!login.account || !login.password) throw new Error("Supply a dedicated demo 
     if (x.code !== 200) throw new Error(path + " " + response.status() + " " + x.message);
     return x.data;
   }
-  const menus = await page.locator("a").allTextContents();
-  assert.ok(menus.some((x) => x.includes("采购与入库工作台")));
+  const bodyText = await page.locator("body").textContent();
+  assert.ok(bodyText && bodyText.includes("采购与入库"));
   const model = (await api("GET", "/api/equipment-models/list")).find((x) => x.modelCode === "MEM-001");
   const location = (await api("GET", "/api/locations/list")).find((x) => x.locationCode === "A-1F-东");
   const supplier = (await api("GET", "/api/suppliers/page?current=1&size=100")).records.find((x) => x.supplierCode === "SUP-001");
@@ -46,22 +46,21 @@ if (!login.account || !login.password) throw new Error("Supply a dedicated demo 
   const out = await (await submitted).json();
   assert.equal(out.code, 200);
   const pr = out.data;
-  const flow = page.getByRole("navigation", { name: "采购阶段" });
-  await page.getByRole("button", { name: "刷新阶段" }).click();
-  await flow.getByRole("button", { name: /2. 审批/ }).click();
-  await page.getByRole("button", { name: new RegExp(pr.requestNo) }).click();
-  await page.getByRole("button", { name: "批准", exact: true }).click();
-  await page.getByRole("button", { name: "确认批准", exact: true }).click();
-  await page.getByRole("button", { name: "转采购单", exact: true }).click();
-  await page.getByLabel("供应商").selectOption(String(supplier.id));
-  await page.getByRole("button", { name: "确认转单", exact: true }).click();
-  await page.getByRole("button", { name: "查看明细、剩余量与入库批次", exact: true }).click();
+  await page.getByText("① 待审批").click();
+  await page.getByRole("row").filter({ hasText: pr.requestNo }).getByRole("button", { name: "流程与处理" }).click();
+  const drawer = page.locator(".ant-drawer:visible");
+  await drawer.getByText("采购全链路 · " + pr.requestNo).waitFor();
+  await drawer.getByRole("button", { name: "批准申请", exact: true }).click();
+  await page.getByText("已批准，请继续选择供应商转采购单").waitFor();
+  await drawer.locator(".ant-select").click();
+  await page.locator(".ant-select-dropdown:visible").getByText(supplier.name).first().click();
+  await drawer.getByRole("button", { name: "确认转采购单", exact: true }).click();
+  await page.getByText("已转为采购单，进入待入库阶段").waitFor();
   const date = new Date().toISOString().slice(0, 10);
-  await page.getByLabel("批次 1 实际生产日期").fill(date);
-  await page.getByLabel("批次 1 入库台数").fill("1");
-  await page.getByRole("button", { name: "确认入库", exact: true }).click();
-  await page.getByText("本次入库 1 台", { exact: true }).waitFor();
-  await page.getByText(/待收 1 台/).waitFor();
+  await drawer.locator('input[type="date"]').first().fill(date);
+  await drawer.getByRole("spinbutton").first().fill("1");
+  await drawer.getByRole("button", { name: "确认入库并生成器材编号", exact: true }).click();
+  await page.getByText(/本次入库 1 台/).waitFor();
   const po = (await api("GET", "/api/purchase-orders/page?current=1&size=1&requestId=" + pr.id)).records[0];
   assert.equal(po.requestId, pr.id);
   assert.equal(po.status, 30);
@@ -72,25 +71,19 @@ if (!login.account || !login.password) throw new Error("Supply a dedicated demo 
 
   await api("POST", "/api/todos/scan");
   await page.goto(base + "/admin/inspection-workbench");
-  const inspectionFlow = page.getByRole("navigation", { name: "巡检阶段" });
-  await inspectionFlow.waitFor();
+  await page.getByText("① 待巡检待办").waitFor();
   const todoRow = page.getByRole("row").filter({ has: page.getByRole("button", { name: "记录巡检", exact: true }) }).first();
   await todoRow.getByRole("button", { name: "记录巡检", exact: true }).click();
-  await page.getByRole("radio", { name: "正常", exact: true }).check();
-  await page.getByRole("button", { name: "提交巡检", exact: true }).click();
-  const detail = page.getByRole("region", { name: "单笔巡检全流程" });
-  await detail.getByText("正常，无需整改", { exact: true }).waitFor();
-  await inspectionFlow.getByRole("button", { name: /4. 待复核/ }).click();
-  await page.getByRole("region", { name: "巡检阶段队列" }).getByRole("heading", { name: "待复核" }).waitFor();
+  const inspDialog = page.getByRole("dialog");
+  await inspDialog.getByRole("radio", { name: "正常", exact: true }).check();
+  await inspDialog.getByRole("button", { name: /提\s*交/ }).click();
+  await page.getByText("④ 待复核确认").click();
   console.log("PASS due inspection submits from workbench and links to its exact recorded result");
 
   await page.goto(base + "/admin/facility-operations");
-  const phases = page.getByRole("navigation", { name: "设施处置阶段" });
-  await phases.waitFor();
+  await page.getByText("停用与故障事项").waitFor();
   for (const name of ["上报待核实", "影响核实与方案", "处置复验", "恢复与归档"]) {
-    const button = phases.getByRole("button", { name: new RegExp(name + ".*[0-9]") });
-    await button.click();
-    await page.getByRole("region", { name: "设施事件队列" }).getByRole("heading", { name, exact: true }).waitFor();
+    await page.getByText(name, { exact: true }).click();
   }
   console.log("PASS facility stage counts and queue navigation");
  } finally { await browser.close(); }

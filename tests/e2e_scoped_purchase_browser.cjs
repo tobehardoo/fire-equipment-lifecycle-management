@@ -46,14 +46,13 @@ async function run() {
   try {
     const admin = await browser.newPage(), worker = await browser.newPage();
     const base = site.origin;
-    const approvalNav = (page) => page.getByRole("navigation", { name: "采购阶段" });
     async function signIn(page, account, password) {
       page.setDefaultTimeout(15000);
       await page.goto(base + "/admin/login?redirect=/purchase-workbench");
       await page.getByPlaceholder("请输入账号").fill(account);
       await page.getByPlaceholder("请输入密码").fill(password);
       await page.getByPlaceholder("请输入密码").press("Enter");
-      await approvalNav(page).waitFor();
+      await page.getByText("① 待审批").waitFor();
       assert.equal(new URL(page.url()).origin, base);
     }
     async function api(page, method, path, data) {
@@ -68,11 +67,11 @@ async function run() {
       assert.ok(response.status() === 403 || body.code === 403, "Scoped approval must be denied");
     }
     async function focusRequest(page, request) {
-      await approvalNav(page).getByRole("button", { name: /2. 审批/ }).click();
-      await page.getByRole("region", { name: "阶段队列" })
-        .getByRole("button", { name: new RegExp(request.requestNo) }).click();
-      const detail = page.getByRole("region", { name: "关联业务" });
-      await detail.getByRole("heading", { name: request.requestNo + " · 全流程" }).waitFor();
+      await page.getByText("① 待审批").click();
+      await page.getByRole("row").filter({ hasText: request.requestNo })
+        .getByRole("button", { name: "流程与处理" }).click();
+      const detail = page.locator(".ant-drawer:visible");
+      await detail.getByText("采购全链路 · " + request.requestNo).waitFor();
       return detail;
     }
 
@@ -112,13 +111,14 @@ async function run() {
       const aRequest = await seed(a), bRequest = await seed(b), bPending = await seed(b);
       await signIn(worker, account, password);
       const aDetail = await focusRequest(worker, aRequest);
-      assert.equal(await aDetail.getByRole("button", { name: "批准", exact: true }).count(), 0);
+      assert.equal(await aDetail.getByRole("button", { name: "批准申请", exact: true }).count(), 0);
+      await aDetail.locator(".ant-drawer-close").click();
       await requireDenied(worker, aRequest);
 
       const bDetail = await focusRequest(worker, bRequest);
-      await bDetail.getByRole("button", { name: "批准", exact: true }).click();
-      await bDetail.getByRole("button", { name: "确认批准", exact: true }).click();
-      await bDetail.getByText("已批准", { exact: true }).waitFor();
+      await bDetail.getByRole("button", { name: "批准申请", exact: true }).click();
+      await worker.getByText("已批准，请继续选择供应商转采购单").waitFor();
+      await bDetail.locator(".ant-drawer-close").click();
 
       await api(admin, "PUT", assignments, [
         { departmentId: deptA, roleKey: reader }, { departmentId: deptB, roleKey: reader },
@@ -135,7 +135,7 @@ async function run() {
       }
       await worker.reload();
       const revoked = await focusRequest(worker, bPending);
-      assert.equal(await revoked.getByRole("button", { name: "批准", exact: true }).count(), 0);
+      assert.equal(await revoked.getByRole("button", { name: "批准申请", exact: true }).count(), 0);
       console.log("PASS A read only, B approval, and immediate server-side revocation with UI refresh");
     } finally {
       await api(admin, "PUT", sys + "/users/" + userId, { realName, enabled: false });

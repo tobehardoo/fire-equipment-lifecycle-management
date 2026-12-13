@@ -56,7 +56,8 @@
 | 30 | 阶段 E（E5）：原生实现巡检与整改工作台 `firesafety/inspection/index.vue`（4 阶段计数与分页表格、片区/楼栋/楼层联动、AI 报告草稿预填、`?stage=&caseId=` 直达抽屉、分派/处置/转报废/复核闭环与凭证 Blob 预览）；改造扫码巡检 `mobile-inspection/index.vue` 为无 `BasicLayout` 独立路由（明确不可巡检原因、8MB 二维码校验、44px 触控热区）；删除 9 个旧巡检/整改视图与测试。`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（44+10）与 `build:admin` 全绿。 | `27230ce` | 结清第 30 轮后先执行第 26–30 轮严格审核，再推进 E6（设施运行与停用原生化）。 |
 | 31 | 阶段 E（E6）：原生实现设施运行与停用工作台 `firesafety/facility-operations/index.vue`（双 Tab「停用与故障事项」+「现场影响看板」、片区/楼栋筛选、单次 `/stage-counts` 聚合、弹窗新建故障/计划停用/重放、右侧抽屉全流程处置、职责分离 SoD 校验与凭证 Blob 导出）；删除旧 `FacilityOperationsView` 等 5 个文件。`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（41+12）与 `build:admin` 全部通过。 | `e3dfead` | 浏览器 E2E 与明暗主题实测待 E9 统一复验（未运行时验证）；下一轮推进 E7（点位配备与消防设施档案原生化）。 |
 | 32 | 阶段 E（E7）：原生实现点位配备 `firesafety/coverage/index.vue`（片区/楼栋/楼层联动、消费 `?locationId=` 下钻、Blob 导出 Excel、按点位 `canAt` 鉴权及带片区上下文跳采购草稿）与消防设施档案 `firesafety/facility-catalog/index.vue`（移除冗余「新增楼栋点位」、统一 50/100 字符上限、覆盖关系版本乐观锁）；删除旧 `CoverageView`、`FacilityCatalogView` 等 5 个文件，片区动态菜单下 6/6 业务页面全部完成原生重构。`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（38+12）与 `build:admin` 全部通过。 | `d5ade42` | 下一轮推进 E8（低频管理页暗黑兼容、权限树/部门楼栋源修复与空间点位第 3 级管理补齐）。 |
-| 33 | 阶段 E（E8）：在 `firesafety-vben.css` 补全 `html.dark` 主题变量与遗留管理页暗黑适配；`SystemManagementService` 楼栋数据源改为 `site_building`（已启用）与 `placement_location` 并集；`EquipmentSetupView` 文案统一为「定期维保间隔」；`navigation.ts` 纳入 `/spatial-management`、`SystemManagementView` 在 Vben 宿主隐藏无效 `menus` Tab；`spatial/index.vue` 补齐第 3 级「点位管理」CRUD 抽屉并在保存片区后调用 `refreshDynamicRegionMenus` 实时刷新侧边栏。Java `mvn test` 130/130（24 项 Docker 跳过），`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（38+12）与 `build:admin` 全绿。 | 待提交 | 下一轮推进 E9（演示数据核查、E2E 脚本适配、全量回归与阶段 E 最终审核）。 |
+| 33 | 阶段 E（E8）：在 `firesafety-vben.css` 补全 `html.dark` 主题变量与遗留管理页暗黑适配；`SystemManagementService` 楼栋数据源改为 `site_building`（已启用）与 `placement_location` 并集；`EquipmentSetupView` 文案统一为「定期维保间隔」；`navigation.ts` 纳入 `/spatial-management`、`SystemManagementView` 在 Vben 宿主隐藏无效 `menus` Tab；`spatial/index.vue` 补齐第 3 级「点位管理」CRUD 抽屉并在保存片区后调用 `refreshDynamicRegionMenus` 实时刷新侧边栏。Java `mvn test` 130/130（24 项 Docker 跳过），`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（38+12）与 `build:admin` 全绿。 | `a0ff8a6` | 下一轮推进 E9（演示数据核查、E2E 脚本适配、全量回归与阶段 E 最终审核）。 |
+| 34 | 阶段 E（E9）：核验 `spatial-hierarchy.sql` 已幂等播种 `east`（东区，`1号楼`）与 `west`（西区，`2号楼`）双片区演示数据；适配 `e2e_workbench_browser.cjs` 与 `e2e_scoped_purchase_browser.cjs` 选择器至 `admin-vben` 原生 AntDV 卡片/抽屉/表单（含 `node --check` 校验）；完成阶段 E 全量回归与收口审核。 | 待提交 | 阶段 E（E0–E9）全部规划任务已收口；仅剩本机无 Docker/PostgreSQL 时的实时浏览器 E2E 需在带库环境复跑（未运行时验证）。 |
 
 ### 阶段 C 阻塞记录（2026-12-07）
 
@@ -131,3 +132,14 @@
   - 前端器材台账、采购流程、巡检与整改按钮严格按 `canAt(..., locationId)` 控制可见性，并清理 22 个被替代的旧视图与旧测试。
 - **未验收边界**：本机未启动 PostgreSQL 与浏览器运行环境，Docker Testcontainers 集成测试与全链路浏览器 E2E 回归将在后续统一复验（未运行时验证）。
 - **结论**：第 26–30 轮无阻断性回归；进入第 31 轮推进 **E6（设施运行与停用原生化）**。
+
+### 第 31–34 轮（阶段 E 收口）严格审核
+
+- **范围**：`e3dfead..HEAD`（第 31–34 轮：E6 设施运行与停用原生化、E7 点位配备与消防设施档案原生化、E8 遗留页暗黑兼容/空间点位第 3 级管理/系统楼栋源对齐、E9 演示数据核查与 E2E 脚本适配），对照 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md)、[ADMIN_PAGE_SPEC.md](ADMIN_PAGE_SPEC.md) 与 [ADR 0018](adr/0018-admin-vben-and-region-navigation.md)。
+- **运行复查**：
+  - `git diff --check`：0 项格式问题；`node --check` 校验 `tests/e2e_workbench_browser.cjs`、`tests/e2e_scoped_purchase_browser.cjs`、`tests/e2e_mobile_inspection_browser.cjs` 全部通过。
+  - Java：`mvn -f java-backend/pom.xml -B test` 运行 130 项、0 失败、0 错误；24 项 Docker Testcontainers PostgreSQL 用例因本机未运行 Docker Desktop 跳过（未运行时验证）。
+  - Python：`PYTHONPATH=src .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` 运行 312 项中 310 通过、2 项 Windows 符号链接权限跳过。
+  - 前端：4 项类型检查（`typecheck:agent` / `typecheck:display` / `typecheck:admin` / `typecheck:admin:legacy`）全部通过；`npm test` 152/152 通过（`@fe/agent` 93、`@fe/admin` 38、`admin-vben` 12、`@fe/display` 9）；三端生产构建（`build:agent` / `build:admin` / `build:display`）全部成功。
+- **未验收边界（未运行时验证）**：本机未启动 Docker/PostgreSQL 服务，故 24 项 PostgreSQL Testcontainers 集成测试与已适配的浏览器 E2E（明暗主题切换、双片区切换不串数据、采购→入库→巡检→整改→设施停用→跨楼栋撤权）未在实时数据库环境中运行验证。
+- **结论**：阶段 E（E0–E9）全部开发与静态/单测验证均已完成且无阻断性回归；待目标环境启动 PostgreSQL 后按 `ACCEPTANCE_RUNBOOK.md` 复跑实时浏览器 E2E 即可完成运行时最终签字。
