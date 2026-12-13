@@ -7,11 +7,13 @@ import { LOGIN_PATH } from '@vben/constants';
 import { preferences } from '@vben/preferences';
 import { resetAllStores, useAccessStore, useUserStore } from '@vben/stores';
 
+import { useAuthStore as useLegacyAuthStore } from '@legacy-admin/stores/auth';
 import { notification } from 'ant-design-vue';
 import { defineStore } from 'pinia';
 
-import { getAccessCodesApi, getUserInfoApi, loginApi, logoutApi } from '#/api';
+import { getUserInfoApi, loginApi, logoutApi } from '#/api';
 import { $t } from '#/locales';
+import { resetRoutes } from '#/router';
 
 export const useAuthStore = defineStore('vben-auth', () => {
   const accessStore = useAccessStore();
@@ -39,16 +41,10 @@ export const useAuthStore = defineStore('vben-auth', () => {
       if (accessToken) {
         accessStore.setAccessToken(accessToken);
 
-        // 获取用户信息并存储到 accessStore 中
-        const [fetchUserInfoResult, accessCodes] = await Promise.all([
-          fetchUserInfo(),
-          getAccessCodesApi(),
-        ]);
-
-        userInfo = fetchUserInfoResult;
-
+        // 获取用户信息与服务端权限码（getUserInfoApi 已携带 /api/access/me 权限集合，无需重复请求）
+        userInfo = await fetchUserInfo();
         userStore.setUserInfo(userInfo);
-        accessStore.setAccessCodes(accessCodes);
+        accessStore.setAccessCodes(userInfo.roles ?? []);
 
         if (accessStore.loginExpired) {
           accessStore.setLoginExpired(false);
@@ -83,7 +79,9 @@ export const useAuthStore = defineStore('vben-auth', () => {
     } catch {
       // 不做任何处理
     }
+    useLegacyAuthStore().$reset();
     resetAllStores();
+    resetRoutes();
     accessStore.setLoginExpired(false);
 
     // 已经在登录页时不能再带 redirect：此时 currentRoute.fullPath 就是登录页本身，

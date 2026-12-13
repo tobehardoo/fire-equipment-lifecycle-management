@@ -112,8 +112,16 @@ export const useAuthStore = defineStore("auth", () => {
     return allow(permission, locationId);
   }
 
+  function $reset(): void {
+    user.value = null;
+    clearAccess();
+    resolved.value = false;
+    pending.value = false;
+    error.value = "";
+  }
+
   return {
-    user, access, accessPending, accessError, role, roleLabel, isAuthenticated, isReadOnly,
+    $reset, user, access, accessPending, accessError, role, roleLabel, isAuthenticated, isReadOnly,
     resolved, pending, error, restore, refreshAccess, signIn, signOut, allow, allowAt,
   };
 });

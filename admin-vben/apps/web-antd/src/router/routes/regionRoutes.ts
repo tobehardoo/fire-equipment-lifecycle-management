@@ -3,8 +3,8 @@ import type { RouteRecordRaw } from 'vue-router';
 import type { RegionNode } from '#/api/firesafety/spatial';
 
 /**
- * 按数据库启用的区域动态生成与「总览看板 / 基础配置 / 组织系统管理」平级的区域菜单，
- * 每个区域下固定包含 6 个空间强相关的业务子菜单。
+ * 按数据库启用的片区动态生成与「总览看板 / 基础配置 / 组织系统管理」平级的片区菜单，
+ * 每个片区下固定包含 6 个空间强相关的业务子菜单。
  */
 export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
   return regions
@@ -12,6 +12,7 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
     .map((region, index) => {
       const code = region.code;
       const basePath = `/region/${code}`;
+      const prefix = `${region.name} · `;
       return {
         children: [
           {
@@ -22,7 +23,8 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '器材台账',
+              shortTitle: '器材台账',
+              title: `${prefix}器材台账`,
             },
             name: `Region_${code}_Equipment`,
             path: `${basePath}/equipment`,
@@ -35,7 +37,8 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '点位配备',
+              shortTitle: '点位配备',
+              title: `${prefix}点位配备`,
             },
             name: `Region_${code}_Coverage`,
             path: `${basePath}/coverage`,
@@ -48,7 +51,8 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '采购流程',
+              shortTitle: '采购流程',
+              title: `${prefix}采购流程`,
             },
             name: `Region_${code}_Purchase`,
             path: `${basePath}/purchase`,
@@ -61,7 +65,8 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '巡检与整改',
+              shortTitle: '巡检与整改',
+              title: `${prefix}巡检与整改`,
             },
             name: `Region_${code}_Inspection`,
             path: `${basePath}/inspection`,
@@ -74,7 +79,8 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '设施运行与停用',
+              shortTitle: '设施运行与停用',
+              title: `${prefix}设施运行与停用`,
             },
             name: `Region_${code}_FacilityOps`,
             path: `${basePath}/facility-operations`,
@@ -82,18 +88,30 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
           {
             component: () => import('#/views/firesafety/facility-catalog/index.vue'),
             meta: {
-              authority: ['facility.view'],
+              authority: ['facility.view', 'facility.catalog.manage'],
               icon: 'lucide:file-text',
               regionCode: code,
               regionId: region.id,
               regionName: region.name,
-              title: '消防设施档案',
+              shortTitle: '消防设施档案',
+              title: `${prefix}消防设施档案`,
             },
             name: `Region_${code}_FacilityCatalog`,
             path: `${basePath}/facility-catalog`,
           },
         ],
         meta: {
+          authority: [
+            'equipment.view',
+            'dashboard.view',
+            'request.view',
+            'order.view',
+            'todo.view',
+            'inspection.view',
+            'remediation.view',
+            'facility.view',
+            'facility.catalog.manage',
+          ],
           icon: 'lucide:map-pin',
           order: 10 + index,
           regionCode: code,
@@ -102,7 +120,6 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
         },
         name: `RegionGroup_${code}`,
         path: basePath,
-        redirect: `${basePath}/equipment`,
       };
     });
 }

@@ -1,17 +1,20 @@
 import type { Router } from 'vue-router';
 
+import { useAuthStore as useLegacyAuthStore } from '@legacy-admin/stores/auth';
 import { LOGIN_PATH } from '@vben/constants';
 import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
-import { startProgress, stopProgress } from '@vben/utils';
+import { resetStaticRoutes, startProgress, stopProgress } from '@vben/utils';
+import { message } from 'ant-design-vue';
 
 import { fetchSessionApi } from '#/api/core/auth';
 import { fetchSpatialTree } from '#/api/firesafety/spatial';
-import { accessRoutes, coreRouteNames } from '#/router/routes';
+import { accessRoutes, coreRouteNames, routes as staticRoutes } from '#/router/routes';
 import { buildRegionRoutes } from '#/router/routes/regionRoutes';
 import { useAuthStore } from '#/store';
 
 import { generateAccess } from './access';
+import { normalizeAccessibleMenus, resolveFirstAccessiblePath } from './guardHelpers';
 
 /**
  * 通用守卫配置
@@ -100,18 +103,38 @@ function setupAccessGuard(router: Router) {
       return true;
     }
 
-    // 生成路由表
-    // 当前登录用户拥有的角色标识列表
-    const userInfo = userStore.userInfo || (await authStore.fetchUserInfo());
+    // 生成路由表：若本地残留 accessToken 但服务端 Cookie 已过期，安全清理并回登录页
+    let userInfo = userStore.userInfo;
+    if (!userInfo) {
+      try {
+        userInfo = await authStore.fetchUserInfo();
+      } catch {
+        useLegacyAuthStore().$reset();
+        accessStore.setAccessToken(null);
+        accessStore.setAccessCodes([]);
+        accessStore.setIsAccessChecked(false);
+        userStore.setUserInfo(null);
+        return {
+          path: LOGIN_PATH,
+          query:
+            to.fullPath === preferences.app.defaultHomePath
+              ? {}
+              : { redirect: encodeURIComponent(to.fullPath) },
+          replace: true,
+        };
+      }
+    }
     const userRoles = userInfo.roles ?? [];
+    accessStore.setAccessCodes(userRoles);
 
-    // 读取空间区域树，动态生成与总览/基础配置/组织管理平级的区域菜单
+    // 读取空间片区树，动态生成与总览/基础配置/组织管理平级的片区菜单
     let regionRoutes: typeof accessRoutes = [];
     try {
       const regions = await fetchSpatialTree(false);
       regionRoutes = buildRegionRoutes(regions);
     } catch {
       regionRoutes = [];
+      message.warning('空间片区菜单加载失败，可稍后刷新页面重试');
     }
 
     // 生成菜单和路由
@@ -122,13 +145,22 @@ function setupAccessGuard(router: Router) {
       routes: [...accessRoutes, ...regionRoutes],
     });
 
+    const cleanMenus = normalizeAccessibleMenus(accessibleMenus);
+    const safeHome = resolveFirstAccessiblePath(
+      accessibleRoutes,
+      userInfo.homePath || preferences.app.defaultHomePath,
+    );
+    if (safeHome !== userInfo.homePath) {
+      userStore.setUserInfo({ ...userInfo, homePath: safeHome });
+    }
+
     // 保存菜单信息和路由信息
-    accessStore.setAccessMenus(accessibleMenus);
+    accessStore.setAccessMenus(cleanMenus);
     accessStore.setAccessRoutes(accessibleRoutes);
     accessStore.setIsAccessChecked(true);
     const redirectPath = (from.query.redirect ??
-      (to.path === preferences.app.defaultHomePath
-        ? userInfo.homePath || preferences.app.defaultHomePath
+      (to.path === preferences.app.defaultHomePath || to.path === '/'
+        ? safeHome
         : to.fullPath)) as string;
 
     return {
@@ -139,7 +171,7 @@ function setupAccessGuard(router: Router) {
 }
 
 /**
- * 空间架构变更后刷新动态片区菜单与路由
+ * 空间架构变更后刷新动态片区菜单与路由（先移除旧动态路由，防止已停用片区路由残留）
  */
 async function refreshDynamicRegionMenus(router: Router) {
   const userStore = useUserStore();
@@ -151,14 +183,28 @@ async function refreshDynamicRegionMenus(router: Router) {
     regionRoutes = buildRegionRoutes(regions);
   } catch {
     regionRoutes = [];
+    message.warning('空间片区菜单刷新失败，请稍后重试');
   }
+  resetStaticRoutes(router, staticRoutes);
   const { accessibleMenus, accessibleRoutes } = await generateAccess({
     roles: userRoles,
     router,
     routes: [...accessRoutes, ...regionRoutes],
   });
-  accessStore.setAccessMenus(accessibleMenus);
+  const cleanMenus = normalizeAccessibleMenus(accessibleMenus);
+  const safeHome = resolveFirstAccessiblePath(
+    accessibleRoutes,
+    userStore.userInfo?.homePath || preferences.app.defaultHomePath,
+  );
+  accessStore.setAccessMenus(cleanMenus);
   accessStore.setAccessRoutes(accessibleRoutes);
+
+  // 若当前停留的片区已被停用，安全退回首页
+  const current = router.currentRoute.value;
+  const resolved = router.resolve(current.fullPath);
+  if (!resolved.matched.length || resolved.name === 'FallbackNotFound') {
+    await router.replace(safeHome);
+  }
 }
 
 /**

@@ -3,13 +3,23 @@ import type { RouteRecordRaw } from 'vue-router';
 const routes: RouteRecordRaw[] = [
   {
     meta: {
+      authority: [
+        'dashboard.view',
+        'equipment.view',
+        'request.view',
+        'order.view',
+        'todo.view',
+        'inspection.view',
+        'remediation.view',
+        'facility.view',
+        'facility.catalog.manage',
+      ],
       icon: 'lucide:layout-dashboard',
       order: 1,
       title: '总览看板',
     },
     name: 'OverviewGroup',
     path: '/overview',
-    redirect: '/dashboard',
     children: [
       {
         component: () => import('#/views/firesafety/overview/index.vue'),
@@ -61,21 +71,36 @@ const routes: RouteRecordRaw[] = [
       },
       {
         component: () => import('#/views/firesafety/facility-catalog/index.vue'),
-        meta: { authority: ['facility.view'], hideInMenu: true, title: '消防设施档案' },
+        meta: {
+          authority: ['facility.view', 'facility.catalog.manage'],
+          hideInMenu: true,
+          title: '消防设施档案',
+        },
         name: 'facility-catalog',
         path: '/facility-catalog',
       },
     ],
   },
   {
+    component: () => import('#/views/firesafety/mobile-inspection/index.vue'),
     meta: {
+      authority: ['inspection.view', 'inspection.submit'],
+      hideInMenu: true,
+      noBasicLayout: true,
+      title: '扫码巡检',
+    },
+    name: 'mobile-inspection',
+    path: '/mobile-inspection',
+  },
+  {
+    meta: {
+      authority: ['masterdata.manage', 'lobby.model.manage'],
       icon: 'lucide:sliders-horizontal',
       order: 50,
       title: '基础与场景配置',
     },
     name: 'SetupGroup',
     path: '/setup-group',
-    redirect: '/spatial-management',
     children: [
       {
         component: () => import('#/views/firesafety/spatial/index.vue'),
@@ -111,13 +136,13 @@ const routes: RouteRecordRaw[] = [
   },
   {
     meta: {
+      authority: ['system.manage'],
       icon: 'lucide:shield-check',
       order: 60,
       title: '组织与系统管理',
     },
     name: 'OrgGroup',
     path: '/org-group',
-    redirect: '/org-departments',
     children: [
       {
         component: () => import('@legacy-admin/views/DepartmentManagementView.vue'),
