@@ -57,7 +57,13 @@
 | 31 | 阶段 E（E6）：原生实现设施运行与停用工作台 `firesafety/facility-operations/index.vue`（双 Tab「停用与故障事项」+「现场影响看板」、片区/楼栋筛选、单次 `/stage-counts` 聚合、弹窗新建故障/计划停用/重放、右侧抽屉全流程处置、职责分离 SoD 校验与凭证 Blob 导出）；删除旧 `FacilityOperationsView` 等 5 个文件。`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（41+12）与 `build:admin` 全部通过。 | `e3dfead` | 浏览器 E2E 与明暗主题实测待 E9 统一复验（未运行时验证）；下一轮推进 E7（点位配备与消防设施档案原生化）。 |
 | 32 | 阶段 E（E7）：原生实现点位配备 `firesafety/coverage/index.vue`（片区/楼栋/楼层联动、消费 `?locationId=` 下钻、Blob 导出 Excel、按点位 `canAt` 鉴权及带片区上下文跳采购草稿）与消防设施档案 `firesafety/facility-catalog/index.vue`（移除冗余「新增楼栋点位」、统一 50/100 字符上限、覆盖关系版本乐观锁）；删除旧 `CoverageView`、`FacilityCatalogView` 等 5 个文件，片区动态菜单下 6/6 业务页面全部完成原生重构。`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（38+12）与 `build:admin` 全部通过。 | `d5ade42` | 下一轮推进 E8（低频管理页暗黑兼容、权限树/部门楼栋源修复与空间点位第 3 级管理补齐）。 |
 | 33 | 阶段 E（E8）：在 `firesafety-vben.css` 补全 `html.dark` 主题变量与遗留管理页暗黑适配；`SystemManagementService` 楼栋数据源改为 `site_building`（已启用）与 `placement_location` 并集；`EquipmentSetupView` 文案统一为「定期维保间隔」；`navigation.ts` 纳入 `/spatial-management`、`SystemManagementView` 在 Vben 宿主隐藏无效 `menus` Tab；`spatial/index.vue` 补齐第 3 级「点位管理」CRUD 抽屉并在保存片区后调用 `refreshDynamicRegionMenus` 实时刷新侧边栏。Java `mvn test` 130/130（24 项 Docker 跳过），`typecheck:admin`、`typecheck:admin:legacy`、`test:admin`（38+12）与 `build:admin` 全绿。 | `a0ff8a6` | 下一轮推进 E9（演示数据核查、E2E 脚本适配、全量回归与阶段 E 最终审核）。 |
-| 34 | 阶段 E（E9）：核验 `spatial-hierarchy.sql` 已幂等播种 `east`（东区，`1号楼`）与 `west`（西区，`2号楼`）双片区演示数据；适配 `e2e_workbench_browser.cjs` 与 `e2e_scoped_purchase_browser.cjs` 选择器至 `admin-vben` 原生 AntDV 卡片/抽屉/表单（含 `node --check` 校验）；完成阶段 E 全量回归与收口审核。 | 待提交 | 阶段 E（E0–E9）全部规划任务已收口；仅剩本机无 Docker/PostgreSQL 时的实时浏览器 E2E 需在带库环境复跑（未运行时验证）。 |
+| 34 | 阶段 E（E9）：核验 `spatial-hierarchy.sql` 已幂等播种 `east`（东区，`1号楼`）与 `west`（西区，`2号楼`）双片区演示数据；适配 `e2e_workbench_browser.cjs` 与 `e2e_scoped_purchase_browser.cjs` 选择器至 `admin-vben` 原生 AntDV 卡片/抽屉/表单（含 `node --check` 校验）；完成阶段 E 全量回归与收口审核。 | `a1ab475` | 阶段 E（E0–E9）全部规划任务已收口；进入阶段 F 开展企业级工程验收缺陷清零与闭环功能补齐。 |
+| 35 | 阶段 F（F1）：加固路由权限与会话安全——`legacyAuth` 补齐 `$reset()`，`logout()` 与片区菜单刷新先 `resetRoutes()` 防越权残留；`guard.ts` 捕获 Cookie 过期异常回登录页、刷新同步 `accessCodes`、裁剪空分组并动态回退安全首页；`/mobile-inspection` 移入 `accessRoutes` 纳入权限过滤；多片区 Tab 标题带 `${region.name} · ` 防撞名；新增 `guard.test.ts` 与 `regionRoutes.test.ts`。 | `57859d0` | `typecheck:admin` 与 `test:admin`（38+15）全绿；继续 F2 清零核心业务链路 P0 缺陷。 |
+| 36 | 阶段 F（F2）：清零核心业务链路 P0 缺陷——巡检分派补必填 `note` 与改派、送维保复验补维保类型/执行方/费用、解除转报废权限死锁、前后端补齐整改复核 SoD 与复核照片上传；台账抽屉暴露 `reload()` 修复操作不刷新、拆分送维保/完工弹窗字段、操作列超 2 项改「更多」下拉、修复深链级联清空；采购后端 `pageOrders` 支持 `keyword` 搜索，修复 `?stage=` 下钻、`size:100` 截断错判、抽屉切换白屏并补「已驳回」入口；设施停用抽屉补齐 `versions` 方案审批视图、中文履历事件与 SoD 原因提示，修复本地时区日期偏移。 | `ab17c8e` | `PurchaseScopeTest` 4/4 与前端 53 项全绿；继续 F3 修复暗黑模式与基础配置。 |
+| 37 | 阶段 F（F3）：补全 `firesafety-vben.css` `html.dark` 遗留变量与 `.operations-stack` 深色控件覆盖；`SpatialController` 与 `spatial/index.vue` 补齐点位 `categoryRequired`/`description` 编辑、片区联动清空楼栋筛选、前置校验与停用二次确认；空间/部门/角色/用户 4 页抽屉内展示局部报错；修复 `rolePermissionTree.ts` `lobby.model.manage` 映射与 `remediation.work` 键名、补齐菜单半选态；用户密码重置加确认与 8–64 位校验并开启列表分页。 | `9b70712` | Java 编译与前端 53 项全绿；继续 F4 补齐供应商与批量闭环功能。 |
+| 38 | 阶段 F（F4）：新增供应商管理页（`/suppliers`，复用 `SupplierController` 并补 `masterdata.manage` 读权限）；台账新增多选批量启用/批量调拨/批量打印二维码（A4 网格）/导出 CSV 与期初导入入口；采购历史入库批次支持点击器材编号直达台账及「前往台账批量启用」；后端 `src/api/auth.py` 新增 `/auth/change-password` 并在顶栏 `basic.vue` 挂载自助改密弹窗；巡检工作台接入「扫描到期提醒」、整改「仅看超期」与 CSV 导出；独立扫码页展示当前用户/退出/返回、进度计数、「一键全部正常」与「继续扫描下一台」。 | `82fb9d1` | Java 编译、Python 认证 18/18 与前端 53 项全绿；继续 F5 看板与低频页体验打磨。 |
+| 39 | 阶段 F（F5）：修正总览高风险 KPI 重复数字、排除无标准点位出达标统计、配备柱图按缺口降序 Top 12；点位配备第 4 卡升级为「点位达标率」、导出防连点、切换楼栋防双次请求；设施档案 409 乐观锁冲突自动刷新恢复、切楼栋联动刷新右侧详情；全局快搜卸载清理定时器并区分空态/失败态；业务字典增加一览表格、导入成功后重置文件 `<input>`、`BusinessAdministrationView` 在 `auditOnly` 下跳过冗余范围请求。 | `984cffc` | 前端 `typecheck` 与 53 项测试全绿；继续 F6 分包优化与全量回归。 |
+| 40 | 阶段 F（F6）：清理 `preferences.ts` 模板演示配置；`vite.config.ts` 配置 `manualChunks` 将 `echarts`/`three`/`ant-design-vue` 独立拆包（`overview` 业务块 692 kB → 20.13 kB，`bootstrap` 启动块 674 kB → 43.74 kB）；完成第 35–40 轮全量三端回归与阶段 F 收口审核。 | 待提交 | 阶段 F（F1–F6）全部完成；仅剩带 PostgreSQL 环境的实时浏览器 E2E 待运行时复验。 |
 
 ### 阶段 C 阻塞记录（2026-12-07）
 
@@ -143,3 +149,13 @@
   - 前端：4 项类型检查（`typecheck:agent` / `typecheck:display` / `typecheck:admin` / `typecheck:admin:legacy`）全部通过；`npm test` 152/152 通过（`@fe/agent` 93、`@fe/admin` 38、`admin-vben` 12、`@fe/display` 9）；三端生产构建（`build:agent` / `build:admin` / `build:display`）全部成功。
 - **未验收边界（未运行时验证）**：本机未启动 Docker/PostgreSQL 服务，故 24 项 PostgreSQL Testcontainers 集成测试与已适配的浏览器 E2E（明暗主题切换、双片区切换不串数据、采购→入库→巡检→整改→设施停用→跨楼栋撤权）未在实时数据库环境中运行验证。
 - **结论**：阶段 E（E0–E9）全部开发与静态/单测验证均已完成且无阻断性回归；待目标环境启动 PostgreSQL 后按 `ACCEPTANCE_RUNBOOK.md` 复跑实时浏览器 E2E 即可完成运行时最终签字。
+
+### 第 35–40 轮（阶段 F 后台企业级验收修复与功能闭环）严格审核
+
+- **范围**：`57859d0..HEAD`（F1 路由与会话安全加固、F2 核心业务链路 P0 清零、F3 暗黑模式与基础配置/组织权限修复、F4 供应商管理/台账批量打印导出/自助改密/巡检扫描导出、F5 看板口径与低频页体验打磨、F6 模板清理与分包优化），对照 [admin_stage_f_plan.md](file:///C:/Users/xrq/.gemini/antigravity/brain/9cfa3641-3148-4859-87c6-56134f2b5de5/admin_stage_f_plan.md) 全部 15 项 P0 缺陷及 P1/P2 目标。
+- **运行复查**：
+  - Java：`mvn -f java-backend/pom.xml -B test` 运行 130 项、0 失败、0 错误；24 项 Testcontainers PostgreSQL 用例因本机无 Docker Desktop 跳过（未运行时验证）。
+  - Python：`PYTHONPATH=src .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"` 运行 312 项中 310 通过、2 项 Windows 符号链接权限跳过。
+  - 前端：4 项类型检查（`typecheck:agent` / `typecheck:display` / `typecheck:admin` / `typecheck:admin:legacy`）全部通过；`npm test` **155/155** 通过（`@fe/agent` 93、`@fe/admin` 38、`admin-vben` 15、`@fe/display` 9）；三端生产构建（`build:agent` / `build:admin` / `build:display`）全部成功，`overview` 业务块降至 20.13 kB、`bootstrap` 启动块降至 43.74 kB。
+- **未验收边界（未运行时验证）**：本机无 Docker/PostgreSQL，24 项 PostgreSQL Testcontainers 集成测试与实时浏览器交互 E2E（含切号拦截、明暗主题实测、批量启用/打印、整改 SoD 实操）属「未运行时验证」。
+- **结论**：阶段 F（F1–F6）15 项 P0 阻断缺陷已全部从源码层面闭环修复，自动化测试与三端生产构建全绿无回归。
