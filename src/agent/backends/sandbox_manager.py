@@ -51,6 +51,7 @@ class SandboxManager:
         self._operations: set[asyncio.Task[SandboxBackendProxy]] = set()
         self._close_task: asyncio.Task[None] | None = None
         self._is_closed = False
+        self._network_policy_supported = True
         self._connection: ConnectionConfigSync | None = None
         if OPEN_SANDBOX_API_KEY:
             self._connection = ConnectionConfigSync(
@@ -283,14 +284,26 @@ class SandboxManager:
         """
         创建客户端；预热实例故意不写入用户元数据。
         """
-        sandbox = SandboxSync.create(
-            image=OPEN_SANDBOX_IMAGE,
-            timeout=timedelta(seconds=OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS),
-            metadata={"myagent_user_id": user_id} if user_id is not None else {},
-            resource={"cpu": OPEN_SANDBOX_CPU_LIMIT, "memory": OPEN_SANDBOX_MEMORY_LIMIT},
-            network_policy=NetworkPolicy(default_action=OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT),
-            connection_config=self._connection,
-        )
+        kwargs: dict[str, Any] = {
+            "image": OPEN_SANDBOX_IMAGE,
+            "timeout": timedelta(seconds=OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS),
+            "metadata": {"myagent_user_id": user_id} if user_id is not None else {},
+            "resource": {"cpu": OPEN_SANDBOX_CPU_LIMIT, "memory": OPEN_SANDBOX_MEMORY_LIMIT},
+            "connection_config": self._connection,
+        }
+        if self._network_policy_supported:
+            kwargs["network_policy"] = NetworkPolicy(default_action=OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT)
+        try:
+            sandbox = SandboxSync.create(**kwargs)
+        except SandboxApiException as error:
+            if self._network_policy_supported and "egress.image" in str(error):
+                # 本地 OpenSandbox 未配置 egress sidecar 镜像时自动回退，保留资源配额限制。
+                logger.warning("OpenSandbox 服务端未配置 egress.image，已回退为不带 network_policy 创建沙箱")
+                self._network_policy_supported = False
+                kwargs.pop("network_policy", None)
+                sandbox = SandboxSync.create(**kwargs)
+            else:
+                raise
         try:
             backend = OpenSandboxBackend(sandbox, OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS)
         except BaseException:

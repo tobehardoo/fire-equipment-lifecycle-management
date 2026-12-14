@@ -71,6 +71,28 @@ class SecurityAndHitlRemediationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(kwargs["network_policy"], NetworkPolicy)
         self.assertEqual(kwargs["network_policy"].default_action, "deny")
 
+    def test_opensandbox_falls_back_when_egress_image_unconfigured(self) -> None:
+        from opensandbox.exceptions import SandboxApiException
+
+        with patch("agent.backends.sandbox_manager.OPEN_SANDBOX_API_KEY", "k"):
+            manager = SandboxManager(MagicMock())
+        calls = []
+
+        def fake_create(**kwargs):
+            calls.append(kwargs)
+            if "network_policy" in kwargs:
+                raise SandboxApiException("egress.image must be configured when networkPolicy is provided")
+            return MagicMock(id="sb-2")
+
+        with patch("agent.backends.sandbox_manager.SandboxSync.create", side_effect=fake_create):
+            backend = manager._create_backend("u-1")
+            self.assertEqual(backend.id, "sb-2")
+            manager._create_backend("u-2")
+        self.assertEqual(len(calls), 3)
+        self.assertIn("network_policy", calls[0])
+        self.assertNotIn("network_policy", calls[1])
+        self.assertNotIn("network_policy", calls[2])
+
     def test_sandbox_dockerfile_runs_as_non_root_user(self) -> None:
         dockerfile = (Path(__file__).resolve().parents[1] / "sandbox" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("USER sandbox", dockerfile)
