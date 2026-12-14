@@ -288,3 +288,47 @@ it("supports mutually exclusive risk/inspection overlays and additive facility f
     view.unmount();
   }
 });
+
+it("supports building search, quick status filter, tour banner, and Escape/Space keyboard shortcuts", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.getScene).mockResolvedValue(sampleScene);
+  vi.mocked(api.getMetrics).mockResolvedValue(sampleMetrics);
+  const view = mount(App);
+  try {
+    await flushPromises();
+    // Advance 10s so autoTour selects 甲楼 while drawers are closed -> tour banner appears
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(view.find(".tour-banner").exists()).toBe(true);
+    expect(view.get(".tour-banner").text()).toContain("甲楼");
+
+    // Open left drawer -> tour banner hides to avoid clutter
+    await railButton(view, "楼栋索引").trigger("click");
+    expect(view.find(".tour-banner").exists()).toBe(false);
+
+    // Search filter narrows building list to 乙楼
+    const search = view.get('input[type="search"]');
+    await search.setValue("乙楼");
+    expect(view.findAll("button.building-button")).toHaveLength(1);
+    expect(view.find("button.building-button").text()).toContain("乙楼");
+
+    // Clear search and test quick filter "待巡检" -> only 甲楼 has pending=1
+    await search.setValue("");
+    const pendingBtn = view.findAll("button.quick-pill").find((b) => b.text().includes("待巡检"))!;
+    await pendingBtn.trigger("click");
+    expect(view.findAll("button.building-button")).toHaveLength(1);
+    expect(view.find("button.building-button").text()).toContain("甲楼");
+
+    // Escape closes open drawer first, second Escape returns to campus overview
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(view.find(".detail-panel").exists()).toBe(false);
+
+    // Space toggles autoTour off
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space" }));
+    await flushPromises();
+    expect(view.text()).toContain("开始轮播");
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});

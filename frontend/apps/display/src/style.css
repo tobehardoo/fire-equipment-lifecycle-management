@@ -130,6 +130,19 @@ button:focus-visible {
   background: var(--display-risk-ok);
   box-shadow: 0 0 10px var(--display-risk-ok);
 }
+.live-indicator.stale .live-dot {
+  background: var(--display-risk-soon);
+  box-shadow: 0 0 10px var(--display-risk-soon);
+}
+.stale-badge {
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(245, 195, 108, 0.55);
+  color: var(--display-risk-soon);
+  background: rgba(245, 195, 108, 0.14);
+}
 .hud-btn {
   padding: 6px 12px;
   border-radius: var(--radius-sm);
@@ -208,6 +221,123 @@ button:focus-visible {
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-md);
 }
+.tour-banner {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--display-line-strong);
+  background: var(--display-surface-elevated);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+  max-width: min(720px, calc(100vw - 220px));
+}
+.tour-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.tour-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(240, 164, 100, 0.2);
+  border: 1px solid var(--display-accent);
+  color: var(--display-accent);
+  font-weight: 600;
+}
+.tour-banner-metrics {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--display-ink-2);
+}
+.tour-detail-btn {
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--display-accent);
+  background: rgba(240, 164, 100, 0.16);
+  color: var(--display-ink-1);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.viewport-controls {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 16;
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--display-line-strong);
+  background: var(--display-surface);
+  backdrop-filter: blur(10px);
+}
+.vc-btn {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--display-line);
+  background: rgba(16, 48, 64, 0.78);
+  color: var(--display-ink-1);
+  font-size: 12px;
+}
+.vc-btn:hover {
+  border-color: var(--display-accent);
+  color: var(--display-accent);
+}
+
+.search-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.drawer-search {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--display-line-strong);
+  background: rgba(7, 25, 35, 0.85);
+  color: var(--display-ink-1);
+  font-size: 12px;
+}
+.drawer-search::placeholder {
+  color: var(--display-ink-3);
+}
+.drawer-search:focus {
+  outline: 2px solid var(--display-focus-ring);
+  outline-offset: 1px;
+}
+.quick-filter-row {
+  display: flex;
+  gap: 6px;
+}
+.quick-pill {
+  flex: 1;
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--display-line);
+  background: rgba(9, 28, 39, 0.7);
+  color: var(--display-ink-2);
+  font-size: 11px;
+}
+.quick-pill.active {
+  border-color: var(--display-accent);
+  background: rgba(240, 164, 100, 0.18);
+  color: var(--display-accent);
+  font-weight: 600;
+}
 .popover-head {
   display: flex;
   align-items: center;
@@ -276,6 +406,8 @@ button:focus-visible {
   width: 316px;
   z-index: 15;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--display-line-strong) transparent;
   padding: 16px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--display-line-strong);

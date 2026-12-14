@@ -23,7 +23,9 @@ const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 async function run() {
   const browser = await chromium.launch({ channel: process.env.FIRESAFETY_QA_BROWSER || "msedge" });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    const pageErrors = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
     page.setDefaultTimeout(8000);
     await page.clock.install();
     let mode = "late";
@@ -47,13 +49,16 @@ async function run() {
       return route.fulfill({ contentType: types[path.extname(file)], body: fs.readFileSync(file) });
     });
     await page.goto(origin + "/display/");
+    // Verify unattended tour banner appears when drawers are closed
+    await page.clock.fastForward(10_000);
+    await page.locator(".tour-banner").getByText("甲楼").waitFor();
+
     // Open left building index drawer
     await page.getByRole("button", { name: "楼栋索引" }).click();
     const firstCard = page.locator(".building-button", { hasText: "甲楼" });
     const secondCard = page.locator(".building-button", { hasText: "乙楼" });
     const detail = page.getByRole("complementary", { name: "楼栋与巡检信息" });
     await firstCard.waitFor();
-    await page.clock.fastForward(10_000);
     await detail.getByRole("heading", { name: "甲楼" }).waitFor();
     await page.clock.fastForward(10_000);
     await detail.getByRole("heading", { name: "乙楼" }).waitFor();
@@ -67,6 +72,13 @@ async function run() {
     assert.match(await detail.innerText(), /100%/);
     assert.match(await secondCard.innerText(), /1\s*套设施/);
 
+    // Exercise building search inside drawer
+    const searchInput = page.getByLabel("搜索楼栋名称");
+    await searchInput.fill("乙楼");
+    assert.equal(await page.locator(".building-button").count(), 1);
+    await searchInput.fill("");
+    assert.equal(await page.locator(".building-button").count(), 2);
+
     // Exercise right-rail overlay & filter buttons
     await page.getByRole("button", { name: "风险着色" }).click();
     await page.getByRole("heading", { name: "风险着色态势" }).waitFor();
@@ -75,6 +87,11 @@ async function run() {
     await page.getByRole("button", { name: "设施筛选" }).click();
     await page.getByRole("heading", { name: "设施类别筛选" }).waitFor();
 
+    // Exercise Escape key closing drawers
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".floating-drawer").count(), 0);
+    await page.getByRole("button", { name: "楼栋索引" }).click();
+
     mode = "error";
     await page.clock.fastForward(15_000);
     await page.getByRole("alert").getByText(/上次成功获取的结果/).waitFor();
@@ -82,7 +99,8 @@ async function run() {
     await page.getByRole("button", { name: /返回全景/ }).click();
     await detail.getByRole("heading", { name: "园区概览" }).waitFor();
     assert.match(await detail.innerText(), /3\s*套/);
-    console.log("PASS: rotation, delayed building metrics, right-rail overlays, timer recovery, stale data warning, and overview.");
+    assert.equal(pageErrors.length, 0, `Unexpected page errors: ${pageErrors.join("; ")}`);
+    console.log("PASS: 1920x1080 tour banner, search, right-rail overlays, Escape unwind, stale warning, and zero page errors.");
   } finally {
     await browser.close();
   }

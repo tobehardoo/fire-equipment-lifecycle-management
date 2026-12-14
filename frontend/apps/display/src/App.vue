@@ -18,6 +18,14 @@ import {
 
 type LeftDrawer = "buildings" | "floors" | null;
 type RightDrawer = "risk" | "inspection" | "facility" | null;
+type BuildingQuickFilter = "all" | "risk" | "pending";
+
+interface SceneControlsHandle {
+  zoomIn?: () => void;
+  zoomOut?: () => void;
+  setTopView?: () => void;
+  resetView?: () => void;
+}
 
 // Public status and the building list must not wait for WebGL code.
 const sceneModuleOptions = {
@@ -63,9 +71,21 @@ const activeRightDrawer = ref<RightDrawer>(null);
 const overlayMode = ref<OverlayMode>("none");
 const facilityFilter = ref<string[]>([]);
 
+const buildingQuery = ref("");
+const buildingQuickFilter = ref<BuildingQuickFilter>("all");
+const activeSceneRef = ref<SceneControlsHandle | null>(null);
+
+const lastMetricsSyncMs = ref<number | null>(null);
+const nowMs = ref(Date.now());
+const isFullscreen = ref(false);
+const fullscreenSupported = computed(
+  () => typeof document !== "undefined" && Boolean(document.fullscreenEnabled),
+);
+
 let metricsTimer: number | undefined;
 let sceneTimer: number | undefined;
 let tourTimer: number | undefined;
+let clockTimer: number | undefined;
 let controller: AbortController | undefined;
 
 const selectedScene = computed(() =>
@@ -120,6 +140,32 @@ const buildingOverlays = computed<Record<string, BuildingOverlayState>>(() => {
   return result;
 });
 
+const filteredBuildings = computed(() => {
+  const q = buildingQuery.value.trim().toLowerCase();
+  return (scene.value?.buildings ?? []).filter((building) => {
+    if (q && !building.label.toLowerCase().includes(q) && !building.key.toLowerCase().includes(q)) {
+      return false;
+    }
+    const overlay = buildingOverlays.value[building.key];
+    if (buildingQuickFilter.value === "risk") {
+      return overlay ? overlay.riskLevel !== "normal" : false;
+    }
+    if (buildingQuickFilter.value === "pending") {
+      return Boolean(overlay?.hasPendingInspection);
+    }
+    return true;
+  });
+});
+
+const showTourBanner = computed(
+  () =>
+    autoTour.value &&
+    Boolean(selectedScene.value) &&
+    !selectedFloor.value &&
+    !activeLeftDrawer.value &&
+    !activeRightDrawer.value,
+);
+
 const campusRisk = computed(() => aggregateCampusRisk(metrics.value?.buildings ?? []));
 const facilityOptions = computed(() => collectFacilityOptions(metrics.value?.buildings ?? []));
 
@@ -165,6 +211,11 @@ const updatedAt = computed(() =>
     ? new Date(metrics.value.updatedAt).toLocaleString("zh-CN", { hour12: false })
     : "—",
 );
+const staleSeconds = computed(() => {
+  if (lastMetricsSyncMs.value === null) return 0;
+  return Math.max(0, Math.floor((nowMs.value - lastMetricsSyncMs.value) / 1000));
+});
+const isDataStale = computed(() => Boolean(metricsError.value) || staleSeconds.value >= 45);
 const error = computed(() => [sceneError.value, metricsError.value].filter(Boolean).join("；"));
 
 function refreshInOrder<T>(
@@ -196,7 +247,11 @@ function refreshInOrder<T>(
 // but cannot overwrite a newer result that already settled.
 const refreshMetrics = refreshInOrder(
   getMetrics,
-  (next) => { metrics.value = next; },
+  (next) => {
+    metrics.value = next;
+    lastMetricsSyncMs.value = Date.now();
+    nowMs.value = lastMetricsSyncMs.value;
+  },
   (message) => { metricsError.value = message; },
   "数据刷新失败",
 );
@@ -317,18 +372,74 @@ function toggleTour() {
   if (autoTour.value) nextTour();
 }
 
+async function toggleFullscreen() {
+  if (!fullscreenSupported.value) return;
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch {
+    // Fullscreen may be rejected outside user gesture; ignore gracefully.
+  }
+}
+
+function syncFullscreenState() {
+  isFullscreen.value = typeof document !== "undefined" && Boolean(document.fullscreenElement);
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+  if (event.key === "Escape") {
+    if (selectedMarkerId.value !== null) {
+      selectedMarkerId.value = null;
+    } else if (activeLeftDrawer.value || activeRightDrawer.value) {
+      activeLeftDrawer.value = null;
+      activeRightDrawer.value = null;
+    } else if (selectedFloorKey.value) {
+      selectFloor(null);
+    } else if (selectedKey.value) {
+      returnToOverview();
+    }
+  } else if (event.key === " " || event.code === "Space") {
+    event.preventDefault();
+    toggleTour();
+  } else if (event.key === "r" || event.key === "R") {
+    returnToOverview();
+    activeSceneRef.value?.resetView?.();
+  } else if (event.key === "f" || event.key === "F") {
+    void toggleFullscreen();
+  }
+}
+
 onMounted(() => {
   controller = new AbortController();
   void reload();
   metricsTimer = window.setInterval(refreshMetrics, 15_000);
   sceneTimer = window.setInterval(refreshScene, 60_000);
   tourTimer = window.setInterval(nextTour, 10_000);
+  clockTimer = window.setInterval(() => { nowMs.value = Date.now(); }, 5_000);
+  window.addEventListener("keydown", handleKeydown);
+  document.addEventListener("fullscreenchange", syncFullscreenState);
 });
 onBeforeUnmount(() => {
   controller?.abort();
   window.clearInterval(metricsTimer);
   window.clearInterval(sceneTimer);
   window.clearInterval(tourTimer);
+  window.clearInterval(clockTimer);
+  window.removeEventListener("keydown", handleKeydown);
+  document.removeEventListener("fullscreenchange", syncFullscreenState);
 });
 </script>
 
@@ -370,17 +481,34 @@ onBeforeUnmount(() => {
       </section>
 
       <div class="topbar-actions">
-        <span class="live-indicator"><i class="live-dot"></i><time>{{ updatedAt }}</time></span>
+        <span class="live-indicator" :class="{ stale: isDataStale }">
+          <i class="live-dot"></i>
+          <time>{{ updatedAt }}</time>
+          <em v-if="isDataStale" class="stale-badge">
+            {{ metricsError ? "刷新异常" : `已延迟 ${staleSeconds}s` }}
+          </em>
+        </span>
         <button
           type="button"
           class="hud-btn"
           :class="{ active: autoTour }"
           :aria-pressed="autoTour"
+          title="快捷键 Space"
           @click="toggleTour"
         >
           {{ autoTour ? "Ⅱ 暂停轮播" : "▶ 开始轮播" }}
         </button>
         <button type="button" class="hud-btn" @click="reload">↻ 刷新数据</button>
+        <button
+          v-if="fullscreenSupported"
+          type="button"
+          class="hud-btn"
+          :aria-pressed="isFullscreen"
+          title="快捷键 F"
+          @click="toggleFullscreen"
+        >
+          {{ isFullscreen ? "⤡ 退出全屏" : "⤢ 全屏" }}
+        </button>
       </div>
     </header>
 
@@ -399,6 +527,7 @@ onBeforeUnmount(() => {
       <div v-if="scene && scene.buildings.length" class="scene-stage">
         <FloorScene
           v-if="selectedFloor"
+          ref="activeSceneRef"
           :floor="selectedFloor"
           :statuses="selectedFloorMetrics?.markers ?? []"
           :selected-location-id="selectedMarkerId"
@@ -407,6 +536,7 @@ onBeforeUnmount(() => {
         />
         <PublishedScene
           v-else-if="scene.model"
+          ref="activeSceneRef"
           :model="scene.model"
           :selected-key="selectedKey"
           :overlay-mode="overlayMode"
@@ -416,6 +546,7 @@ onBeforeUnmount(() => {
         />
         <CampusScene
           v-else
+          ref="activeSceneRef"
           :buildings="scene.buildings"
           :selected-key="selectedKey"
           :overlay-mode="overlayMode"
@@ -427,6 +558,39 @@ onBeforeUnmount(() => {
       <div v-else-if="scene && !scene.buildings.length" class="empty-scene">
         尚无已登记楼栋。请在后台维护楼栋与设施档案。
       </div>
+
+      <!-- 无人值守轮播聚焦态势浮卡 -->
+      <section
+        v-if="showTourBanner && selectedScene"
+        class="tour-banner"
+        aria-label="当前轮播楼栋态势"
+      >
+        <div class="tour-banner-head">
+          <span class="tour-tag">轮播聚焦</span>
+          <strong>{{ selectedScene.label }}</strong>
+          <span
+            v-if="selectedMetrics"
+            :class="['status-tag', buildingOverlays[selectedScene.key]?.riskLevel ?? 'normal']"
+          >
+            {{ statusBadge(buildingOverlays[selectedScene.key]?.riskLevel) }}
+            {{ statusLabel(buildingOverlays[selectedScene.key]?.riskLevel) }}
+          </span>
+        </div>
+        <div v-if="selectedMetrics" class="tour-banner-metrics">
+          <span>设施 {{ selectedMetrics.facilitySystems }} 套</span>
+          <span>今日巡检 {{ inspectionPercent }}%（待检 {{ selectedMetrics.inspection.pending }}）</span>
+        </div>
+        <div v-else class="tour-banner-metrics">
+          <span>楼栋数据待同步</span>
+        </div>
+        <button
+          type="button"
+          class="tour-detail-btn"
+          @click="selectBuilding(selectedScene.key)"
+        >
+          查看详情 →
+        </button>
+      </section>
 
       <!-- 3D 点位悬浮信息卡（楼层下钻点击点位时显示） -->
       <div v-if="selectedFloor && selectedMarker" class="marker-popover" role="status">
@@ -451,6 +615,7 @@ onBeforeUnmount(() => {
           type="button"
           class="rail-btn"
           :class="{ active: !selectedKey }"
+          title="快捷键 R"
           @click="returnToOverview"
         >
           <span class="rail-icon" aria-hidden="true">⌖</span>
@@ -536,11 +701,47 @@ onBeforeUnmount(() => {
           <div class="drawer-section">
             <div class="category-heading">
               <span>楼栋列表</span>
-              <strong>{{ scene.buildings.length }} <small>栋</small></strong>
+              <strong>{{ filteredBuildings.length }} / {{ scene.buildings.length }} <small>栋</small></strong>
             </div>
-            <div v-if="scene.buildings.length" class="building-list">
+            <div class="search-controls">
+              <input
+                v-model="buildingQuery"
+                type="search"
+                class="drawer-search"
+                placeholder="搜索楼栋名称…"
+                aria-label="搜索楼栋名称"
+              />
+              <div class="quick-filter-row" role="group" aria-label="楼栋状态快筛">
+                <button
+                  type="button"
+                  class="quick-pill"
+                  :class="{ active: buildingQuickFilter === 'all' }"
+                  @click="buildingQuickFilter = 'all'"
+                >
+                  全部
+                </button>
+                <button
+                  type="button"
+                  class="quick-pill"
+                  :class="{ active: buildingQuickFilter === 'risk' }"
+                  @click="buildingQuickFilter = 'risk'"
+                >
+                  有风险
+                </button>
+                <button
+                  type="button"
+                  class="quick-pill"
+                  :class="{ active: buildingQuickFilter === 'pending' }"
+                  @click="buildingQuickFilter = 'pending'"
+                >
+                  待巡检
+                </button>
+              </div>
+            </div>
+
+            <div v-if="filteredBuildings.length" class="building-list">
               <button
-                v-for="(building, index) in scene.buildings"
+                v-for="(building, index) in filteredBuildings"
                 :key="building.key"
                 type="button"
                 class="building-button"
@@ -570,7 +771,9 @@ onBeforeUnmount(() => {
                 </span>
               </button>
             </div>
-            <p v-else class="no-categories">没有可展示的楼栋。</p>
+            <p v-else class="no-categories">
+              {{ scene.buildings.length ? "没有符合筛选条件的楼栋。" : "没有可展示的楼栋。" }}
+            </p>
           </div>
         </template>
 
@@ -677,6 +880,14 @@ onBeforeUnmount(() => {
           <span>设施筛选</span>
         </button>
       </nav>
+
+      <!-- 画布右下角迷你视角工具条 -->
+      <div v-if="scene && scene.buildings.length" class="viewport-controls" role="group" aria-label="视角快捷控制">
+        <button type="button" class="vc-btn" title="放大视角" aria-label="放大视角" @click="activeSceneRef?.zoomIn?.()">+</button>
+        <button type="button" class="vc-btn" title="缩小视角" aria-label="缩小视角" @click="activeSceneRef?.zoomOut?.()">−</button>
+        <button type="button" class="vc-btn" title="切换俯视图" @click="activeSceneRef?.setTopView?.()">俯视</button>
+        <button type="button" class="vc-btn" title="复位视角 (R)" @click="activeSceneRef?.resetView?.()">复位</button>
+      </div>
 
       <!-- 右侧可展开半透明抽屉 -->
       <aside
