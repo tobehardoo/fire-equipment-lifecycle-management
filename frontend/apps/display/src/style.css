@@ -568,6 +568,18 @@ button:focus-visible {
   display: block;
   font-size: 13px;
 }
+.building-region,
+.region-tag {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--display-line-strong);
+  color: var(--display-ink-2);
+  background: rgba(16, 48, 64, 0.72);
+}
 .building-name small {
   display: block;
   font-size: 11px;
@@ -698,6 +710,77 @@ button:focus-visible {
 .crumb-current {
   color: var(--display-ink-1);
   font-weight: 600;
+}
+
+@media (min-width: 1600px) {
+  .topbar {
+    height: 64px;
+    padding: 0 26px;
+  }
+  .brand strong {
+    font-size: 18px;
+  }
+  .brand span:not(.brand-mark) {
+    font-size: 12px;
+  }
+  .kpi-pill {
+    padding: 7px 16px;
+  }
+  .kpi-pill span {
+    font-size: 13px;
+  }
+  .kpi-pill strong {
+    font-size: 24px;
+  }
+  .kpi-pill small {
+    font-size: 13px;
+  }
+  .hud-btn,
+  .live-indicator {
+    font-size: 14px;
+  }
+  .rail-btn {
+    width: 84px;
+    padding: 14px 8px;
+    font-size: 14px;
+  }
+  .rail-icon {
+    font-size: 22px;
+  }
+  .floating-drawer {
+    width: 364px;
+    padding: 18px;
+  }
+  .left-drawer {
+    left: 112px;
+  }
+  .right-drawer {
+    right: 112px;
+  }
+  .drawer-header h2 {
+    font-size: 19px;
+  }
+  .category-list li,
+  .progress-block p,
+  .no-categories,
+  .floor-counts,
+  .building-name strong,
+  .tour-banner-metrics,
+  .bottom-hud,
+  .breadcrumbs,
+  .legend,
+  .crumb-btn,
+  .overview-button-inline,
+  .active-chip {
+    font-size: 14px;
+  }
+  .tour-banner-head {
+    font-size: 16px;
+  }
+  .bottom-hud {
+    min-height: 52px;
+    padding: 8px 26px;
+  }
 }
 
 @media (max-width: 960px) {

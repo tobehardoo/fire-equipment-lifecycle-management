@@ -25,7 +25,10 @@ let scene: THREE.Scene | undefined;
 let camera: THREE.PerspectiveCamera | undefined;
 let controls: OrbitControls | undefined;
 let ground: THREE.Mesh | undefined;
+let grid: THREE.GridHelper | undefined;
 let frame = 0;
+let needsRender = true;
+let lastHoverCheck = 0;
 let observer: ResizeObserver | undefined;
 let unbindContext: (() => void) | undefined;
 
@@ -105,6 +108,7 @@ function updateAppearances() {
     edgeMat.opacity = style.transparent ? style.opacity : 0.65;
     entry.label.material.opacity = style.transparent ? Math.max(0.35, style.opacity) : 1;
   }
+  needsRender = true;
 }
 
 function build() {
@@ -157,6 +161,7 @@ function moveCameraTo(nextLookAt: THREE.Vector3, nextCamPos: THREE.Vector3) {
     flyLookAt = nextLookAt;
     flyCameraPos = nextCamPos;
   }
+  needsRender = true;
 }
 
 function focus(key: string | null) {
@@ -184,6 +189,7 @@ function zoomBy(factor: number) {
   offset.setLength(length);
   camera.position.copy(controls.target).add(offset);
   controls.update();
+  needsRender = true;
 }
 
 function setTopView() {
@@ -211,6 +217,7 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  needsRender = true;
 }
 
 function animate() {
@@ -224,9 +231,13 @@ function animate() {
       flyLookAt = null;
       flyCameraPos = null;
     }
+    needsRender = true;
   }
-  controls?.update();
-  if (scene && camera) renderer?.render(scene, camera);
+  const dampingMoving = controls?.update() ?? false;
+  if ((needsRender || dampingMoving) && scene && camera) {
+    renderer?.render(scene, camera);
+    needsRender = false;
+  }
 }
 
 function raycastBuilding(event: PointerEvent): string | null {
@@ -253,6 +264,9 @@ function onPointerMove(event: PointerEvent) {
     hovering.value = false;
     return;
   }
+  const now = performance.now();
+  if (now - lastHoverCheck < 70) return;
+  lastHoverCheck = now;
   hovering.value = Boolean(raycastBuilding(event));
 }
 
@@ -290,6 +304,7 @@ function initRenderer() {
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.minDistance = 14;
     controls.maxDistance = 320;
+    controls.addEventListener("change", () => { needsRender = true; });
     scene.add(new THREE.HemisphereLight(0xd3e6eb, 0x1b3942, 2.4));
     const sun = new THREE.DirectionalLight(0xffdfb7, 3.2);
     sun.position.set(-32, 68, 35);
@@ -307,7 +322,7 @@ function initRenderer() {
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
-    const grid = new THREE.GridHelper(180, 18, 0x315e6a, 0x244350);
+    grid = new THREE.GridHelper(180, 18, 0x315e6a, 0x244350);
     grid.position.y = 0.05;
     scene.add(grid);
     observer = new ResizeObserver(resize);
@@ -338,6 +353,8 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   unbindContext?.();
   disposeMeshes();
+  grid?.geometry.dispose();
+  (grid?.material as THREE.Material | undefined)?.dispose();
   ground?.geometry.dispose();
   (ground?.material as THREE.Material | undefined)?.dispose();
   controls?.dispose();

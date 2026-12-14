@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
   buildingFromObject,
   createModelComposition,
@@ -12,7 +12,7 @@ import {
 } from "@fe/scene3d";
 import type { PublishedModel } from "./api";
 import { RISK_META, prefersReducedMotion, type BuildingOverlayState, type OverlayMode } from "./displayState";
-import { bindWebGLContextRecovery } from "./sceneUtils";
+import { bindWebGLContextRecovery, createGltfLoader, fetchBinaryWithProgress } from "./sceneUtils";
 
 const props = defineProps<{
   model: PublishedModel;
@@ -25,6 +25,7 @@ const emit = defineEmits<{ select: [key: string] }>();
 
 const host = ref<HTMLElement | null>(null);
 const loading = ref(true);
+const loadProgress = ref<number | null>(null);
 const error = ref("");
 const contextLost = ref(false);
 const hovering = ref(false);
@@ -33,6 +34,8 @@ let renderer: THREE.WebGLRenderer | undefined;
 let camera: THREE.PerspectiveCamera | undefined;
 let controls: OrbitControls | undefined;
 let scene: THREE.Scene | undefined;
+let pmrem: THREE.PMREMGenerator | undefined;
+let envTarget: THREE.WebGLRenderTarget | undefined;
 let content: ModelComposition | undefined;
 let modelRoot: THREE.Group | undefined;
 let observer: ResizeObserver | undefined;
@@ -40,23 +43,38 @@ let unbindContext: (() => void) | undefined;
 let frame = 0;
 let sequence = 0;
 let span = 50;
+let needsRender = true;
+let lastHoverCheck = 0;
 let pointerDown: { x: number; y: number } | null = null;
 let flyLookAt: THREE.Vector3 | null = null;
 let flyCameraPos: THREE.Vector3 | null = null;
 const pointer = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
+const scratchColor = new THREE.Color();
 
 interface CachedMaterialState {
   material: THREE.Material;
-  colorHex: number | null;
+  baseColor: THREE.Color | null;
   emissiveHex: number | null;
   opacity: number;
   transparent: boolean;
 }
 const boundMeshCache = new Map<string, CachedMaterialState[]>();
+const disposableOriginals = new Set<THREE.Material>();
+const unboundRings = new Map<string, THREE.Mesh>();
+let raycastTargets: THREE.Object3D[] = [];
 
 function clearContent() {
   boundMeshCache.clear();
+  for (const mat of disposableOriginals) mat.dispose();
+  disposableOriginals.clear();
+  for (const ring of unboundRings.values()) {
+    ring.parent?.remove(ring);
+    ring.geometry.dispose();
+    (ring.material as THREE.Material).dispose();
+  }
+  unboundRings.clear();
+  raycastTargets = [];
   content?.dispose();
   content = undefined;
   if (modelRoot) disposeModelResources(modelRoot);
@@ -65,25 +83,35 @@ function clearContent() {
 
 /**
  * Clones materials on bound building meshes so risk/inspection/facility overlays can tint
- * and dim the actual 3D building geometry without mutating shared GLTF materials.
+ * via color lerp without mutating shared GLTF materials, while tracking replaced originals for disposal.
  */
 function indexBoundBuildingMeshes() {
   boundMeshCache.clear();
+  for (const mat of disposableOriginals) mat.dispose();
+  disposableOriginals.clear();
+  raycastTargets = [];
   if (!content) return;
+
   const markerSet = new Set<THREE.Object3D>(content.markers.values());
+  raycastTargets.push(...content.markers.values());
+
   content.group.traverse((object) => {
     if (!(object instanceof THREE.Mesh) || markerSet.has(object)) return;
     const key = buildingFromObject(object);
     if (!key) return;
+    raycastTargets.push(object);
     const originals = Array.isArray(object.material) ? object.material : [object.material];
-    const cloned = originals.map((mat) => mat.clone());
+    const cloned = originals.map((mat) => {
+      disposableOriginals.add(mat);
+      return mat.clone();
+    });
     object.material = Array.isArray(object.material) ? cloned : cloned[0];
     const list = boundMeshCache.get(key) ?? [];
     for (const mat of cloned) {
       const std = mat as THREE.MeshStandardMaterial;
       list.push({
         material: mat,
-        colorHex: std.color ? std.color.getHex() : null,
+        baseColor: std.color ? std.color.clone() : null,
         emissiveHex: std.emissive ? std.emissive.getHex() : null,
         opacity: mat.opacity,
         transparent: mat.transparent,
@@ -91,6 +119,27 @@ function indexBoundBuildingMeshes() {
     }
     boundMeshCache.set(key, list);
   });
+
+  // Ground indicator rings for buildings that only have coordinate anchors (nodeIndex === null)
+  const ringRadius = Math.max(1.8, content.span * 0.042);
+  for (const binding of props.model.bindings) {
+    if (binding.nodeIndex !== null && boundMeshCache.has(binding.building)) continue;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(ringRadius * 0.72, ringRadius, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x47cbd0,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(binding.x, binding.y + 0.08, binding.z);
+    ring.userData.buildingKey = binding.building;
+    content.group.add(ring);
+    unboundRings.set(binding.building, ring);
+    raycastTargets.push(ring);
+  }
 }
 
 function applyOverlays() {
@@ -120,7 +169,7 @@ function applyOverlays() {
     }
   }
 
-  // 2. Sync actual building GLB mesh materials (restore cleanly when overlayMode === "none")
+  // 2. Sync actual building GLB mesh materials using lerp to preserve PBR textures & shadows
   for (const [building, states] of boundMeshCache) {
     const active = building === props.selectedKey;
     const overlay = props.buildingOverlays?.[building];
@@ -128,13 +177,15 @@ function applyOverlays() {
     for (const item of states) {
       const mat = item.material as THREE.MeshStandardMaterial;
       if (props.overlayMode === "risk" && overlay) {
-        if (mat.color) mat.color.setHex(RISK_META[overlay.riskLevel].hex);
+        scratchColor.setHex(RISK_META[overlay.riskLevel].hex);
+        if (mat.color && item.baseColor) mat.color.copy(item.baseColor).lerp(scratchColor, 0.52);
         if (mat.emissive) mat.emissive.setHex(active ? 0x4b2f16 : 0x122634);
       } else if (props.overlayMode === "inspection" && overlay) {
-        if (mat.color) mat.color.setHex(overlay.hasPendingInspection ? 0xf0a464 : 0x3b5866);
-        if (mat.emissive) mat.emissive.setHex(overlay.hasPendingInspection ? 0x502c12 : 0x0a1c26);
+        scratchColor.setHex(overlay.hasPendingInspection ? 0xf0a464 : 0x3b5866);
+        if (mat.color && item.baseColor) mat.color.copy(item.baseColor).lerp(scratchColor, 0.5);
+        if (mat.emissive) mat.emissive.setHex(overlay.hasPendingInspection ? 0x45250e : 0x0a1c26);
       } else {
-        if (mat.color && item.colorHex !== null) mat.color.setHex(item.colorHex);
+        if (mat.color && item.baseColor) mat.color.copy(item.baseColor);
         if (mat.emissive && item.emissiveHex !== null) {
           mat.emissive.setHex(active ? 0x402715 : item.emissiveHex);
         }
@@ -153,6 +204,23 @@ function applyOverlays() {
       mat.needsUpdate = true;
     }
   }
+
+  // 3. Sync unbound anchor ground rings
+  for (const [building, ring] of unboundRings) {
+    const active = building === props.selectedKey;
+    const overlay = props.buildingOverlays?.[building];
+    const dimmed = Boolean(props.hasFacilityFilter && overlay && !overlay.matchesFacility);
+    const mat = ring.material as THREE.MeshBasicMaterial;
+    let color = active ? 0xffac63 : 0x47cbd0;
+    if (props.overlayMode === "risk" && overlay) color = RISK_META[overlay.riskLevel].hex;
+    else if (props.overlayMode === "inspection" && overlay) {
+      color = overlay.hasPendingInspection ? 0xf0a464 : 0x3b5866;
+    }
+    mat.color.setHex(color);
+    mat.opacity = dimmed ? 0.16 : active ? 0.85 : 0.55;
+    ring.scale.setScalar(active ? 1.25 : 1);
+  }
+  needsRender = true;
 }
 
 function moveCameraTo(nextLookAt: THREE.Vector3, nextCamPos: THREE.Vector3) {
@@ -167,6 +235,7 @@ function moveCameraTo(nextLookAt: THREE.Vector3, nextCamPos: THREE.Vector3) {
     flyLookAt = nextLookAt;
     flyCameraPos = nextCamPos;
   }
+  needsRender = true;
 }
 
 function focus(key: string | null) {
@@ -191,6 +260,7 @@ function zoomBy(factor: number) {
   offset.setLength(length);
   camera.position.copy(controls.target).add(offset);
   controls.update();
+  needsRender = true;
 }
 
 function setTopView() {
@@ -214,11 +284,15 @@ async function load() {
   if (!scene || !camera || !controls) return;
   const turn = ++sequence;
   loading.value = true;
+  loadProgress.value = 0;
   error.value = "";
+  const gltfHandle = createGltfLoader();
   try {
-    const response = await fetch(props.model.modelUrl, { cache: "no-store" });
-    if (!response.ok) throw new Error(`模型读取失败 (${response.status})`);
-    const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), "");
+    const buffer = await fetchBinaryWithProgress(props.model.modelUrl, (percent) => {
+      if (turn === sequence) loadProgress.value = percent;
+    });
+    if (turn !== sequence) return;
+    const gltf = await gltfHandle.loader.parseAsync(buffer, "");
     if (turn !== sequence) { disposeModelResources(gltf.scene); return; }
     clearContent();
     modelRoot = gltf.scene;
@@ -243,7 +317,10 @@ async function load() {
     focus(props.selectedKey);
   } catch (cause) {
     if (turn === sequence) error.value = cause instanceof Error ? cause.message : "模型加载失败";
-  } finally { if (turn === sequence) loading.value = false; }
+  } finally {
+    gltfHandle.dispose();
+    if (turn === sequence) loading.value = false;
+  }
 }
 
 function resize() {
@@ -254,6 +331,7 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  needsRender = true;
 }
 
 function animate() {
@@ -267,13 +345,17 @@ function animate() {
       flyLookAt = null;
       flyCameraPos = null;
     }
+    needsRender = true;
   }
-  controls?.update();
-  if (scene && camera) renderer?.render(scene, camera);
+  const dampingMoving = controls?.update() ?? false;
+  if ((needsRender || dampingMoving) && scene && camera) {
+    renderer?.render(scene, camera);
+    needsRender = false;
+  }
 }
 
 function raycastBuilding(event: PointerEvent): string | null {
-  if (!renderer || !camera || !content) return null;
+  if (!renderer || !camera || raycastTargets.length === 0) return null;
   const rect = renderer.domElement.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return null;
   pointer.set(
@@ -281,7 +363,7 @@ function raycastBuilding(event: PointerEvent): string | null {
     -((event.clientY - rect.top) / rect.height) * 2 + 1,
   );
   raycaster.setFromCamera(pointer, camera);
-  for (const hit of raycaster.intersectObject(content.group, true)) {
+  for (const hit of raycaster.intersectObjects(raycastTargets, true)) {
     const building = buildingFromObject(hit.object);
     if (building) return building;
   }
@@ -299,6 +381,9 @@ function onPointerMove(event: PointerEvent) {
     hovering.value = false;
     return;
   }
+  const now = performance.now();
+  if (now - lastHoverCheck < 70) return;
+  lastHoverCheck = now;
   hovering.value = Boolean(raycastBuilding(event));
 }
 
@@ -316,6 +401,8 @@ onMounted(() => {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     host.value.append(renderer.domElement);
     unbindContext = bindWebGLContextRecovery(
       renderer.domElement,
@@ -323,9 +410,12 @@ onMounted(() => {
       () => { contextLost.value = false; resize(); },
     );
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x081b29);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x355266, 2.5));
-    const sun = new THREE.DirectionalLight(0xffe1ba, 3);
+    scene.background = new THREE.Color(0x071923);
+    pmrem = new THREE.PMREMGenerator(renderer);
+    envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
+    scene.add(new THREE.HemisphereLight(0xdbeaf0, 0x223844, 1.35));
+    const sun = new THREE.DirectionalLight(0xffe7c7, 2.2);
     sun.position.set(-30, 60, 40);
     scene.add(sun);
     camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
@@ -334,6 +424,7 @@ onMounted(() => {
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.addEventListener("change", () => { needsRender = true; });
     observer = new ResizeObserver(resize);
     observer.observe(host.value);
     resize();
@@ -356,6 +447,8 @@ onBeforeUnmount(() => {
   unbindContext?.();
   controls?.dispose();
   clearContent();
+  envTarget?.dispose();
+  pmrem?.dispose();
   renderer?.dispose();
   renderer?.domElement.remove();
 });
@@ -371,7 +464,12 @@ onBeforeUnmount(() => {
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
   >
-    <div v-if="loading" class="overlay" role="status">正在加载已发布的三维模型…</div>
+    <div v-if="loading" class="overlay" role="status">
+      <div class="progress-wrap">
+        <p>正在加载已发布的三维模型… {{ loadProgress !== null ? `${loadProgress}%` : "" }}</p>
+        <div v-if="loadProgress !== null" class="load-bar"><span :style="{ width: `${loadProgress}%` }" /></div>
+      </div>
+    </div>
     <div v-else-if="contextLost" class="overlay error" role="alert">
       <div>
         <p>三维渲染上下文已断开，正在等待恢复。</p>
@@ -392,5 +490,8 @@ onBeforeUnmount(() => {
 .published-canvas.hovering { cursor: pointer; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: #f5e2ce; background: #081b29e6; text-align: center; }
 .overlay.error { color: #ffcabd; }
+.progress-wrap { min-width: 240px; }
+.load-bar { height: 5px; margin-top: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.load-bar span { display: block; height: 100%; background: #f0a464; transition: width 120ms ease; }
 .retry-btn { margin-top: 10px; padding: 6px 14px; border-radius: 6px; border: 1px solid #f0a464; background: rgba(240, 164, 100, 0.16); color: #edf5f4; font-size: 12px; cursor: pointer; }
 </style>

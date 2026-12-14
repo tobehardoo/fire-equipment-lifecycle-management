@@ -7,10 +7,12 @@
 | GET 接口 | 数据 | 刷新 |
 | --- | --- | --- |
 | `/api/public-display/scene` | `source=sample/published`、`version`、楼栋索引；发布时含模型类型、绑定和版本化 URL | 前端每 60 秒读取 |
-| `/api/public-display/model?publicationId=…` | 只返回当前发布版本的 GLB 字节 | 随发布版本变化时读取 |
+| `/api/public-display/model?publicationId=…` | 流式返回当前发布版本的 GLB 字节（带 `Content-Length` 与版本化强缓存） | 随发布版本变化时读取 |
 | `/api/public-display/metrics` | `updatedAt`、园区汇总、楼栋级设施类别/数量、今日巡检与楼层点位状态/设施分类代码 | 前端每 15 秒读取 |
 
-示例展示默认关闭；没有发布场景时，云端的场景与指标接口返回 404。`start_web.py` 的本地启动默认打开示例。发布后不依赖示例开关，场景和指标才可匿名读取。公开模型端点只接受当前发布 ID，旧 ID 返回 404。三个接口允许匿名 GET/HEAD，返回 `Cache-Control: no-store`。其它业务接口保持登录与权限检查。公开投影不返回点位编号、精确位置、人员、事项、审批或证据；发布绑定包含楼栋模型坐标，管理员发布前须确认这些坐标可以公开。园区只汇总未解除影响区域数量，不给出区域和楼栋定位。
+示例展示默认关闭；没有发布场景时，云端的场景与指标接口返回 404。`start_web.py` 的本地启动默认打开示例。发布后不依赖示例开关，场景和指标才可匿名读取。公开模型端点只接受当前发布 ID，旧 ID 返回 404。三个接口允许匿名 GET/HEAD，返回 `Cache-Control: no-store`。其它业务接口保持登录与权限检查。公开投影不返回点位编号、精确位置、人员、事项、审批或证据；楼层点位默认启用 `firesafety.public-display.mask-location-labels=true` 脱敏为 `消防点位 #01` 并隐藏区域详情（受控内部展厅可显式关闭）。发布绑定包含楼栋模型坐标，管理员发布前须确认这些坐标可以公开。园区只汇总未解除影响区域数量，不给出区域和楼栋定位。
+
+器材状态统一复用主业务 `ComplianceRisk.classify()` 判定（纳入巡检、维保到期与 `expire_at` 超龄未报废），再结合 `inspection_hold` 映射至 `normal / dueSoon / overdue / abnormal`。
 
 设施类别存在 `facility_system.category`，后台设施档案可维护。既有系统迁移为 `other`，需由业务人员核对后重分类。统计单位是设施系统档案的套数，不是器材件数。示例场景的楼栋由有效 `placement_location.building` 去重；发布场景的楼栋指标只覆盖发布快照中的楼栋，避免新增未发布楼栋导致大屏数量与模型不一致。空楼栋不展示。
 

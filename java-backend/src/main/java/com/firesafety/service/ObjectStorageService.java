@@ -49,13 +49,23 @@ public class ObjectStorageService {
 
     public byte[] getObject(String objectKey) {
         if (!isEnabled()) throw new IllegalStateException("MinIO 对象存储未启用");
-        try (InputStream stream = client().getObject(GetObjectArgs.builder()
-                .bucket(properties.getBucket())
-                .object(objectKey)
-                .build())) {
+        try (InputStream stream = openObjectStream(objectKey)) {
             return stream.readAllBytes();
         } catch (Exception ex) {
             throw new IllegalStateException("从 MinIO 读取对象失败: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** Opens a streaming handle to a MinIO object; caller is responsible for closing it. */
+    public InputStream openObjectStream(String objectKey) {
+        if (!isEnabled()) throw new IllegalStateException("MinIO 对象存储未启用");
+        try {
+            return client().getObject(GetObjectArgs.builder()
+                    .bucket(properties.getBucket())
+                    .object(objectKey)
+                    .build());
+        } catch (Exception ex) {
+            throw new IllegalStateException("从 MinIO 打开对象流失败: " + ex.getMessage(), ex);
         }
     }
 

@@ -4,10 +4,12 @@ import com.firesafety.auth.PublicDisplayRead;
 import com.firesafety.common.Result;
 import com.firesafety.service.PublicDisplayService;
 import com.firesafety.service.SceneCompositionService;
+import com.firesafety.service.SceneModelAssetService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +17,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/public-display")
@@ -42,30 +48,41 @@ public class PublicDisplayController {
 
     @PublicDisplayRead
     @GetMapping("/model")
-    public ResponseEntity<byte[]> model(@RequestParam long publicationId) {
-        return glbResponse(() -> scenes.activeModel(publicationId));
+    public ResponseEntity<StreamingResponseBody> model(@RequestParam long publicationId) {
+        return glbResponse(() -> scenes.activeModelStream(publicationId));
     }
 
     @PublicDisplayRead
     @GetMapping("/floor-model")
-    public ResponseEntity<byte[]> floorModel(@RequestParam long publicationId,
-                                             @RequestParam String building,
-                                             @RequestParam String floor) {
-        return glbResponse(() -> scenes.activeFloorModel(publicationId, building, floor));
+    public ResponseEntity<StreamingResponseBody> floorModel(@RequestParam long publicationId,
+                                                          @RequestParam String building,
+                                                          @RequestParam String floor) {
+        return glbResponse(() -> scenes.activeFloorModelStream(publicationId, building, floor));
     }
 
-    private ResponseEntity<byte[]> glbResponse(java.util.function.Supplier<byte[]> loader) {
-        byte[] content;
+    private ResponseEntity<StreamingResponseBody> glbResponse(
+            java.util.function.Supplier<SceneModelAssetService.ModelStream> loader) {
+        SceneModelAssetService.ModelStream modelStream;
         try {
-            content = loader.get();
+            modelStream = loader.get();
         } catch (com.firesafety.common.exception.BusinessException missing) {
             if (!com.firesafety.common.enums.ResultCode.NOT_FOUND.getCode().equals(missing.getCode())) throw missing;
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType("model/gltf-binary"))
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header("X-Content-Type-Options", "nosniff")
-                .body(content);
+        StreamingResponseBody body = output -> {
+            try (InputStream input = modelStream.opener().get()) {
+                input.transferTo(output);
+            }
+        };
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("model/gltf-binary"))
+                // URL carries versioned publicationId, so immutable long-lived caching is safe.
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePublic().immutable())
+                .header("X-Content-Type-Options", "nosniff");
+        if (modelStream.byteLength() >= 0) {
+            builder.contentLength(modelStream.byteLength());
+        }
+        return builder.body(body);
     }
 
     @PublicDisplayRead

@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { disposeModelResources } from "@fe/scene3d";
 import type { MarkerRiskStatus, MarkerStatus, SceneFloor } from "./api";
 import { RISK_META, prefersReducedMotion } from "./displayState";
-import { bindWebGLContextRecovery, computeNormalizedBounds, createSpriteLabel } from "./sceneUtils";
+import {
+  bindWebGLContextRecovery,
+  computeNormalizedBounds,
+  createGltfLoader,
+  createSpriteLabel,
+  fetchBinaryWithProgress,
+} from "./sceneUtils";
 
 const props = defineProps<{
   floor: SceneFloor;
@@ -28,14 +33,17 @@ const STATUS_COLORS: Record<MarkerRiskStatus, { hex: number; css: string; label:
 
 const host = ref<HTMLElement | null>(null);
 const loading = ref(false);
+const loadProgress = ref<number | null>(null);
 const modelError = ref("");
 const contextLost = ref(false);
 const hovering = ref(false);
+const hoveredLocationId = ref<number | null>(null);
 
 let renderer: THREE.WebGLRenderer | undefined;
 let scene: THREE.Scene | undefined;
 let camera: THREE.PerspectiveCamera | undefined;
 let controls: OrbitControls | undefined;
+let grid: THREE.GridHelper | undefined;
 let observer: ResizeObserver | undefined;
 let unbindContext: (() => void) | undefined;
 let modelRoot: THREE.Group | undefined;
@@ -43,12 +51,22 @@ let markerGroup: THREE.Group | undefined;
 let frame = 0;
 let sequence = 0;
 let span = 20;
+let needsRender = true;
+let lastHoverCheck = 0;
 let sceneCenter = new THREE.Vector3();
 let pointerDown: { x: number; y: number } | null = null;
 let flyLookAt: THREE.Vector3 | null = null;
 let flyCameraPos: THREE.Vector3 | null = null;
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+
+interface MarkerEntry {
+  locationId: number;
+  status: MarkerRiskStatus;
+  mesh: THREE.Mesh;
+  label: THREE.Sprite;
+}
+let markerEntries: MarkerEntry[] = [];
 
 const statusByLocation = computed(() => new Map(props.statuses.map((item) => [item.locationId, item])));
 const visibleMarkers = computed(() => {
@@ -64,7 +82,7 @@ const showSchematic = computed(() => !props.floor.modelUrl || Boolean(modelError
 
 function markerColor(locationId: number) {
   const state = statusByLocation.value.get(locationId)?.status ?? "normal";
-  return STATUS_COLORS[state];
+  return { ...STATUS_COLORS[state], state };
 }
 
 function clearModel() {
@@ -76,6 +94,7 @@ function clearModel() {
 }
 
 function clearMarkers() {
+  markerEntries = [];
   if (markerGroup) {
     markerGroup.traverse((obj) => {
       if (obj instanceof THREE.Sprite) {
@@ -89,7 +108,21 @@ function clearMarkers() {
   }
 }
 
-function rebuildMarkers() {
+function updateMarkerSelection() {
+  for (const entry of markerEntries) {
+    const selected = entry.locationId === props.selectedLocationId;
+    const hovered = entry.locationId === hoveredLocationId.value;
+    const mat = entry.mesh.material as THREE.MeshStandardMaterial;
+    mat.emissiveIntensity = selected ? 0.68 : hovered ? 0.45 : 0.2;
+    entry.mesh.scale.setScalar(selected ? 1.4 : hovered ? 1.2 : 1);
+    // Show labels only for selected, hovered, overdue, or abnormal markers to prevent overlap
+    const highRisk = entry.status === "abnormal" || entry.status === "overdue";
+    entry.label.visible = selected || hovered || highRisk;
+  }
+  needsRender = true;
+}
+
+function buildMarkers() {
   if (!scene) return;
   clearMarkers();
   const group = new THREE.Group();
@@ -99,26 +132,26 @@ function rebuildMarkers() {
   const geometry = new THREE.SphereGeometry(radius, 16, 12);
   for (const marker of visibleMarkers.value) {
     const info = markerColor(marker.locationId);
-    const selected = marker.locationId === props.selectedLocationId;
     const material = new THREE.MeshStandardMaterial({
       color: info.hex,
       emissive: info.hex,
-      emissiveIntensity: selected ? 0.6 : 0.22,
+      emissiveIntensity: 0.2,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(marker.x, marker.y + radius, marker.z);
-    if (selected) mesh.scale.setScalar(1.38);
     mesh.userData.locationId = marker.locationId;
 
-    const label = createSpriteLabel(`${info.badge} ${marker.label}`, selected ? "#ffd6b2" : info.css, labelW, labelH);
+    const label = createSpriteLabel(`${info.badge} ${marker.label}`, info.css, labelW, labelH);
     label.position.y = radius * 2.2 + labelH * 0.5;
     label.userData.locationId = marker.locationId;
     mesh.add(label);
 
+    markerEntries.push({ locationId: marker.locationId, status: info.state, mesh, label });
     group.add(mesh);
   }
   markerGroup = group;
   scene.add(group);
+  updateMarkerSelection();
 }
 
 function moveCameraTo(nextLookAt: THREE.Vector3, nextCamPos: THREE.Vector3) {
@@ -133,6 +166,7 @@ function moveCameraTo(nextLookAt: THREE.Vector3, nextCamPos: THREE.Vector3) {
     flyLookAt = nextLookAt;
     flyCameraPos = nextCamPos;
   }
+  needsRender = true;
 }
 
 function focusMarker(locationId: number | null) {
@@ -165,6 +199,7 @@ function zoomBy(factor: number) {
   offset.setLength(length);
   camera.position.copy(controls.target).add(offset);
   controls.update();
+  needsRender = true;
 }
 
 function setTopView() {
@@ -195,15 +230,16 @@ async function loadModel() {
   }
   const currentSeq = ++sequence;
   loading.value = true;
+  loadProgress.value = 0;
   modelError.value = "";
   clearModel();
+  const gltfHandle = createGltfLoader();
   try {
-    const response = await fetch(url, { cache: "no-store" });
-    if (!response.ok) throw new Error(`楼层模型不可用 (${response.status})`);
-    const buffer = await response.arrayBuffer();
+    const buffer = await fetchBinaryWithProgress(url, (percent) => {
+      if (currentSeq === sequence) loadProgress.value = percent;
+    });
     if (currentSeq !== sequence) return;
-    const loader = new GLTFLoader();
-    const gltf = await loader.parseAsync(buffer, "");
+    const gltf = await gltfHandle.loader.parseAsync(buffer, "");
     if (currentSeq !== sequence) {
       disposeModelResources(gltf.scene);
       return;
@@ -211,12 +247,13 @@ async function loadModel() {
     modelRoot = gltf.scene;
     scene?.add(modelRoot);
     frameScene();
-    rebuildMarkers();
+    buildMarkers();
   } catch (cause) {
     if (currentSeq === sequence) {
       modelError.value = cause instanceof Error ? cause.message : "楼层三维模型加载失败，已切换平面视图";
     }
   } finally {
+    gltfHandle.dispose();
     if (currentSeq === sequence) loading.value = false;
   }
 }
@@ -246,20 +283,22 @@ function setupThree() {
     unbindContext = bindWebGLContextRecovery(
       instance.domElement,
       () => { contextLost.value = true; },
-      () => { contextLost.value = false; },
+      () => { contextLost.value = false; needsRender = true; },
     );
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
-    scene.add(new THREE.AmbientLight(0xffffff, 1.1));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+    scene.background = new THREE.Color(0x0b1d28);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
     keyLight.position.set(16, 28, 18);
     scene.add(keyLight);
-    scene.add(new THREE.GridHelper(40, 20, 0x334155, 0x1e293b));
+    grid = new THREE.GridHelper(40, 20, 0x334155, 0x1e293b);
+    scene.add(grid);
     camera = new THREE.PerspectiveCamera(45, (container.clientWidth || 640) / (container.clientHeight || 360), 0.1, 2000);
     controls = new OrbitControls(camera, instance.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.addEventListener("change", () => { needsRender = true; });
     observer = new ResizeObserver(() => {
       if (!renderer || !camera || !host.value) return;
       const w = host.value.clientWidth || 640;
@@ -267,6 +306,7 @@ function setupThree() {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      needsRender = true;
     });
     observer.observe(container);
 
@@ -281,7 +321,15 @@ function setupThree() {
         hovering.value = false;
         return;
       }
-      hovering.value = raycastMarker(dom, e) !== null;
+      const now = performance.now();
+      if (now - lastHoverCheck < 70) return;
+      lastHoverCheck = now;
+      const hitId = raycastMarker(dom, e);
+      hovering.value = hitId !== null;
+      if (hoveredLocationId.value !== hitId) {
+        hoveredLocationId.value = hitId;
+        updateMarkerSelection();
+      }
     });
     dom.addEventListener("pointerup", (e) => {
       if (!pointerDown || Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 5) return;
@@ -300,9 +348,13 @@ function setupThree() {
           flyLookAt = null;
           flyCameraPos = null;
         }
+        needsRender = true;
       }
-      controls?.update();
-      if (renderer && scene && camera) renderer.render(scene, camera);
+      const dampingMoving = controls?.update() ?? false;
+      if ((needsRender || dampingMoving) && renderer && scene && camera) {
+        renderer.render(scene, camera);
+        needsRender = false;
+      }
     };
     tick();
   } catch {
@@ -319,17 +371,21 @@ watch(() => props.floor.modelUrl, (next) => {
   if (next && !renderer) setupThree();
   void loadModel();
 });
-watch(() => [props.floor.markers, props.statuses, props.selectedLocationId, props.facilityFilter], rebuildMarkers, { deep: true });
+watch(() => [props.floor.markers, props.statuses, props.facilityFilter], buildMarkers, { deep: true });
 watch(() => props.selectedLocationId, (next) => {
+  updateMarkerSelection();
   if (!showSchematic.value && next !== null) focusMarker(next);
 });
 
 onBeforeUnmount(() => {
+  sequence++;
   cancelAnimationFrame(frame);
   observer?.disconnect();
   unbindContext?.();
   clearModel();
   clearMarkers();
+  grid?.geometry.dispose();
+  (grid?.material as THREE.Material | undefined)?.dispose();
   controls?.dispose();
   renderer?.dispose();
 });
@@ -337,7 +393,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="floor-stage" :class="{ hovering }">
-    <div v-if="loading" class="floor-status-banner" role="status">正在加载楼层模型…</div>
+    <div v-if="loading" class="floor-status-banner" role="status">
+      正在加载楼层模型… {{ loadProgress !== null ? `${loadProgress}%` : "" }}
+    </div>
     <div v-else-if="modelError || contextLost" class="floor-status-banner warn" role="status">
       <span>{{ contextLost ? "三维渲染上下文已断开，已切换平面点位视图。" : modelError }}</span>
       <button v-if="floor.modelUrl" type="button" class="retry-inline" @click="loadModel">重试加载</button>

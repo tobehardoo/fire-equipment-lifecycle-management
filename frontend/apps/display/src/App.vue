@@ -15,6 +15,7 @@ import {
   type BuildingOverlayState,
   type OverlayMode,
 } from "./displayState";
+import DisplayRingChart from "./DisplayRingChart.vue";
 
 type LeftDrawer = "buildings" | "floors" | null;
 type RightDrawer = "risk" | "inspection" | "facility" | null;
@@ -167,6 +168,16 @@ const showTourBanner = computed(
 );
 
 const campusRisk = computed(() => aggregateCampusRisk(metrics.value?.buildings ?? []));
+const riskChartSegments = computed(() => [
+  { label: "正常", value: campusRisk.value.normal, color: "var(--display-risk-ok)" },
+  { label: "临期", value: campusRisk.value.dueSoon, color: "var(--display-risk-soon)" },
+  { label: "超期", value: campusRisk.value.overdue, color: "var(--display-risk-over)" },
+  { label: "异常", value: campusRisk.value.abnormal, color: "var(--display-risk-abnormal)" },
+]);
+const inspectionChartSegments = computed(() => [
+  { label: "已完成", value: inspection.value?.completed ?? 0, color: "var(--display-risk-ok)" },
+  { label: "待巡检", value: inspection.value?.pending ?? 0, color: "rgba(240, 164, 100, 0.38)" },
+]);
 const facilityOptions = computed(() => collectFacilityOptions(metrics.value?.buildings ?? []));
 
 const inspection = computed(() =>
@@ -567,6 +578,7 @@ onBeforeUnmount(() => {
       >
         <div class="tour-banner-head">
           <span class="tour-tag">轮播聚焦</span>
+          <span v-if="selectedScene.region" class="region-tag">{{ selectedScene.region }}</span>
           <strong>{{ selectedScene.label }}</strong>
           <span
             v-if="selectedMetrics"
@@ -653,7 +665,10 @@ onBeforeUnmount(() => {
           <div class="drawer-header">
             <div>
               <p class="eyebrow">NAVIGATION / 01</p>
-              <h2>{{ selectedScene?.label || "园区概览" }}</h2>
+              <h2>
+                {{ selectedScene?.label || "园区概览" }}
+                <span v-if="selectedScene?.region" class="region-tag">{{ selectedScene.region }}</span>
+              </h2>
             </div>
             <button type="button" class="close-btn" aria-label="收起左侧面板" @click="activeLeftDrawer = null">×</button>
           </div>
@@ -754,7 +769,10 @@ onBeforeUnmount(() => {
               >
                 <span class="building-number">{{ String(index + 1).padStart(2, "0") }}</span>
                 <span class="building-name">
-                  <strong>{{ building.label }}</strong>
+                  <strong>
+                    {{ building.label }}
+                    <em v-if="building.region" class="building-region">{{ building.region }}</em>
+                  </strong>
                   <small>
                     {{
                       buildingMetrics.has(building.key)
@@ -904,6 +922,12 @@ onBeforeUnmount(() => {
             <button type="button" class="close-btn" aria-label="收起风险面板" @click="activeRightDrawer = null">×</button>
           </div>
           <div class="drawer-section">
+            <DisplayRingChart
+              title="园区点位风险分布"
+              :center-value="String(campusRisk.total)"
+              center-label="点位总数"
+              :segments="riskChartSegments"
+            />
             <div class="risk-grid">
               <div class="risk-cell ok"><span>● 正常</span><strong>{{ campusRisk.normal }}</strong></div>
               <div class="risk-cell soon"><span>▲ 临期</span><strong>{{ campusRisk.dueSoon }}</strong></div>
@@ -943,6 +967,12 @@ onBeforeUnmount(() => {
             <button type="button" class="close-btn" aria-label="收起巡检面板" @click="activeRightDrawer = null">×</button>
           </div>
           <div class="drawer-section">
+            <DisplayRingChart
+              title="今日巡检完成率"
+              :center-value="`${inspectionPercent}%`"
+              center-label="今日完成率"
+              :segments="inspectionChartSegments"
+            />
             <div class="progress-block">
               <div class="progress-title">
                 <span>{{ selectedScene ? selectedScene.label : "园区总进度" }}</span>

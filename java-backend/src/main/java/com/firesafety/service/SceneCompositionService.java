@@ -136,6 +136,32 @@ public class SceneCompositionService {
     }
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public SceneModelAssetService.ModelStream activeModelStream(long publicationId) {
+        Publication published = active();
+        if (published == null || published.id() != publicationId) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "场景版本已更新");
+        }
+        return assets.contentStream(published.assetId());
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public SceneModelAssetService.ModelStream activeFloorModelStream(long publicationId, String building, String floor) {
+        Publication published = active();
+        if (published == null || published.id() != publicationId || building == null || floor == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "楼层模型版本不存在");
+        }
+        String targetBuilding = building.trim();
+        String targetFloor = floor.trim();
+        Long floorAssetId = published.floorBindings().stream()
+                .filter(item -> targetBuilding.equals(item.building()) && targetFloor.equals(item.floor()))
+                .map(FloorBinding::assetId)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "该楼层未绑定模型"));
+        return assets.contentStream(floorAssetId);
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public byte[] activeModel(long publicationId) {
         Publication published = active();
         if (published == null || published.id() != publicationId) {

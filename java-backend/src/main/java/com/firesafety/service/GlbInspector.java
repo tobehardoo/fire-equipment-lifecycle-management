@@ -20,6 +20,13 @@ import java.util.Set;
 /** Structural GLB 2.0 gate. Browser preview is still required before scene publication. */
 @Component
 public class GlbInspector {
+    private static final Set<String> SUPPORTED_REQUIRED_EXTENSIONS = Set.of(
+            "KHR_draco_mesh_compression",
+            "EXT_meshopt_compression",
+            "KHR_materials_pbrSpecularGlossiness",
+            "KHR_materials_unlit",
+            "KHR_texture_transform"
+    );
     private static final int MAGIC = 0x46546c67;
     private static final int JSON = 0x4e4f534a;
     private static final int BIN = 0x004e4942;
@@ -56,6 +63,15 @@ public class GlbInspector {
         }
         if (!root.isObject() || !"2.0".equals(root.path("asset").path("version").asText())) {
             throw invalid("只接受 glTF 2.0 模型");
+        }
+        JsonNode requiredExtensions = root.path("extensionsRequired");
+        if (requiredExtensions.isArray()) {
+            for (JsonNode ext : requiredExtensions) {
+                String name = ext.asText("");
+                if (!name.isEmpty() && !SUPPORTED_REQUIRED_EXTENSIONS.contains(name)) {
+                    throw invalid("模型包含不支持的必需 glTF 扩展: " + name);
+                }
+            }
         }
         JsonNode buffers = root.path("buffers");
         if (!buffers.isArray() || buffers.size() != 1 || !buffers.get(0).path("byteLength").canConvertToInt()

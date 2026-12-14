@@ -1,6 +1,11 @@
 package com.firesafety.service;
 
+import com.firesafety.common.enums.ComplianceRisk;
 import com.firesafety.common.enums.FacilityCategory;
+import com.firesafety.entity.EquipmentItem;
+import com.firesafety.entity.Todo;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -29,14 +34,23 @@ public class PublicDisplayService {
             ORDER BY building
             """;
     private final JdbcTemplate jdbc;
+    private final boolean maskLocationLabels;
 
     public PublicDisplayService(JdbcTemplate jdbc) {
+        this(jdbc, true);
+    }
+
+    @Autowired
+    public PublicDisplayService(JdbcTemplate jdbc,
+                                @Value("${firesafety.public-display.mask-location-labels:true}") boolean maskLocationLabels) {
         this.jdbc = jdbc;
+        this.maskLocationLabels = maskLocationLabels;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Scene sampleScene() {
         List<String> names = buildings();
+        Map<String, String> regions = buildingRegions();
         int columns = Math.max(1, (int) Math.ceil(Math.sqrt(names.size())));
         int rows = Math.max(1, (int) Math.ceil((double) names.size() / columns));
         List<SceneBuilding> entries = new ArrayList<>();
@@ -46,17 +60,19 @@ public class PublicDisplayService {
             double x = (index % columns - (columns - 1) / 2.0) * 18;
             double z = (index / columns - (rows - 1) / 2.0) * 18;
             entries.add(new SceneBuilding(name, name, x, z, 8 + hash % 3, 7 + (hash / 3) % 3,
-                    10 + (hash / 9) % 6 * 2));
+                    10 + (hash / 9) % 6 * 2, regions.getOrDefault(name, "")));
         }
         return new Scene("sample", "sample-v1-" + Integer.toHexString(names.hashCode()), entries, null, List.of());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Scene publishedScene(SceneCompositionService.Publication publication) {
+        Map<String, String> regions = buildingRegions();
         List<SceneBuilding> entries = publication.bindings().stream()
-                .map(item -> new SceneBuilding(item.building(), item.building(), item.x(), item.z(), 8, 8, 10))
+                .map(item -> new SceneBuilding(item.building(), item.building(), item.x(), item.z(), 8, 8, 10,
+                        regions.getOrDefault(item.building(), "")))
                 .toList();
-        Map<Long, String[]> locationLabels = loadPublicLocationLabels();
+        Map<Long, String[]> locationLabels = maskLocationLabels ? Map.of() : loadPublicLocationLabels();
         List<SceneFloor> floors = publication.floorBindings() == null ? List.of()
                 : publication.floorBindings().stream()
                 .map(floorItem -> {
@@ -64,17 +80,25 @@ public class PublicDisplayService {
                             : "/api/public-display/floor-model?publicationId=" + publication.id()
                             + "&building=" + encodeParam(floorItem.building())
                             + "&floor=" + encodeParam(floorItem.floor());
-                    List<SceneFloorMarker> markers = floorItem.markers() == null ? List.of()
-                            : floorItem.markers().stream()
-                            .map(m -> {
+                    List<SceneFloorMarker> markers = new ArrayList<>();
+                    if (floorItem.markers() != null) {
+                        int seq = 0;
+                        for (var m : floorItem.markers()) {
+                            seq++;
+                            if (maskLocationLabels) {
+                                markers.add(new SceneFloorMarker(m.locationId(),
+                                        "消防点位 #" + String.format("%02d", seq), "",
+                                        m.x(), m.y(), m.z()));
+                            } else {
                                 String[] meta = locationLabels.getOrDefault(m.locationId(),
                                         new String[]{"点位 #" + m.locationId(), ""});
-                                return new SceneFloorMarker(m.locationId(), meta[0], meta[1],
-                                        m.x(), m.y(), m.z());
-                            })
-                            .toList();
+                                markers.add(new SceneFloorMarker(m.locationId(), meta[0], meta[1],
+                                        m.x(), m.y(), m.z()));
+                            }
+                        }
+                    }
                     return new SceneFloor(floorItem.building(), floorItem.floor(), floorItem.label(),
-                            modelUrl, markers);
+                            modelUrl, List.copyOf(markers));
                 })
                 .toList();
         return new Scene("published", "release-" + publication.id(), entries,
@@ -150,14 +174,18 @@ public class PublicDisplayService {
             if (building != null) building.completed.add(row.getLong("item_id"));
         });
 
+        LocalDate today = LocalDate.now();
         jdbc.query("""
                 SELECT BTRIM(l.building) AS building,
                        COALESCE(NULLIF(BTRIM(l.floor),''),'未标注楼层') AS floor,
                        l.id AS location_id,
+                       i.status,
                        i.inspection_hold,
-                       i.next_inspection_at
+                       i.expire_at,
+                       i.next_inspection_at,
+                       i.next_maintenance_at
                 FROM equipment_item i JOIN placement_location l ON l.id=i.location_id
-                WHERE i.deleted=0 AND l.deleted=0 AND i.status=30
+                WHERE i.deleted=0 AND l.deleted=0 AND i.status <> 60
                   AND NULLIF(BTRIM(l.building),'') IS NOT NULL
                 """, row -> {
             MutableBuilding building = byName.get(row.getString("building"));
@@ -165,9 +193,16 @@ public class PublicDisplayService {
             String floor = row.getString("floor");
             long locationId = row.getLong("location_id");
             boolean hold = row.getBoolean("inspection_hold");
-            Date nextDate = row.getDate("next_inspection_at");
-            LocalDate today = LocalDate.now();
-            String state = classifyEquipmentState(hold, nextDate == null ? null : nextDate.toLocalDate(), today);
+            EquipmentItem item = new EquipmentItem();
+            item.setStatus(row.getInt("status"));
+            item.setLocationId(locationId);
+            Date expireDate = row.getDate("expire_at");
+            Date nextInspDate = row.getDate("next_inspection_at");
+            Date nextMaintDate = row.getDate("next_maintenance_at");
+            item.setExpireAt(expireDate == null ? null : expireDate.toLocalDate());
+            item.setNextInspectionAt(nextInspDate == null ? null : nextInspDate.toLocalDate());
+            item.setNextMaintenanceAt(nextMaintDate == null ? null : nextMaintDate.toLocalDate());
+            String state = classifyEquipmentState(hold, item, today);
             building.recordEquipment(floor, locationId, state);
         });
 
@@ -190,10 +225,23 @@ public class PublicDisplayService {
         return jdbc.queryForList(BUILDINGS, String.class);
     }
 
-    private static String classifyEquipmentState(boolean inspectionHold, LocalDate nextInspectionAt, LocalDate today) {
+    private Map<String, String> buildingRegions() {
+        Map<String, String> map = new HashMap<>();
+        jdbc.query("""
+                SELECT BTRIM(b.name) AS building, COALESCE(MIN(r.name), '') AS region
+                FROM site_building b
+                LEFT JOIN site_region r ON r.id = b.region_id AND r.enabled = true
+                WHERE b.enabled = true AND NULLIF(BTRIM(b.name), '') IS NOT NULL
+                GROUP BY BTRIM(b.name)
+                """, row -> { map.put(row.getString("building"), row.getString("region")); });
+        return map;
+    }
+
+    static String classifyEquipmentState(boolean inspectionHold, EquipmentItem item, LocalDate today) {
         if (inspectionHold) return "abnormal";
-        if (nextInspectionAt != null && nextInspectionAt.isBefore(today)) return "overdue";
-        if (nextInspectionAt != null && !nextInspectionAt.isAfter(today.plusDays(30))) return "dueSoon";
+        ComplianceRisk risk = ComplianceRisk.classify(item, today, Todo.ALERT_WINDOW_DAYS);
+        if (risk == ComplianceRisk.OVER || risk == ComplianceRisk.AGED) return "overdue";
+        if (risk == ComplianceRisk.DUE_SOON) return "dueSoon";
         return "normal";
     }
 
@@ -277,7 +325,7 @@ public class PublicDisplayService {
     public record PublishedModel(String sceneType, List<SceneCompositionService.Binding> bindings,
                                  String modelUrl) {}
     public record SceneBuilding(String key, String label, double x, double z, double width, double depth,
-                                double height) {}
+                                double height, String region) {}
     public record SceneFloorMarker(long locationId, String label, String area, double x, double y, double z) {}
     public record SceneFloor(String building, String floor, String label, String modelUrl,
                              List<SceneFloorMarker> markers) {}

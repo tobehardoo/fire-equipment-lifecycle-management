@@ -27,8 +27,8 @@ const sampleScene: api.DisplayScene = {
   source: "sample",
   version: "sample-v1",
   buildings: [
-    { key: "甲楼", label: "甲楼", x: -9, z: 0, width: 8, depth: 8, height: 16 },
-    { key: "乙楼", label: "乙楼", x: 9, z: 0, width: 8, depth: 8, height: 12 },
+    { key: "甲楼", label: "甲楼", x: -9, z: 0, width: 8, depth: 8, height: 16, region: "东片区" },
+    { key: "乙楼", label: "乙楼", x: 9, z: 0, width: 8, depth: 8, height: 12, region: "西片区" },
   ],
   model: null,
 };
@@ -248,15 +248,17 @@ it("supports mutually exclusive risk/inspection overlays and additive facility f
     await flushPromises();
     await vi.waitFor(() => expect(view.find('[data-test="published-building"]').exists()).toBe(true));
 
-    // Toggle risk overlay
+    // Toggle risk overlay -> verifies SVG ring chart & risk breakdown
     await railButton(view, "风险着色").trigger("click");
     expect(view.get('[data-test="published-building"]').attributes("data-overlay")).toBe("risk");
     expect(view.text()).toContain("风险着色态势");
+    expect(view.find('.ring-chart[aria-label*="园区点位风险分布"]').exists()).toBe(true);
 
-    // Switching to inspection overlay replaces risk (mutually exclusive)
+    // Switching to inspection overlay replaces risk (mutually exclusive) & shows inspection ring chart
     await railButton(view, "巡检进度").trigger("click");
     expect(view.get('[data-test="published-building"]').attributes("data-overlay")).toBe("inspection");
     expect(view.text()).toContain("待检楼栋");
+    expect(view.find('.ring-chart[aria-label*="今日巡检完成率"]').exists()).toBe(true);
 
     // Open facility filter and select 火灾自动报警
     await railButton(view, "设施筛选").trigger("click");
@@ -300,6 +302,7 @@ it("supports building search, quick status filter, tour banner, and Escape/Space
     await vi.advanceTimersByTimeAsync(10_000);
     expect(view.find(".tour-banner").exists()).toBe(true);
     expect(view.get(".tour-banner").text()).toContain("甲楼");
+    expect(view.get(".tour-banner").text()).toContain("东片区");
 
     // Open left drawer -> tour banner hides to avoid clutter
     await railButton(view, "楼栋索引").trigger("click");

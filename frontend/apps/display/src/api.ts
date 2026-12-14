@@ -6,6 +6,7 @@ export interface SceneBuilding {
   width: number;
   depth: number;
   height: number;
+  region?: string;
 }
 
 export interface SceneFloorMarker {

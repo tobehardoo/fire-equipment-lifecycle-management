@@ -13,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
@@ -149,6 +151,40 @@ public class SceneModelAssetService {
                            mesh_count,enabled,uploaded_by,created_at,updated_at,archived_at,archived_by
                     FROM scene_model_asset WHERE id=?
                     """, (rs, row) -> asset(rs), id);
+        } catch (EmptyResultDataAccessException missing) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
+        }
+    }
+
+    public record ModelStream(long byteLength, java.util.function.Supplier<InputStream> opener) {}
+
+    @Transactional(readOnly = true)
+    public ModelStream contentStream(long id) {
+        String objectKey;
+        Long byteLength;
+        try {
+            var meta = jdbc.queryForMap("""
+                    SELECT storage_object_key, byte_length FROM scene_model_asset WHERE id=? AND archived_at IS NULL
+                    """, id);
+            objectKey = (String) meta.get("storage_object_key");
+            byteLength = meta.get("byte_length") instanceof Number n ? n.longValue() : null;
+        } catch (EmptyResultDataAccessException missing) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
+        }
+        if (objectKey != null && !objectKey.isBlank()) {
+            if (storage == null || !storage.isEnabled()) {
+                throw new BusinessException(ResultCode.BUSINESS_ERROR, "模型保存在 MinIO 对象存储，但当前未启用 MinIO");
+            }
+            long length = byteLength != null ? byteLength : -1L;
+            return new ModelStream(length, () -> storage.openObjectStream(objectKey));
+        }
+        try {
+            byte[] bytes = jdbc.queryForObject("""
+                    SELECT b.content FROM scene_model_blob b JOIN scene_model_asset a ON a.id=b.asset_id
+                    WHERE a.id=? AND a.archived_at IS NULL
+                    """, byte[].class, id);
+            if (bytes == null) throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
+            return new ModelStream(bytes.length, () -> new ByteArrayInputStream(bytes));
         } catch (EmptyResultDataAccessException missing) {
             throw new BusinessException(ResultCode.NOT_FOUND, "模型资产不存在");
         }

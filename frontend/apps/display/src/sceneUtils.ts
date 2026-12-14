@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 export interface NormalizedMapper {
   toX: (x: number) => number;
@@ -96,4 +99,66 @@ export function createSpriteLabel(
   );
   sprite.scale.set(scaleX, scaleY, 1);
   return sprite;
+}
+
+export interface GltfLoaderHandle {
+  loader: GLTFLoader;
+  dispose: () => void;
+}
+
+/**
+ * Creates a GLTFLoader configured with local offline Draco & Meshopt decoders
+ * so compressed BIM/campus GLB assets work in air-gapped intranets.
+ */
+export function createGltfLoader(): GltfLoaderHandle {
+  const draco = new DRACOLoader();
+  const baseUrl = import.meta.env.BASE_URL || "/display/";
+  draco.setDecoderPath(`${baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`}draco/`);
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(draco);
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return {
+    loader,
+    dispose: () => {
+      draco.dispose();
+    },
+  };
+}
+
+/**
+ * Fetches binary GLB data while reporting 0..100 progress (or null when Content-Length is absent).
+ */
+export async function fetchBinaryWithProgress(
+  url: string,
+  onProgress: (percent: number | null) => void,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
+  const response = await fetch(url, { cache: "default", signal });
+  if (!response.ok) throw new Error(`模型读取失败 (${response.status})`);
+  const totalHeader = response.headers.get("Content-Length");
+  const total = totalHeader ? Number(totalHeader) : 0;
+  if (!response.body || !Number.isFinite(total) || total <= 0) {
+    onProgress(null);
+    return response.arrayBuffer();
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      onProgress(Math.min(100, Math.round((received / total) * 100)));
+    }
+  }
+  const merged = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  onProgress(100);
+  return merged.buffer;
 }
