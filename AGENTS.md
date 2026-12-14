@@ -2,63 +2,52 @@
 
 本文件约束在本仓库中工作的 AI 编码代理，人工贡献者同样适用。
 
-## 项目概览
+## 原则
 
-消防器材全生命周期管理系统覆盖器材采购、巡检、维保、报废，以及消防设施停用与恢复。技术栈：Vue 3 前端、FastAPI 对话 API、DeepAgents/LangGraph Agent、Spring Boot ERP 后端、MCP 适配层、OpenSandbox 执行环境。
+- 动手前先读相关实现、`CONTEXT.md`（领域词汇）、`docs/adr/`（架构决策）与 `docs/` 下对应文档，确认影响范围；只改必要部分，不扩大范围、不过度设计，遵循既有架构与代码风格。
+- 新增或修改代码补适量注释，说明「为什么」而非复述代码。
 
-改动前建议先读：
+## 验证
 
-- `CONTEXT.md`：领域词汇表，命名以它为准
-- `docs/adr/`：已生效的架构决策，改这些地方前先看当时的取舍
-- `docs/DEVELOPMENT_PLAN.md`：现行统一开发计划清单与各阶段验收标准（取代旧版 `REBUILD_PLAN.md` 与 `LOBBY_DISPLAY_AND_ADMIN_PLAN.md`）
-- `docs/FRONTEND_DESIGN_STANDARD.md`：阶段 D 前端重设计目标；届时先读项目局部 skill `.agents/skills/apple-design/SKILL.md`。首次检出若缺少该文件，执行 `git submodule update --init .agents/skills/apple-design`
+- 行为变更须有对应测试并实际跑通；测试失败查根因，禁止删测试或降低验收标准。
+- 未实际验证的工作不算完成；汇报时明确区分「已验证」与「未验证」（涉及数据库、OpenSandbox、MCP 或外部服务的未实测运行时行为，须标明「未运行时验证」）。
+- 网页/前端验证默认走 `ego-browser` Skill：先加载该 Skill，再按其规范打开页面、取数据与截图，不直接用其他浏览器子代理。
 
-## 开发规范
+## 文档与提交
 
-- 修改代码前，先了解相关实现及影响范围，禁止无关修改和过度设计。
-- 遵循项目已有架构、代码风格和开发规范。
-- 每个独立的开发任务完成并通过必要验证后，创建对应的 Git Commit。
-- 涉及行为变更时，编写或更新相关测试，交付前完成必要验证。
-- 发现测试失败，必须定位原因，不得通过删除测试或降低验收标准掩盖问题。
-- 复杂任务遵循已批准的设计和实施计划，不得擅自扩大开发范围。
-- 修改涉及接口、架构或配置时，同步更新相关文档。
-- 未经授权，不得执行破坏性 Git 操作、删除重要数据、合并主分支或部署生产环境。
-- 任务完成后，简要报告修改内容、测试结果、Git Commit 和遗留问题。
-- 未实际完成或验证的工作，不得宣称已经完成。
+- 接口、架构、配置变更同步更新 `docs/` 中对应文档；新需求与任务收尾在 `docs/YYYYMMDD/` 留一份当日方案，长期文档（架构、表设计、ADR、接口规范）留在 `docs/` 根目录或 `docs/adr/`。
+- 每个独立任务单独提交一次 Git，提交信息写清改了什么；完成后简要汇报：改动内容、验证结果、Commit、遗留问题。
 
-## 自动续轮与每五轮严格审核
+## 红线
 
-- 在已批准的现行项目规划内持续推进。每轮明确一个可验收的目标，完成实现、必要验证、记录和提交后，立即进入下一轮，不必等待用户另发指令。不要为凑轮数拆分同一项工作。
-- 自本规则启用后的第一轮起，连续编号。在 `docs/CURRENT_ACCEPTANCE_STATUS.md` 中记录轮次、实际完成项、验证证据、相关提交、尚未验证的内容和下一步。仅写计划、重复检查和被阻塞的尝试不计为完成轮次。
-- 每结清 5 轮（第 5、10、15……轮）必须先对最近五轮做一次严格审核，再继续普通开发：逐条对照原规划和验收标准，审查提交差异与回归风险，重点核对权限及楼栋隔离、数据完整性与迁移、浏览器关键链路和测试证据；复跑相关自动化测试及必要的运行时验收。记录依据、发现和结论；阻断性问题先修复并复验。环境缺失的检查标为未验收，不用模拟结果替代。
-- 遇到缺文件、缺环境或需授权的步骤，记录明确阻塞并先执行其它不冲突的可做事项；仅在全部规划已验收、用户叫停或没有可继续的已授权工作时暂停。本规则不扩大项目范围，也不绕过用户审批、部署授权或既定阶段门槛。
+- 未经授权不执行破坏性 Git 操作、不删除重要数据、不合并主分支、不部署生产。
+- 密钥、账号、密码、`.env` 敏感配置与大体积安装介质/资源包一律不入库；本机环境私有脚本放仓库外。
+
+## 项目约定
+
+- **技术栈**：Spring Boot ERP 后端（`java-backend/`）、FastAPI + DeepAgents/LangGraph 智能体与 MCP 层（`src/`）、Vue 3 前端（后台 `admin-vben/`，对话端与大屏 `frontend/`）、OpenSandbox 执行环境。
+- **数据库与权限**：统一使用 PostgreSQL，初始化与增量 SQL 维护在 `java-backend/src/main/resources/db/` 并通过 `DatabaseInitializer` 注册；涉及业务查询与变更须遵循 RBAC 与空间三级架构（区域—楼栋—点位）的数据隔离约束。
+- **前端约定**：后台管理默认使用 `admin-vben/`（Vue Vben Admin v5），认证 Pinia store ID 保持 `vben-auth`（避免与复用旧模块 `@legacy-admin/stores/auth` 冲突），动态路由组件使用标准 `() => import(...)`。
+- **并行协作**：多 agent 并行调度前先对齐 `docs/`、`CONTEXT.md` 与项目现状，避免重复或冲突方案。
 
 ## 常用命令
 
 ```bash
-# Java 后端编译
+# Java 后端编译与测试
 mvn -f java-backend/pom.xml -DskipTests compile
+mvn -f java-backend/pom.xml test
 
 # Python 单元测试
 PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
 
-# 前端测试与构建（三应用 monorepo）
+# 前端开发与构建（frontend/ 代理 admin-vben、agent、display）
+cd frontend && npm run dev:admin      # 后台管理（Vben v5），http://127.0.0.1:4001/admin/
+cd frontend && npm run build:admin    # 构建 Vben v5 后台
+cd frontend && npm run dev:agent      # Agent 对话端，http://127.0.0.1:4100
+cd frontend && npm run test:agent     # Agent vitest
+cd frontend && npm run dev:display    # 大厅大屏，http://127.0.0.1:4200/display/
 cd frontend && npm test && npm run build
 
-# 前端工作区（frontend/ 为 monorepo 根，见 docs/FRONTEND_REBUILD_PLAN.md；大屏接口见 docs/PUBLIC_DISPLAY.md）
-cd frontend && npm run dev:admin      # 后台管理，http://127.0.0.1:4001/admin/
-cd frontend && npm run build:admin    # 构建到 apps/admin/dist
-cd frontend && npm run typecheck:admin
-cd frontend && npm run dev:agent      # Agent 应用，端口 4100（根路径）
-cd frontend && npm run test:agent     # Agent 侧 vitest（SSE/流/中断/轮询/store）
-cd frontend && npm run typecheck:agent
-cd frontend && npm run dev:display    # 大厅大屏，http://127.0.0.1:4200/display/
-cd frontend && npm run typecheck:display
-
-# 启动全部本地服务（需项目虚拟环境）
+# 启动全部本地服务
 .\.venv\Scripts\python.exe .\start_web.py
 ```
-
-## 验证边界
-
-- 单元测试与编译可通过命令自行验证；涉及数据库、OpenSandbox、MCP 的运行时行为必须在报告中标明「未运行时验证」，不得当作已验证。
