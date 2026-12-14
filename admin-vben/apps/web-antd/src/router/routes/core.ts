@@ -39,6 +39,11 @@ const coreRoutes: RouteRecordRaw[] = [
     children: [],
   },
   {
+    name: 'LoginAlias',
+    path: '/login',
+    redirect: LOGIN_PATH,
+  },
+  {
     component: AuthPageLayout,
     meta: {
       hideInTab: true,

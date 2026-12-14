@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import ApiSettings from "./components/ApiSettings.vue";
 import InterruptPanel from "./components/InterruptPanel.vue";
 import MarkdownContent from "./components/MarkdownContent.vue";
@@ -103,7 +103,19 @@ const canSend = computed(
   () => thread.value && draft.value.trim().length > 0 && !busy.value && !store.interrupt,
 );
 
-onMounted(runtime.bootstrap);
+function recheckAuthOnFocus() {
+  if (!user.value && !checking.value) {
+    void runtime.bootstrap();
+  }
+}
+
+onMounted(() => {
+  void runtime.bootstrap();
+  window.addEventListener("focus", recheckAuthOnFocus);
+});
+onUnmounted(() => {
+  window.removeEventListener("focus", recheckAuthOnFocus);
+});
 watch([() => user.value?.userId, isAdmin], () => {
   detailed.value = false;
   settingsOpen.value = false;
