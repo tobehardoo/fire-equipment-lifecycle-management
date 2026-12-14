@@ -100,7 +100,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
                 ? scopedLocationIds
                 : (scope.restricted() ? scope.locationIds() : null);
         var result = org.springframework.util.StringUtils.hasText(keyword)
-                ? requestMapper.selectViewPage(page, status, modelId, requestId, keyword.trim(), effective)
+                ? requestMapper.selectViewPageWithKeyword(page, status, modelId, requestId, keyword.trim(), effective)
                 : requestMapper.selectViewPage(page, status, modelId, requestId, effective);
         return PageResult.from(result);
     }
@@ -323,7 +323,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
         String kw = keyword != null && !keyword.isBlank() ? keyword.strip() : null;
         return kw == null
                 ? orderMapper.selectPageWithTarget(page, status, requestId, effective)
-                : orderMapper.selectPageWithTarget(page, status, requestId, effective, kw);
+                : orderMapper.selectPageWithTargetAndKeyword(page, status, requestId, effective, kw);
     }
 
     @Override

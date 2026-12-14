@@ -64,6 +64,12 @@ const routes: RouteRecordRaw[] = [
         path: '/inspection-workbench',
       },
       {
+        component: () => import('#/views/firesafety/maintenance/index.vue'),
+        meta: { authority: ['equipment.view', 'todo.view'], hideInMenu: true, title: '维保管理' },
+        name: 'maintenance-workbench',
+        path: '/maintenance-workbench',
+      },
+      {
         component: () => import('#/views/firesafety/facility-operations/index.vue'),
         meta: { authority: ['facility.view'], hideInMenu: true, title: '设施运行与停用' },
         name: 'facility-operations',

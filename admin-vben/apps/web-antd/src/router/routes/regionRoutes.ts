@@ -72,6 +72,20 @@ export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
             path: `${basePath}/inspection`,
           },
           {
+            component: () => import('#/views/firesafety/maintenance/index.vue'),
+            meta: {
+              authority: ['equipment.view', 'todo.view'],
+              icon: 'lucide:wrench',
+              regionCode: code,
+              regionId: region.id,
+              regionName: region.name,
+              shortTitle: '维保管理',
+              title: `${prefix}维保管理`,
+            },
+            name: `Region_${code}_Maintenance`,
+            path: `${basePath}/maintenance`,
+          },
+          {
             component: () => import('#/views/firesafety/facility-operations/index.vue'),
             meta: {
               authority: ['facility.view'],

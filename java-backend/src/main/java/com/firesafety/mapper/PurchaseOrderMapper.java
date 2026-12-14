@@ -44,13 +44,13 @@ public interface PurchaseOrderMapper extends BaseMapper<PurchaseOrder> {
             ORDER BY o.order_time DESC, o.id DESC
             </script>
             """)
-    Page<PurchaseOrder> selectPageWithTarget(Page<PurchaseOrder> page, @Param("status") Integer status,
-                                         @Param("requestId") Long requestId, @Param("locationIds") List<Long> locationIds,
-                                         @Param("keyword") String keyword);
+    Page<PurchaseOrder> selectPageWithTargetAndKeyword(Page<PurchaseOrder> page, @Param("status") Integer status,
+                                                       @Param("requestId") Long requestId, @Param("locationIds") List<Long> locationIds,
+                                                       @Param("keyword") String keyword);
 
     default Page<PurchaseOrder> selectPageWithTarget(Page<PurchaseOrder> page, Integer status,
                                                      Long requestId, List<Long> locationIds) {
-        return selectPageWithTarget(page, status, requestId, locationIds, null);
+        return selectPageWithTargetAndKeyword(page, status, requestId, locationIds, null);
     }
 
     /**

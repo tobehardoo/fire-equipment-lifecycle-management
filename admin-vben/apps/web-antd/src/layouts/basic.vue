@@ -13,6 +13,7 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 import { message } from 'ant-design-vue';
 
 import GlobalEquipmentSearch from '#/components/GlobalEquipmentSearch.vue';
+import GlobalNotificationBell from '#/components/GlobalNotificationBell.vue';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
@@ -146,6 +147,9 @@ watch(
   >
     <template #header-right-1>
       <GlobalEquipmentSearch />
+    </template>
+    <template #notification>
+      <GlobalNotificationBell />
     </template>
     <template #user-dropdown>
       <UserDropdown

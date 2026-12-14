@@ -18,6 +18,7 @@ describe('buildRegionRoutes', () => {
 
     const titles = (east.children ?? []).map((c) => c.meta?.title);
     expect(titles).toContain('东区 · 器材台账');
+    expect(titles).toContain('东区 · 维保管理');
     expect(titles).toContain('东区 · 消防设施档案');
 
     const catalog = (east.children ?? []).find((c) => c.path === '/region/east/facility-catalog');

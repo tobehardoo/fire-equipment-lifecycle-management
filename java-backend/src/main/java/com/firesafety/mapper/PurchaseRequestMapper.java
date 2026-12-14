@@ -24,6 +24,14 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
      * <p>申请人取 real_name，落空时退回 username——审批时"谁提的"必须能显示出来，
      * 显示成空或一串数字都等于没有留痕。
      */
+    default IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
+                                                      Integer status,
+                                                      Long modelId,
+                                                      Long requestId,
+                                                      List<Long> locationIds) {
+        return selectViewPageWithKeyword(page, status, modelId, requestId, null, locationIds);
+    }
+
     @Select("<script>"
             + "SELECT r.*, m.name AS model_name, "
             + "       COALESCE(u.real_name, u.username) AS applicant_name, "
@@ -47,20 +55,12 @@ public interface PurchaseRequestMapper extends BaseMapper<PurchaseRequest> {
             + "    #{locationId}</foreach></otherwise></choose></if>"
             + " ORDER BY r.status ASC, r.create_time DESC "
             + "</script>")
-    default IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
-                                                      Integer status,
-                                                      Long modelId,
-                                                      Long requestId,
-                                                      List<Long> locationIds) {
-        return selectViewPage(page, status, modelId, requestId, null, locationIds);
-    }
-
-    IPage<PurchaseRequestView> selectViewPage(Page<PurchaseRequestView> page,
-                                              @Param("status") Integer status,
-                                              @Param("modelId") Long modelId,
-                                              @Param("requestId") Long requestId,
-                                              @Param("keyword") String keyword,
-                                              @Param("locationIds") List<Long> locationIds);
+    IPage<PurchaseRequestView> selectViewPageWithKeyword(Page<PurchaseRequestView> page,
+                                                         @Param("status") Integer status,
+                                                         @Param("modelId") Long modelId,
+                                                         @Param("requestId") Long requestId,
+                                                         @Param("keyword") String keyword,
+                                                         @Param("locationIds") List<Long> locationIds);
 
     /**
      * 条件审批：只有状态仍是"待审批"时才能落审批结论。
