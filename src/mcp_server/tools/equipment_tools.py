@@ -25,6 +25,9 @@ def register_equipment_tools(mcp: FastMCP):
         keyword: Optional[str] = None,
         model_id: Optional[int] = None,
         location_id: Optional[int] = None,
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
         status: Optional[int] = None,
         current: int = 1,
         size: int = 10,
@@ -36,6 +39,9 @@ def register_equipment_tools(mcp: FastMCP):
             keyword: 器材编号或出厂序列号，支持模糊匹配
             model_id: 型号ID，查某型号的全部器材时使用
             location_id: 点位ID，查某个位置上有哪些器材
+            region_id: 片区ID筛选
+            building: 楼栋筛选
+            floor: 楼层筛选
             status: 生命周期阶段编码。10 待入库、20 在库、30 在用、40 维保中、50 待报废、60 已报废
             current: 页码，从 1 开始
             size: 每页条数
@@ -51,6 +57,12 @@ def register_equipment_tools(mcp: FastMCP):
             params["modelId"] = model_id
         if location_id is not None:
             params["locationId"] = location_id
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
         if status is not None:
             params["status"] = status
 

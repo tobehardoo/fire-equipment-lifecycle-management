@@ -7,6 +7,7 @@
 from typing import Optional, TypedDict
 
 from fastmcp import FastMCP, Context
+from fastmcp.server.dependencies import get_http_headers
 
 from mcp_server.http_base import request_erp
 
@@ -16,8 +17,38 @@ class ReceiptLine(TypedDict):
     producedAt: str
 
 
+class ReceiptBatch(TypedDict, total=False):
+    lineId: int
+    producedAt: str
+    acceptedQuantity: int
+    rejectedQuantity: int
+    rejectionReason: str
+
+
 def register_purchase_tools(mcp: FastMCP):
     """注册采购链路分组工具"""
+
+    @mcp.tool(name="purchase_request_query")
+    async def query_purchase_requests(
+        status: Optional[int] = None,
+        current: int = 1,
+        size: int = 10,
+        ctx: Context = None,
+    ) -> dict:
+        """查询采购申请列表及审批状态。
+
+        Args:
+            status: 10 待审批、20 已批准、30 已驳回、40 已转单、50 已撤回；不传表示全部
+            current: 页码
+            size: 每页条数
+        """
+        http_client = ctx.request_context.lifespan_context.get("http_client")
+        params = {"current": current, "size": size}
+        if status is not None:
+            params["status"] = status
+
+        data = await request_erp(http_client, "GET", "/purchase-requests/page", params=params) or {}
+        return {"total": data.get("total", 0), "records": data.get("records", [])}
 
     @mcp.tool(name="purchase_request_create")
     async def create_purchase_request(
@@ -26,7 +57,6 @@ def register_purchase_tools(mcp: FastMCP):
         reason: int = 1,
         target_location_id: Optional[int] = None,
         remark: Optional[str] = None,
-        applicant_id: Optional[int] = None,
         ctx: Context = None,
     ) -> dict:
         """发起采购申请。
@@ -40,7 +70,6 @@ def register_purchase_tools(mcp: FastMCP):
             reason: 事由，1 补库、2 新增点位、3 报废替换
             target_location_id: 目标点位ID，事由为"新增点位"时填写
             remark: 备注
-            applicant_id: 申请人ID
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         payload = {"modelId": model_id, "quantity": quantity, "reason": reason}
@@ -48,8 +77,6 @@ def register_purchase_tools(mcp: FastMCP):
             payload["targetLocationId"] = target_location_id
         if remark:
             payload["remark"] = remark
-        if applicant_id is not None:
-            payload["applicantId"] = applicant_id
 
         return await request_erp(http_client, "POST", "/purchase-requests/create", json=payload) or {}
 
@@ -57,7 +84,6 @@ def register_purchase_tools(mcp: FastMCP):
     async def convert_to_order(
         request_id: int,
         supplier_id: int,
-        created_by: Optional[int] = None,
         ctx: Context = None,
     ) -> dict:
         """把已批准的采购申请转成采购单。
@@ -67,19 +93,22 @@ def register_purchase_tools(mcp: FastMCP):
         Args:
             request_id: 采购申请ID
             supplier_id: 供应商ID
-            created_by: 创建人ID
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         params = {"supplierId": supplier_id}
-        if created_by is not None:
-            params["createdBy"] = created_by
 
         return await request_erp(
             http_client, "POST", f"/purchase-requests/{request_id}/convert", params=params
         ) or {}
 
     @mcp.tool(name="purchase_order_receive")
-    async def receive_order(order_id: int, lines: list[ReceiptLine], ctx: Context) -> dict:
+    async def receive_order(
+        order_id: int,
+        lines: Optional[list[ReceiptLine]] = None,
+        batches: Optional[list[ReceiptBatch]] = None,
+        receipt_key: Optional[str] = None,
+        ctx: Context = None,
+    ) -> dict:
         """确认收货：把采购单逐台实体化为器材并入库。
 
         这是唯一的"生成资产"动作——一张采购单 3 台，会生成 3 个独立编号的器材，
@@ -87,16 +116,34 @@ def register_purchase_tools(mcp: FastMCP):
 
         Args:
             order_id: 采购单ID
-            lines: 每条待入库明细的 lineId 和铭牌生产日期 producedAt（YYYY-MM-DD）
+            lines: 整行入库明细（lineId 和 producedAt YYYY-MM-DD）
+            batches: 分批/拒收入库明细（含 lineId、producedAt、acceptedQuantity、rejectedQuantity、rejectionReason）
+            receipt_key: 幂等键；未传入时自动从当前工具调用标识派生
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
+        headers = {k.lower(): v for k, v in get_http_headers().items()}
+        resolved_key = (
+            receipt_key
+            or headers.get("x-firesafety-tool-call")
+            or (f"agent-{order_id}-{headers['x-firesafety-thread']}" if "x-firesafety-thread" in headers else None)
+        )
+        payload: dict = {}
+        if resolved_key:
+            payload["receiptKey"] = resolved_key
+        if batches:
+            payload["batches"] = batches
+        elif lines:
+            payload["lines"] = lines
         return await request_erp(
-            http_client, "POST", f"/purchase-orders/{order_id}/receive", json={"lines": lines}
+            http_client, "POST", f"/purchase-orders/{order_id}/receive", json=payload
         ) or {}
 
     @mcp.tool(name="purchase_order_query")
     async def query_orders(
         status: Optional[int] = None,
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
         current: int = 1,
         size: int = 10,
         ctx: Context = None,
@@ -104,7 +151,10 @@ def register_purchase_tools(mcp: FastMCP):
         """查询采购单，用于确认某张单是否已收货。
 
         Args:
-            status: 30 采购中、40 已入库；不传表示全部
+            status: 30 采购中、40 已入库、50 已取消；不传表示全部
+            region_id: 片区ID筛选
+            building: 楼栋筛选
+            floor: 楼层筛选
             current: 页码
             size: 每页条数
         """
@@ -112,6 +162,12 @@ def register_purchase_tools(mcp: FastMCP):
         params = {"current": current, "size": size}
         if status is not None:
             params["status"] = status
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
 
         data = await request_erp(http_client, "GET", "/purchase-orders/page", params=params) or {}
         return {"total": data.get("total", 0), "records": data.get("records", [])}

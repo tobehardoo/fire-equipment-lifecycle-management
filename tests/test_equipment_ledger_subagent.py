@@ -20,13 +20,16 @@ ERP_TOOL_NAMES = [
     "equipment_availability",
     "model_query",
     "location_query",
+    "spatial_tree",
     "supplier_query",
     "equipment_enable",
     "equipment_transfer",
     "inspection_submit",
     "equipment_pending_scrap",
     "equipment_scrap",
+    "purchase_request_query",
     "purchase_request_create",
+    "purchase_order_query",
     "purchase_order_convert",
     "purchase_order_receive",
     "purchase_order_lines",
@@ -55,9 +58,11 @@ class EquipmentLedgerSubagentTests(unittest.TestCase):
             [*ERP_TOOL_NAMES, "web_search", "request_additional_info"],
         )
 
-        # 不可逆或涉及金额的动作必须经过审批
+        # 所有改变器材状态、关闭待办或涉及金额的动作必须经过审批
         for action in (
+            "equipment_enable",
             "equipment_transfer",
+            "inspection_submit",
             "equipment_pending_scrap",
             "equipment_scrap",
             "purchase_request_create",
@@ -69,9 +74,8 @@ class EquipmentLedgerSubagentTests(unittest.TestCase):
                 ["approve", "reject"],
             )
 
-        # 只读与低风险动作不应制造额外确认
+        # 只读动作不应制造额外确认
         self.assertNotIn("equipment_search", subagent["interrupt_on"])
-        self.assertNotIn("inspection_submit", subagent["interrupt_on"])
         self.assertNotIn("regulation_search", subagent["interrupt_on"])
 
         self.assertIn("不得先用文字询问", subagent["system_prompt"])

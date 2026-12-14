@@ -132,6 +132,38 @@ class AuthRepository:
             return self._erp_pool.connection()
         return psycopg.connect(**self._connection_options(PG_ERP_DATABASE))
 
+    def has_business_permission(self, business_user_id: int | None, permission_key: str) -> bool:
+        """按 ADR 0015 实时校验业务人员是否具备指定动作权限。"""
+        if business_user_id is None or not permission_key:
+            return False
+        try:
+            with self._connect_erp() as connection:
+                record = connection.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM system_assignment a
+                        JOIN app_user u ON u.id = a.user_id AND u.status = 1 AND u.deleted = 0
+                        JOIN system_role r ON r.role_key = a.role_key AND r.enabled
+                        JOIN system_role_permission rp ON rp.role_key = r.role_key
+                        JOIN system_permission p ON p.permission_key = rp.permission_key
+                        LEFT JOIN system_department d ON d.id = a.department_id AND d.enabled
+                        WHERE a.user_id = %s
+                          AND p.permission_key = %s
+                          AND (
+                              (r.role_key = 'admin' AND r.platform AND a.department_id IS NULL)
+                              OR (r.platform AND p.platform AND a.department_id IS NULL)
+                              OR (NOT r.platform AND NOT p.platform AND d.id IS NOT NULL)
+                          )
+                    ) AS allowed
+                    """,
+                    (business_user_id, permission_key),
+                ).fetchone()
+        except psycopg.Error as error:
+            logger.warning("业务动作权限查询失败，按无权限处理：%s", error)
+            return False
+        return bool(record and record.get("allowed"))
+
     def find_business_identity(self, business_user_id: int | None) -> dict | None:
         """通过已绑定的业务 ID 读取有效人员当前角色。
 
@@ -405,9 +437,10 @@ class AuthRepository:
                 if account is None:
                     return False
                 connection.execute("DELETE FROM auth_sessions WHERE user_id=%s", (user_id,))
-                self._audit_managed(
-                    connection, user_id, "change_password", account["account"], account.get("business_user_id")
-                )
+                if account.get("business_user_id") is not None:
+                    self._audit_managed(
+                        connection, user_id, "change_password", account["account"], account["business_user_id"]
+                    )
         return True
 
     def managed_audit(self, current: int = 1, size: int = 20, action: str = "",
@@ -499,6 +532,11 @@ async def is_admin_user(user: dict[str, Any]) -> bool:
     return identity is not None and identity.get("platform_admin") is True
 
 
+async def has_business_permission(business_user_id: int | None, permission_key: str) -> bool:
+    """按 ADR 0015 实时校验业务人员是否具备指定动作权限。"""
+    return await _repository_call(_repository.has_business_permission, business_user_id, permission_key)
+
+
 async def _ensure_repository() -> None:
     """确保认证数据库已初始化，并将连接故障转换为可理解的服务错误。"""
     try:
@@ -537,6 +575,8 @@ def _captcha_svg(answer: str) -> str:
 def _new_captcha() -> CaptchaResponse:
     """创建验证码并只返回图片，不暴露答案。"""
     _purge_captchas()
+    while len(_captchas) >= 2_000:
+        _captchas.pop(next(iter(_captchas)), None)
     captcha_id = uuid.uuid4().hex
     answer = "".join(str(secrets.randbelow(10)) for _ in range(CAPTCHA_LENGTH))
     _captchas[captcha_id] = _Captcha(answer=answer, expires_at=time.monotonic() + CAPTCHA_TTL_SECONDS)
@@ -594,7 +634,8 @@ async def register(request: RegisterRequest, response: Response) -> AuthResponse
     """验证注册验证码，创建认证用户并建立登录会话。"""
     _verify_captcha(request)
     await _ensure_repository()
-    created = await _repository_call(_repository.create_user, request.account, _hash_password(request.password))
+    password_hash = await asyncio.to_thread(_hash_password, request.password)
+    created = await _repository_call(_repository.create_user, request.account, password_hash)
     if created is None:
         raise HTTPException(status_code=409, detail="账号已注册，请直接登录")
     token = await _repository_call(_repository.create_session, created["user_id"])
@@ -605,18 +646,24 @@ async def register(request: RegisterRequest, response: Response) -> AuthResponse
 @router.post("/login", response_model=AuthResponse)
 async def login(request: AuthRequest, response: Response) -> AuthResponse:
     """校验账号密码并建立登录会话；统一错误信息避免泄露账号是否存在。"""
+    now = time.monotonic()
     failures, locked_until = _login_failures.get(request.account, (0, 0.0))
-    if time.monotonic() < locked_until:
+    if now < locked_until:
         raise HTTPException(status_code=429, detail="尝试次数过多，请稍后再试")
+    if locked_until and now >= locked_until:
+        failures = 0
+        locked_until = 0.0
 
     await _ensure_repository()
     user = await _repository_call(_repository.find_user_by_account, request.account)
     # 账号不存在时也跑一次等价 PBKDF2，消除"存在与否"的响应耗时差（用户枚举侧信道）
     encoded = user["password_hash"] if user is not None else _DUMMY_PASSWORD_HASH
-    valid = _verify_password(request.password, encoded)
+    valid = await asyncio.to_thread(_verify_password, request.password, encoded)
     if user is None or not valid:
         failures += 1
-        locked_until = time.monotonic() + LOGIN_LOCK_SECONDS if failures >= LOGIN_MAX_FAILURES else 0.0
+        locked_until = now + LOGIN_LOCK_SECONDS if failures >= LOGIN_MAX_FAILURES else 0.0
+        if len(_login_failures) >= 10_000 and request.account not in _login_failures:
+            _login_failures.pop(next(iter(_login_failures)), None)
         _login_failures[request.account] = (failures, locked_until)
         raise HTTPException(status_code=401, detail="账号或密码错误")
     _login_failures.pop(request.account, None)
@@ -695,10 +742,11 @@ async def change_own_password(request: Request, response: Response) -> dict:
         raise HTTPException(status_code=422, detail="新密码不能与原密码相同")
     account = session_user.get("username") or ""
     record = await _repository_call(_repository.find_user_by_account, account)
-    if record is None or not _verify_password(current_password, record["password_hash"]):
+    if record is None or not await asyncio.to_thread(_verify_password, current_password, record["password_hash"]):
         raise HTTPException(status_code=400, detail="原密码错误")
+    new_password_hash = await asyncio.to_thread(_hash_password, new_password)
     changed = await _repository_call(
-        _repository.change_own_password, session_user["user_id"], _hash_password(new_password)
+        _repository.change_own_password, session_user["user_id"], new_password_hash
     )
     if not changed:
         raise HTTPException(status_code=404, detail="认证账号不存在")
@@ -746,8 +794,9 @@ async def create_managed_account(request: Request) -> dict:
             or not isinstance(password, str) or not 8 <= len(password) <= 64:
         raise HTTPException(status_code=422, detail="账号、业务用户名或密码格式无效")
     try:
+        password_hash = await asyncio.to_thread(_hash_password, password)
         created = await asyncio.to_thread(_repository.bind_business_account, account, business_username,
-                                          password_hash=_hash_password(password), allow_inactive=True,
+                                          password_hash=password_hash, allow_inactive=True,
                                           actor_user_id=actor["user_id"])
     except psycopg.errors.UniqueViolation:
         raise HTTPException(status_code=409, detail="账号或业务人员已绑定") from None
@@ -781,8 +830,9 @@ async def reset_managed_password(business_user_id: int, request: Request) -> dic
     password = data.get("password")
     if business_user_id <= 0 or not isinstance(password, str) or not 8 <= len(password) <= 64:
         raise HTTPException(status_code=422, detail="业务人员或密码格式无效")
+    password_hash = await asyncio.to_thread(_hash_password, password)
     changed = await asyncio.to_thread(_repository.reset_managed_password, business_user_id,
-                                      _hash_password(password), actor["user_id"])
+                                      password_hash, actor["user_id"])
     if not changed:
         raise HTTPException(status_code=404, detail="业务人员尚未绑定认证账号")
     return {"reset": True}

@@ -16,6 +16,7 @@ from unittest.mock import patch
 from uuid import uuid4
 import zipfile
 
+from agent.tools.erp_access import ErpRun, erp_run
 from agent.tools.skill_tools import SKILL_MANAGEMENT_SCRIPT, _skill_management_script
 from agent.tools.sandbox_skill_management import MAX_BYTES, _local_path, _runtime_package
 from agent.backends.skill_sync import SANDBOX_MANIFEST_PATH, SandboxSkillSynchronizer
@@ -142,6 +143,7 @@ class FakeSandbox:
 
 class SandboxSkillTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(erp_run(ErpRun("", "test-thread", None, is_admin=True)))
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)

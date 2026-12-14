@@ -244,7 +244,7 @@ async def create_session(
 async def list_sessions(
     user_id: str = Query("u1", min_length=1),
     http_request: Annotated[Request | None, Depends(request_dependency)] = None,
-    include_message_counts: Annotated[bool, Query()] = True,
+    include_message_counts: Annotated[bool, Query()] = False,
 ) -> SessionListResponse:
     """
     获取当前用户已登记的会话列表。
@@ -317,5 +317,4 @@ async def rename_session(
     """重命名当前用户的会话并保留原有会话顺序。"""
     user_id = await resolve_request_user_id(http_request, None)
     session = await agent_loader.rename_session(user_id, thread_id, request.title)
-    messages = await agent_loader.get_thread_messages(thread_id)
-    return _session_from_index(session, message_count=len(serialize_messages(messages, include_tool_details=False)))
+    return _session_from_index(session, message_count=0)

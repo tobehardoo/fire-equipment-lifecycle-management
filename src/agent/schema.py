@@ -15,15 +15,7 @@ class ProcurementContext:
     """
     user_id: str  # 必填，用户唯一标识。
     username: str  # 必填，用户姓名或登录名。
-
-
-@dataclass
-class AsyncSandboxContext:
-    """传给 Agent Protocol 异步图的身份和共享沙箱引用。"""
-
-    user_id: str
-    username: str
-    sandbox_id: str
+    is_admin: bool = False  # 是否为平台管理员，默认否（fail-closed）。
 
 
 @dataclass

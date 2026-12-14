@@ -144,4 +144,18 @@ class BusinessAccessTest {
                 .header("Cookie", "myagent_session=revoked")).andExpect(status().isForbidden());
         verifyNoInteractions(purchase, audit);
     }
+
+    @Test
+    void untrustedMcpHeaderIsRejectedFailClosed() throws Exception {
+        var actor = new BusinessActor(16L, "purchaser");
+        when(sessions.resolve("myagent_session=test")).thenReturn(actor);
+        when(scopes.authority(actor)).thenReturn(BusinessAuthority.fromGrants(List.of(
+                new BusinessAuthority.Grant("request.convert", false, true, null))));
+        mvc.perform(post("/api/purchase-requests/9/convert")
+                .header("Cookie", "myagent_session=test")
+                .header("X-Firesafety-Mcp", "wrong-token")
+                .header("X-Firesafety-Agent-Tool", "purchase_order_convert")
+                .param("supplierId", "3")).andExpect(status().isForbidden());
+        verifyNoInteractions(purchase, audit);
+    }
 }

@@ -46,6 +46,7 @@ def _erp_tools() -> list:
         _configured_tool("equipment_search"),
         _configured_tool("equipment_availability"),
         _configured_tool("model_query"),
+        _configured_tool("spatial_tree"),
         _configured_tool("regulation_search"),
     ]
 
@@ -161,7 +162,7 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
                 "risk_report", "remediation_overdue_list", "location_coverage", "compliance_trends",
                 "facility_outage_board", "facility_outage_detail",
                 "todo_due_list", "todo_overdue_list", "todo_count", "inspection_history",
-                "equipment_search", "equipment_availability", "model_query",
+                "equipment_search", "equipment_availability", "model_query", "spatial_tree",
                 "get_chart_spec", "generate_visualization", "web_search", "regulation_search",
             ],
         )

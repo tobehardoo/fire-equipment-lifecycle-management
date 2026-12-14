@@ -20,8 +20,9 @@ PREFERENCES_FILENAME = "preferences.md"
 MAX_RECENT_QUERIES = 5
 MAX_QUERY_LENGTH = 160
 ERP_KEYWORDS = (
+    "灭火器", "器材", "台账", "巡检", "报废", "调拨", "点位", "楼栋", "片区", "法规", "维保", "停用", "合规",
     "供应商", "物料", "采购", "订单", "价格", "库存", "交货", "交期", "成本", "预算", "图表", "可视化",
-    "supplier", "part", "order", "price", "inventory", "chart", "visualization",
+    "equipment", "inspection", "compliance", "supplier", "part", "order", "price", "inventory", "chart", "visualization",
 )
 
 

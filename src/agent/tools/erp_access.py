@@ -15,10 +15,10 @@ from langchain_core.tools import ToolException
 from agent.erp_read_grants import erp_mcp_token, issue_read_grant
 
 APPROVAL_TOOLS = frozenset({
-    "equipment_transfer", "equipment_pending_scrap", "equipment_scrap",
-    "purchase_request_create", "purchase_order_convert", "purchase_order_receive",
+    "equipment_enable", "equipment_transfer", "equipment_pending_scrap", "equipment_scrap",
+    "inspection_submit", "purchase_request_create", "purchase_order_convert", "purchase_order_receive",
 })
-WRITE_TOOLS = APPROVAL_TOOLS | {"equipment_enable", "inspection_submit"}
+WRITE_TOOLS = APPROVAL_TOOLS
 
 
 @dataclass
@@ -28,6 +28,7 @@ class ErpRun:
     message_id: str | None
     approved_actions: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     read_grant: str | None = None
+    is_admin: bool = False
 
 
 _current_run: ContextVar[ErpRun | None] = ContextVar("erp_run", default=None)
@@ -40,6 +41,13 @@ def erp_run(run: ErpRun) -> Iterator[None]:
         yield
     finally:
         _current_run.reset(token)
+
+
+def require_admin_run() -> None:
+    """仅允许平台管理员在已认证会话中执行技能管理写操作。"""
+    run = _current_run.get()
+    if run is None or not run.is_admin:
+        raise PermissionError("仅平台管理员可以管理技能")
 
 
 def approved_actions(interrupts: Iterable[Any], resume: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:

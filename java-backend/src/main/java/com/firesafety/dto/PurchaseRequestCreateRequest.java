@@ -35,6 +35,11 @@ public class PurchaseRequestCreateRequest {
      */
     private String remark;
 
+    /**
+     * 来源（MANUAL / AGENT）
+     */
+    private String source;
+
     public Long getModelId() {
         return modelId;
     }
@@ -81,5 +86,13 @@ public class PurchaseRequestCreateRequest {
 
     public void setRemark(String remark) {
         this.remark = remark;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 }

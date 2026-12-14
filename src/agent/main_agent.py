@@ -209,6 +209,12 @@ async def create_main_agent(
             # after_agent 阶段先执行，用最终对话结果更新用户长期偏好和近期查询。
             MemoryUpdateMiddleware(summary_model),
         ],
+        # 技能写操作仅对平台管理员开放，并在主图写入前强制人工确认。
+        interrupt_on={
+            "assign_skill": {"allowed_decisions": ["approve", "reject"]},
+            "delete_subagent_skill": {"allowed_decisions": ["approve", "reject"]},
+            "update_subagent_skill": {"allowed_decisions": ["approve", "reject"]},
+        },
         # 主图只发现主技能目录；每个子 Agent 从自己的配置读取独立技能目录。
         skills=[MAIN_SKILLS_PATH],
         backend=backend,

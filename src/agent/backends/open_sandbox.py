@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 
@@ -103,3 +104,15 @@ class OpenSandboxBackend(BaseSandbox):
             return bool(self._sandbox.is_healthy())
         except Exception:
             return False
+
+    async def aexecute(self, command: str, *, timeout: int | None = None) -> ExecuteResponse:
+        """在工作线程中执行沙箱命令，避免阻塞 asyncio 事件循环。"""
+        return await asyncio.to_thread(self.execute, command, timeout=timeout)
+
+    async def aupload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
+        """在工作线程中上传文件，避免阻塞 asyncio 事件循环。"""
+        return await asyncio.to_thread(self.upload_files, files)
+
+    async def adownload_files(self, paths: list[str]) -> list[FileDownloadResponse]:
+        """在工作线程中下载文件，避免阻塞 asyncio 事件循环。"""
+        return await asyncio.to_thread(self.download_files, paths)

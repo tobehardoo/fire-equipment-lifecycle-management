@@ -19,7 +19,7 @@ def register_inspection_tools(mcp: FastMCP):
         equipment_id: int,
         result: int,
         anomaly_desc: Optional[str] = None,
-        inspector_id: Optional[int] = None,
+        todo_id: Optional[int] = None,
         ctx: Context = None,
     ) -> dict:
         """提交一条巡检结果。
@@ -33,14 +33,14 @@ def register_inspection_tools(mcp: FastMCP):
             equipment_id: 器材ID
             result: 1 表示正常，2 表示异常
             anomaly_desc: 异常描述，result=2 时必填，例如"压力表指针落入红区"
-            inspector_id: 巡检人ID
+            todo_id: 关联待办ID（可选）
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         payload = {"itemId": equipment_id, "result": result, "source": "AGENT_DRAFT"}
         if anomaly_desc:
             payload["anomalyDesc"] = anomaly_desc
-        if inspector_id is not None:
-            payload["inspectorId"] = inspector_id
+        if todo_id is not None:
+            payload["todoId"] = todo_id
 
         return await request_erp(http_client, "POST", "/inspections/create", json=payload) or {}
 
@@ -48,6 +48,9 @@ def register_inspection_tools(mcp: FastMCP):
     async def query_inspection_history(
         equipment_id: Optional[int] = None,
         result: Optional[int] = None,
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
         current: int = 1,
         size: int = 20,
         ctx: Context = None,
@@ -57,6 +60,9 @@ def register_inspection_tools(mcp: FastMCP):
         Args:
             equipment_id: 限定某台器材；不传表示查全部
             result: 1 只看正常，2 只看异常
+            region_id: 片区ID筛选
+            building: 楼栋筛选
+            floor: 楼层筛选
             current: 页码
             size: 每页条数
         """
@@ -66,6 +72,12 @@ def register_inspection_tools(mcp: FastMCP):
             params["itemId"] = equipment_id
         if result is not None:
             params["result"] = result
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
 
         data = await request_erp(http_client, "GET", "/inspections/page", params=params) or {}
         return {"total": data.get("total", 0), "records": data.get("records", [])}

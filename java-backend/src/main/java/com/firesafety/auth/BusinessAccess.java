@@ -21,8 +21,8 @@ import java.util.Set;
 public class BusinessAccess implements HandlerInterceptor {
     private static final Set<String> READ_METHODS = Set.of("GET", "HEAD");
     private static final Set<String> CONFIRMED_TOOLS = Set.of(
-            "equipment_transfer", "equipment_pending_scrap", "equipment_scrap",
-            "purchase_request_create", "purchase_order_convert", "purchase_order_receive");
+            "equipment_enable", "equipment_transfer", "equipment_pending_scrap", "equipment_scrap",
+            "inspection_submit", "purchase_request_create", "purchase_order_convert", "purchase_order_receive");
 
     private final BusinessSessions sessions;
     private final BusinessAudit audit;
@@ -48,7 +48,14 @@ public class BusinessAccess implements HandlerInterceptor {
         if (READ_METHODS.contains(request.getMethod()) && method.hasMethodAnnotation(PublicDisplayRead.class)) {
             return true;
         }
-        boolean mcp = trustedMcp(request.getHeader("X-Firesafety-Mcp"));
+        String suppliedMcp = request.getHeader("X-Firesafety-Mcp");
+        String suppliedAgentTool = request.getHeader("X-Firesafety-Agent-Tool");
+        boolean hasMcpHeaders = (suppliedMcp != null && !suppliedMcp.isBlank())
+                || (suppliedAgentTool != null && !suppliedAgentTool.isBlank());
+        boolean mcp = trustedMcp(suppliedMcp);
+        if (hasMcpHeaders && !mcp) {
+            return reject(response, 403, "MCP 工具凭证无效");
+        }
         boolean read = READ_METHODS.contains(request.getMethod());
         boolean ownAccess = read && method.hasMethodAnnotation(BusinessSelfRead.class);
         BusinessPermission declared = method.getMethodAnnotation(BusinessPermission.class);

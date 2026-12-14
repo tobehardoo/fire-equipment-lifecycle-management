@@ -22,6 +22,9 @@ def register_todo_tools(mcp: FastMCP):
     @mcp.tool(name="todo_due_list")
     async def list_due_todos(
         todo_type: Optional[str] = None,
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
         size: int = 30,
         ctx: Context = None,
     ) -> dict:
@@ -29,18 +32,30 @@ def register_todo_tools(mcp: FastMCP):
 
         Args:
             todo_type: INSPECTION 检验、MAINTENANCE 维保、SCRAP 报废；不传表示全部
+            region_id: 片区ID筛选
+            building: 楼栋筛选
+            floor: 楼层筛选
             size: 最多返回多少条
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
         params = {"status": 0, "size": size}
         if todo_type:
             params["todoType"] = todo_type
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
 
         data = await request_erp(http_client, "GET", "/todos/page", params=params) or {}
         return {"total": data.get("total", 0), "records": data.get("records", [])}
 
     @mcp.tool(name="todo_overdue_list")
     async def list_overdue_todos(
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
         size: int = 50,
         current: int = 1,
         ctx: Context = None,
@@ -50,20 +65,42 @@ def register_todo_tools(mcp: FastMCP):
         超期条目必须优先处理，汇报时也要单独说明，不能和"还有几天到期"混在一起。
 
         Args:
+            region_id: 片区ID筛选
+            building: 楼栋筛选
+            floor: 楼层筛选
             size: 最多返回多少条
         """
         http_client = ctx.request_context.lifespan_context.get("http_client")
-        data = await request_erp(
-            http_client, "GET", "/todos/page",
-            params={"status": 0, "overdue": "true", "current": current, "size": size},
-        ) or {}
+        params = {"status": 0, "overdue": "true", "current": current, "size": size}
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
+        data = await request_erp(http_client, "GET", "/todos/page", params=params) or {}
         return {
             "total": data.get("total", 0), "today": _today_iso(),
             "records": data.get("records", []), "current": current,
         }
 
     @mcp.tool(name="todo_count")
-    async def count_pending_todos(ctx: Context) -> dict:
+    async def count_pending_todos(
+        todo_type: Optional[str] = None,
+        region_id: Optional[int] = None,
+        building: Optional[str] = None,
+        floor: Optional[str] = None,
+        ctx: Context = None,
+    ) -> dict:
         """查询待处理待办总数，用于快速回答"现在有多少事要做"。"""
         http_client = ctx.request_context.lifespan_context.get("http_client")
-        return await request_erp(http_client, "GET", "/todos/count") or {}
+        params = {}
+        if todo_type:
+            params["todoType"] = todo_type
+        if region_id is not None:
+            params["regionId"] = region_id
+        if building:
+            params["building"] = building
+        if floor:
+            params["floor"] = floor
+        return await request_erp(http_client, "GET", "/todos/count", params=params) or {}

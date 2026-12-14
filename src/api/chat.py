@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import mimetypes
+import os
 import re
 import uuid
 from contextlib import aclosing, asynccontextmanager, suppress
@@ -48,6 +49,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 WEB_DIR = PROJECT_DIR / "frontend" / "apps" / "agent" / "dist"
+CHAT_TIMEOUT_SECONDS = int(os.getenv("MYAGENT_CHAT_TIMEOUT_SECONDS", "300"))
 
 
 @asynccontextmanager
@@ -315,7 +317,7 @@ def _serialize_tool_args(args: Any) -> str:
     return str(args)
 
 
-async def _run_chat(request: ChatRequest, cookie: str = "") -> ChatResponse:
+async def _run_chat(request: ChatRequest, cookie: str = "", *, is_admin: bool = False) -> ChatResponse:
     """
     在会话 guard 中校验归属并执行非流式对话。
     """
@@ -324,12 +326,18 @@ async def _run_chat(request: ChatRequest, cookie: str = "") -> ChatResponse:
         if request.thread_id:
             await agent_loader.require_session(request.user_id, thread_id)
         await agent_loader.save_session(request.user_id, thread_id, make_session_title(request.message))
-        run = ErpRun(cookie, thread_id, str(uuid.uuid4()))
+        run = ErpRun(cookie, thread_id, str(uuid.uuid4()), is_admin=is_admin)
         with erp_run(run):
-            return await _run_chat_unlocked(request, thread_id, run.message_id)
+            return await _run_chat_unlocked(request, thread_id, run.message_id, is_admin=is_admin)
 
 
-async def _run_chat_unlocked(request: ChatRequest, thread_id: str, message_id: str | None = None) -> ChatResponse:
+async def _run_chat_unlocked(
+    request: ChatRequest,
+    thread_id: str,
+    message_id: str | None = None,
+    *,
+    is_admin: bool = False,
+) -> ChatResponse:
     """
     执行一轮非流式对话，并返回标准化响应。
     """
@@ -348,15 +356,21 @@ async def _run_chat_unlocked(request: ChatRequest, thread_id: str, message_id: s
     context = ProcurementContext(
         user_id=request.user_id,
         username=username,
+        is_admin=is_admin,
     )
 
     try:
         agent_input = {"messages": [{"role": "user", "content": request.message, "id": message_id}]}
-        result = await agent.ainvoke(
-            agent_input,
-            config=config,
-            context=context,
+        result = await asyncio.wait_for(
+            agent.ainvoke(
+                agent_input,
+                config=config,
+                context=context,
+            ),
+            timeout=CHAT_TIMEOUT_SECONDS,
         )
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="对话处理超时，请稍后重试") from exc
     except Exception as exc:
         # 记录异常类型和消息，便于区分模型、数据库或配置问题；
         logger.exception("Agent 调用异常: %s", type(exc).__name__)
@@ -412,8 +426,8 @@ async def chat(
     """
     接收一条消息并返回完整的 Agent 回答。
     """
-    cookie, _ = await _authenticate_chat(request, http_request)
-    return await _run_chat(request, cookie)
+    cookie, is_admin = await _authenticate_chat(request, http_request)
+    return await _run_chat(request, cookie, is_admin=is_admin)
 
 
 async def _stream_response(
@@ -436,7 +450,7 @@ async def _stream_response(
             if isinstance(agent_input, dict) and isinstance(request, ChatRequest):
                 message_id = str(uuid.uuid4())
                 agent_input = {"messages": [{"role": "user", "content": request.message, "id": message_id}]}
-            run = ErpRun(cookie, thread_id, message_id)
+            run = ErpRun(cookie, thread_id, message_id, is_admin=include_tool_details)
             with erp_run(run):
                 async with aclosing(_stream_response_unlocked(
                     request, thread_id=thread_id, agent_input=agent_input, is_resume=is_resume, run=run,
@@ -522,7 +536,7 @@ async def _stream_response_unlocked(
                 if getattr(message, "type", None) == "human":
                     run.message_id = message.id
                     break
-        context = ProcurementContext(user_id=request.user_id, username=username)
+        context = ProcurementContext(user_id=request.user_id, username=username, is_admin=include_tool_details)
         # 必须使用异步流式调用：MCP StructuredTool 不支持同步 invoke/stream。
         # values 流用于捕获 interrupt。仍订阅子图以保证审批和补充信息能冒泡，
         # 但普通子 Agent 事件仅是内部执行细节，不发送给用户界面。
@@ -534,153 +548,154 @@ async def _stream_response_unlocked(
             subgraphs=True,
             version="v2",
         )
-        async for chunk in stream:
-            interrupt_values = _get_stream_interrupts(chunk)
-            if interrupt_values:
-                for interrupt_value in interrupt_values:
-                    event = _serialize_interrupt(interrupt_value, thread_id)
-                    key = event.get("interrupt_id") or json.dumps(event, sort_keys=True)
-                    pending_interrupts[key] = event
-                # 子图先发出中断，父图随后才保存可恢复状态。必须耗尽流，让中断
-                # 冒泡并完成 checkpoint；此处关闭流会导致刷新后丢失审批表单。
-                continue
+        async with asyncio.timeout(CHAT_TIMEOUT_SECONDS):
+            async for chunk in stream:
+                interrupt_values = _get_stream_interrupts(chunk)
+                if interrupt_values:
+                    for interrupt_value in interrupt_values:
+                        event = _serialize_interrupt(interrupt_value, thread_id)
+                        key = event.get("interrupt_id") or json.dumps(event, sort_keys=True)
+                        pending_interrupts[key] = event
+                    # 子图先发出中断，父图随后才保存可恢复状态。必须耗尽流，让中断
+                    # 冒泡并完成 checkpoint；此处关闭流会导致刷新后丢失审批表单。
+                    continue
 
-            stream_message = _get_stream_message(chunk)
-            if stream_message is None:
-                continue
-            token, metadata = stream_message
-            if _is_internal_middleware_stream(metadata):
-                continue
-            source = _get_stream_source(chunk, metadata)
-            message_id = str(getattr(token, "id", None) or uuid.uuid4())
-            tool_chunks = _get_tool_chunks(token)
-            if trace.enabled:
-                trace.observe_token(token, message_id)
-                for tc in tool_chunks:
-                    trace.observe_tool_chunk(
-                        source=source,
-                        tool_call_id=_tool_event_id(tc, message_id),
-                        tool_name=tc.get("name"),
-                        args=tc.get("args"),
-                        serialize_args=_serialize_tool_args,
-                    )
+                stream_message = _get_stream_message(chunk)
+                if stream_message is None:
+                    continue
+                token, metadata = stream_message
+                if _is_internal_middleware_stream(metadata):
+                    continue
+                source = _get_stream_source(chunk, metadata)
+                message_id = str(getattr(token, "id", None) or uuid.uuid4())
+                tool_chunks = _get_tool_chunks(token)
+                if trace.enabled:
+                    trace.observe_token(token, message_id)
+                    for tc in tool_chunks:
+                        trace.observe_tool_chunk(
+                            source=source,
+                            tool_call_id=_tool_event_id(tc, message_id),
+                            tool_name=tc.get("name"),
+                            args=tc.get("args"),
+                            serialize_args=_serialize_tool_args,
+                        )
+                    if _is_tool_result(token):
+                        trace.observe_tool_result(
+                            source=source,
+                            tool_call_id=str(getattr(token, "tool_call_id", "")),
+                            tool_name=str(getattr(token, "name", "MCP 工具")),
+                            status="error" if getattr(token, "status", None) == "error" else "done",
+                            content=content_to_text(getattr(token, "content", "")),
+                        )
+                if _is_subagent_stream(source):
+                    continue
+
+                for tool_chunk in tool_chunks:
+                    assistant_message_id = None
+                    # 先报告工具开始。参数先合并成完整 JSON，确保被拆分的密钥也能遮罩。
+                    tool_call_id = _tool_event_id(tool_chunk, message_id)
+                    tool_name = tool_chunk.get("name")
+                    args = tool_chunk.get("args")
+                    if tool_name and tool_call_id not in pending_tool_ids:
+                        pending_tool_ids.add(tool_call_id)
+                        start_event = {
+                            "type": "tool_start",
+                            "tool_call_id": tool_call_id,
+                            "tool_name": tool_name,
+                            "source": source,
+                        }
+                        subagent_name = _get_subagent_name(args)
+                        if subagent_name:
+                            tool_subagent_names[tool_call_id] = subagent_name
+                            start_event["subagent_name"] = subagent_name
+                        yield _create_sse_message(start_event)
+
+                    if args:
+                        fragments = tool_arg_fragments.get(tool_call_id, "") + _serialize_tool_args(args)
+                        tool_arg_fragments[tool_call_id] = fragments
+                        try:
+                            parsed_args = json.loads(fragments)
+                        except ValueError:
+                            continue
+                        if not isinstance(parsed_args, (dict, list)):
+                            continue
+                        tool_arg_fragments.pop(tool_call_id)
+                        subagent_name = _get_subagent_name(parsed_args)
+                        if subagent_name:
+                            tool_subagent_names[tool_call_id] = subagent_name
+                        if include_tool_details:
+                            yield _create_sse_message({
+                                "type": "tool_args", "tool_call_id": tool_call_id,
+                                "args": redact_tool_detail(fragments), "source": source,
+                                **({"subagent_name": subagent_name} if subagent_name else {}),
+                            })
+
                 if _is_tool_result(token):
-                    trace.observe_tool_result(
-                        source=source,
-                        tool_call_id=str(getattr(token, "tool_call_id", "")),
-                        tool_name=str(getattr(token, "name", "MCP 工具")),
-                        status="error" if getattr(token, "status", None) == "error" else "done",
-                        content=content_to_text(getattr(token, "content", "")),
-                    )
-            if _is_subagent_stream(source):
-                continue
-
-            for tool_chunk in tool_chunks:
-                assistant_message_id = None
-                # 先报告工具开始。参数先合并成完整 JSON，确保被拆分的密钥也能遮罩。
-                tool_call_id = _tool_event_id(tool_chunk, message_id)
-                tool_name = tool_chunk.get("name")
-                args = tool_chunk.get("args")
-                if tool_name and tool_call_id not in pending_tool_ids:
-                    pending_tool_ids.add(tool_call_id)
-                    start_event = {
-                        "type": "tool_start",
+                    assistant_message_id = None
+                    # 工具结果到达后更新对应占位消息，并按固定顺序发送 result/end，
+                    # 让前端能够结束加载状态并展示完整结果。
+                    source_id = str(getattr(token, "tool_call_id", ""))
+                    tool_call_id = source_id
+                    tool_name = str(getattr(token, "name", "MCP 工具"))
+                    tool_status = "error" if getattr(token, "status", None) == "error" else "done"
+                    tool_content = getattr(token, "content", "")
+                    result_text = redact_tool_detail(content_to_text(tool_content)) if include_tool_details else ""
+                    visualization = extract_visualization(tool_content)
+                    pending_tool_ids.discard(tool_call_id)
+                    tool_arg_fragments.pop(tool_call_id, None)
+                    task_id = None
+                    if tool_name == "start_async_task" and tool_status != "error":
+                        task_id = extract_async_task_id(tool_content)
+                        if task_id:
+                            await agent_loader.bind_async_task(
+                                task_id,
+                                user_id=request.user_id,
+                                username=username,
+                                thread_id=thread_id,
+                            )
+                    result_event = {
+                        "type": "tool_result",
                         "tool_call_id": tool_call_id,
                         "tool_name": tool_name,
+                        "text": result_text,
                         "source": source,
-                    }
-                    subagent_name = _get_subagent_name(args)
-                    if subagent_name:
-                        tool_subagent_names[tool_call_id] = subagent_name
-                        start_event["subagent_name"] = subagent_name
-                    yield _create_sse_message(start_event)
-
-                if args:
-                    fragments = tool_arg_fragments.get(tool_call_id, "") + _serialize_tool_args(args)
-                    tool_arg_fragments[tool_call_id] = fragments
-                    try:
-                        parsed_args = json.loads(fragments)
-                    except ValueError:
-                        continue
-                    if not isinstance(parsed_args, (dict, list)):
-                        continue
-                    tool_arg_fragments.pop(tool_call_id)
-                    subagent_name = _get_subagent_name(parsed_args)
-                    if subagent_name:
-                        tool_subagent_names[tool_call_id] = subagent_name
-                    if include_tool_details:
-                        yield _create_sse_message({
-                            "type": "tool_args", "tool_call_id": tool_call_id,
-                            "args": redact_tool_detail(fragments), "source": source,
-                            **({"subagent_name": subagent_name} if subagent_name else {}),
-                        })
-
-            if _is_tool_result(token):
-                assistant_message_id = None
-                # 工具结果到达后更新对应占位消息，并按固定顺序发送 result/end，
-                # 让前端能够结束加载状态并展示完整结果。
-                source_id = str(getattr(token, "tool_call_id", ""))
-                tool_call_id = source_id
-                tool_name = str(getattr(token, "name", "MCP 工具"))
-                tool_status = "error" if getattr(token, "status", None) == "error" else "done"
-                tool_content = getattr(token, "content", "")
-                result_text = redact_tool_detail(content_to_text(tool_content)) if include_tool_details else ""
-                visualization = extract_visualization(tool_content)
-                pending_tool_ids.discard(tool_call_id)
-                tool_arg_fragments.pop(tool_call_id, None)
-                task_id = None
-                if tool_name == "start_async_task" and tool_status != "error":
-                    task_id = extract_async_task_id(tool_content)
-                    if task_id:
-                        await agent_loader.bind_async_task(
-                            task_id,
-                            user_id=request.user_id,
-                            username=username,
-                            thread_id=thread_id,
-                        )
-                result_event = {
-                    "type": "tool_result",
-                    "tool_call_id": tool_call_id,
-                    "tool_name": tool_name,
-                    "text": result_text,
-                    "source": source,
-                    "status": tool_status,
-                    "tool_status": tool_status,
-                }
-                if visualization:
-                    result_event["visualization"] = visualization
-                if task_id:
-                    result_event["async_task_id"] = task_id
-                subagent_name = tool_subagent_names.get(tool_call_id)
-                if subagent_name:
-                    result_event["subagent_name"] = subagent_name
-                yield _create_sse_message(result_event)
-                yield _create_sse_message(
-                    {
-                        "type": "tool_end",
                         "status": tool_status,
                         "tool_status": tool_status,
-                        "tool_call_id": tool_call_id,
-                        "tool_name": tool_name,
+                    }
+                    if visualization:
+                        result_event["visualization"] = visualization
+                    if task_id:
+                        result_event["async_task_id"] = task_id
+                    subagent_name = tool_subagent_names.get(tool_call_id)
+                    if subagent_name:
+                        result_event["subagent_name"] = subagent_name
+                    yield _create_sse_message(result_event)
+                    yield _create_sse_message(
+                        {
+                            "type": "tool_end",
+                            "status": tool_status,
+                            "tool_status": tool_status,
+                            "tool_call_id": tool_call_id,
+                            "tool_name": tool_name,
+                            "source": source,
+                        }
+                    )
+                    continue
+
+                content = content_to_text(getattr(token, "content", ""))
+                if not content or tool_chunks:
+                    continue
+                if assistant_message_id is None:
+                    assistant_message_id = f"assistant-{uuid.uuid4()}"
+                answer_parts.append(content)
+                yield _create_sse_message(
+                    {
+                        "type": "token",
+                        "message_id": assistant_message_id,
+                        "content": content,
                         "source": source,
                     }
                 )
-                continue
-
-            content = content_to_text(getattr(token, "content", ""))
-            if not content or tool_chunks:
-                continue
-            if assistant_message_id is None:
-                assistant_message_id = f"assistant-{uuid.uuid4()}"
-            answer_parts.append(content)
-            yield _create_sse_message(
-                {
-                    "type": "token",
-                    "message_id": assistant_message_id,
-                    "content": content,
-                    "source": source,
-                }
-            )
 
         # 只有图已结束并完成持久化后才开放人工恢复；同一中断会跨图冒泡，按 ID 去重。
         # 子图事件可能携带中间层 ID；恢复必须使用根图 checkpoint 中的最终 ID，
@@ -703,7 +718,9 @@ async def _stream_response_unlocked(
         for tool_call_id in pending_tool_ids:
             yield _create_sse_message({"type": "tool_end", "tool_call_id": tool_call_id})
         answer_text = "".join(answer_parts)
-        trace.flush_turn(answer=answer_text, interrupts=list(pending_interrupts.values()))
+        await asyncio.to_thread(
+            trace.flush_turn, answer=answer_text, interrupts=list(pending_interrupts.values())
+        )
         yield _create_sse_message(
             {
                 "type": "done",
@@ -714,6 +731,11 @@ async def _stream_response_unlocked(
                 "interrupted": bool(pending_interrupts),
             }
         )
+    except TimeoutError:
+        logger.warning("Agent 流式调用超时 (%ss): thread_id=%s", CHAT_TIMEOUT_SECONDS, thread_id)
+        for tool_call_id in pending_tool_ids:
+            yield _create_sse_message({"type": "tool_end", "tool_call_id": tool_call_id})
+        yield _create_sse_message({"type": "error", "message": "对话处理超时，请稍后重试"})
     except Exception as exc:
         logger.exception("Agent 流式调用异常: %s", type(exc).__name__)
         for tool_call_id in pending_tool_ids:

@@ -7,7 +7,7 @@ import MessageArtifacts from "./components/MessageArtifacts.vue";
 import type { Session } from "./api/chat";
 import { useChatStore, type ChatMessage } from "./stores/chat";
 import { useChatRuntime } from "./composables/useChatRuntime";
-import { isInternalAgentNarration, userVisibleAssistantContent } from "./chat/chatState";
+import { isInternalAgentNarration, shouldSendOnEnter, userVisibleAssistantContent } from "./chat/chatState";
 
 const store = useChatStore();
 const runtime = useChatRuntime();
@@ -154,8 +154,7 @@ function useQuickPrompt(prompt: string) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  // 输入法组合期间的 Enter 是选词，不是发送（chatState 里已有断言）
-  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  if (!shouldSendOnEnter(event, event.isComposing)) return;
   event.preventDefault();
   submit();
 }

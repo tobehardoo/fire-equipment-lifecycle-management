@@ -26,6 +26,7 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage
 
 from agent.config import (
+    GRAPH_RECURSION_LIMIT,
     MODEL_KEY_REQUIRED_MESSAGE,
     close_async_persistence,
     create_async_persistence,
@@ -147,7 +148,8 @@ class AgentLoader:
                 "thread_id": thread_id or str(uuid.uuid4()),
                 "user_id": resolved_user_id,
                 "username": username or resolved_user_id,
-            }
+            },
+            "recursion_limit": GRAPH_RECURSION_LIMIT,
         }
 
     async def get_agent_for_user(
@@ -172,7 +174,7 @@ class AgentLoader:
         # 用户级锁防止重复构建；沙箱探测和构图不会阻塞其他用户。
         async with self._user_locks.setdefault(user_id, asyncio.Lock()):
             try:
-                settings = read_agent_settings()
+                settings = await asyncio.to_thread(read_agent_settings)
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from None
             if not settings.deepseek_key:

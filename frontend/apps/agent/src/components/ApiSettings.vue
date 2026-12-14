@@ -4,6 +4,7 @@ import { getSettings, saveSettings, testConnection, type ConnectionSettings, typ
 
 const status = ref<ConnectionSettings | null>(null);
 const model = ref("");
+const baseUrl = ref("");
 const modelKey = ref("");
 const mcpToken = ref("");
 const urls = reactive({ search: "", chart: "" });
@@ -25,6 +26,7 @@ async function load() {
     if (controller.signal.aborted) return;
     status.value = config;
     model.value = config.deepseek.model;
+    baseUrl.value = config.deepseek.base_url ?? "";
     urls.search = config.search.url;
     urls.chart = config.chart.url;
   } catch {
@@ -37,8 +39,15 @@ async function load() {
 function draftFor(service: SettingService): SettingsDraft {
   if (service === "deepseek") {
     const cleanedModel = model.value.trim();
+    const cleanedBaseUrl = baseUrl.value.trim();
     const key = modelKey.value.trim();
-    return { deepseek: { ...(cleanedModel ? { model: cleanedModel } : {}), ...(key ? { key } : {}) } };
+    return {
+      deepseek: {
+        ...(cleanedModel ? { model: cleanedModel } : {}),
+        ...(cleanedBaseUrl ? { base_url: cleanedBaseUrl } : {}),
+        ...(key ? { key } : {}),
+      },
+    };
   }
   const token = mcpToken.value.trim();
   return { [service]: { url: urls[service].trim(), ...(token ? { token } : {}) } };
@@ -59,6 +68,7 @@ async function run(service: SettingService, action: "save" | "test") {
     status.value = updated;
     if (service === "deepseek") {
       model.value = updated.deepseek.model;
+      baseUrl.value = updated.deepseek.base_url ?? "";
       modelKey.value = "";
     } else {
       urls[service] = updated[service].url;
@@ -92,6 +102,7 @@ async function run(service: SettingService, action: "save" | "test") {
         </header>
         <div class="fields">
           <label>模型名称<input v-model="model" type="text" autocomplete="off" :disabled="!!busy" /></label>
+          <label>模型接口地址<input v-model="baseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com" :disabled="!!busy" /></label>
           <label>API Key<input v-model="modelKey" type="password" autocomplete="new-password" :placeholder="status.deepseek.key_configured ? '留空保留当前密钥' : '输入新密钥'" :disabled="!!busy" /></label>
         </div>
         <div class="actions">

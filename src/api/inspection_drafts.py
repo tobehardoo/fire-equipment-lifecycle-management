@@ -17,7 +17,7 @@ from pypdf.errors import PyPdfError
 from agent.config import build_chat_model
 from agent.connection_settings import read_agent_settings
 from agent.schema import AuthResponse
-from api.auth import get_current_user
+from api.auth import get_current_user, has_business_permission
 
 router = APIRouter(prefix="/analysis", tags=["巡检报告"])
 logger = logging.getLogger(__name__)
@@ -140,7 +140,9 @@ async def create_inspection_draft(
     equipment_no: Annotated[str, Query(min_length=1, max_length=64)],
     identity: Annotated[AuthResponse, Depends(get_current_user)],
 ) -> InspectionDraft:
-    if identity.business_user_id is None or identity.role not in {"admin", "inspector"}:
+    if identity.business_user_id is None or not await has_business_permission(
+        identity.business_user_id, "inspection.submit"
+    ):
         raise HTTPException(status_code=403, detail="当前账号无权登记巡检")
     text = await _read_report(request)
     report_equipment = {match.upper() for match in EQUIPMENT_NUMBER.findall(text)}

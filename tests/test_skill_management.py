@@ -201,11 +201,18 @@ class SkillManagementVisibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured[0].tools, [self.common_tool])
 
     def test_keeps_skill_tools_for_skill_request(self) -> None:
-        request = self._request("请安装这个 GitHub skill")
+        request = self._request("请安装这个 GitHub skill", is_admin=True)
         captured = []
         self.middleware.wrap_model_call(request, lambda value: captured.append(value) or value)
 
         self.assertEqual(captured[0], request)
+
+    def test_hides_skill_tools_for_non_admin_even_on_skill_request(self) -> None:
+        request = self._request("请安装这个 GitHub skill", is_admin=False)
+        captured = []
+        self.middleware.wrap_model_call(request, lambda value: captured.append(value) or value)
+
+        self.assertEqual(captured[0].tools, [self.common_tool])
 
     async def test_async_path_hides_skill_tools(self) -> None:
         request = self._request("查询订单状态")
@@ -217,13 +224,15 @@ class SkillManagementVisibilityTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.tools, [self.common_tool])
 
-    def _request(self, content: str) -> SimpleNamespace:
+    def _request(self, content: str, *, is_admin: bool = False) -> SimpleNamespace:
         request = SimpleNamespace(
             messages=[{"role": "user", "content": content}],
             tools=[self.common_tool, self.skill_tool],
+            runtime=SimpleNamespace(context=SimpleNamespace(is_admin=is_admin)),
         )
         request.override = lambda **kwargs: SimpleNamespace(
             messages=request.messages,
             tools=kwargs["tools"],
+            runtime=request.runtime,
         )
         return request

@@ -16,6 +16,7 @@ import com.firesafety.entity.PurchaseOrder;
 import com.firesafety.entity.PurchaseRequest;
 import com.firesafety.service.PurchaseFlowService;
 import com.firesafety.service.SpatialScopeResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,8 +57,13 @@ public class PurchaseController {
     @BusinessPermission("request.create")
     @PostMapping("/purchase-requests/create")
     @BusinessWrite({"safety_officer", "inspector", "purchaser"})
-    public Result<PurchaseRequest> createRequest(@RequestBody PurchaseRequestCreateRequest request) {
+    public Result<PurchaseRequest> createRequest(
+            @RequestBody PurchaseRequestCreateRequest request,
+            HttpServletRequest httpRequest) {
         request.setApplicantId(BusinessActor.currentId());
+        if (httpRequest != null && httpRequest.getHeader("X-Firesafety-Agent-Tool") != null) {
+            request.setSource("AGENT");
+        }
         return Result.success(purchaseFlowService.createRequest(request));
     }
 

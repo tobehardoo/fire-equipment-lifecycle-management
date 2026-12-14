@@ -116,9 +116,10 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_generate_visualization_does_not_expose_html_url(self) -> None:
         """HTML URL 应在工具边界内下载，而不是进入 Agent 消息。"""
-        self.chart_tool.ainvoke.return_value = "http://charts.example/chart.html"
+        self.chart_tool.ainvoke.return_value = "https://charts.example/chart.html"
 
         with (
+            patch("agent.tools.chart_tools._validate_public_https_url"),
             patch(
                 "agent.tools.chart_tools.httpx.AsyncClient",
             ) as client_class,

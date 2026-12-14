@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import RLock
@@ -80,6 +81,18 @@ class SandboxBackendProxy(BaseSandbox):
         """将文件下载转发到当前沙箱。"""
         with self._lock:
             return self._require_backend().download_files(paths)
+
+    async def aexecute(self, command: str, *, timeout: int | None = None) -> ExecuteResponse:
+        """在工作线程中异步转发命令执行，不阻塞事件循环。"""
+        return await asyncio.to_thread(self.execute, command, timeout=timeout)
+
+    async def aupload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
+        """在工作线程中异步转发文件上传，不阻塞事件循环。"""
+        return await asyncio.to_thread(self.upload_files, files)
+
+    async def adownload_files(self, paths: list[str]) -> list[FileDownloadResponse]:
+        """在工作线程中异步转发文件下载，不阻塞事件循环。"""
+        return await asyncio.to_thread(self.download_files, paths)
 
     def is_healthy(self) -> bool:
         """使用当前后端的健康探针返回沙箱状态。"""

@@ -13,6 +13,7 @@ from langgraph.types import Command
 from langgraph_sdk import get_client
 
 from agent.backends.sandbox_proxy import SandboxBackendProxy
+from agent.config import GRAPH_RECURSION_LIMIT
 from agent.tools.erp_access import make_background_read_grant
 
 
@@ -34,6 +35,7 @@ def create_async_sandbox_tools(
         registration = registrations.get(subagent_type)
         if registration is None:
             return f"未知异步子 Agent: {subagent_type}"
+        client = None
         try:
             sandbox_id = await asyncio.to_thread(lambda: sandbox_backend.id)
             client = get_client(url=str(registration["url"]))
@@ -48,10 +50,15 @@ def create_async_sandbox_tools(
                     "role": "user",
                     "content": description,
                 }]},
+                config={"recursion_limit": GRAPH_RECURSION_LIMIT},
                 context=context,
             )
         except Exception as error:  # Agent Protocol 客户端的传输异常未提供稳定类型。
             return f"启动异步子 Agent 失败: {error}"
+        finally:
+            aclose = getattr(getattr(client, "http", None), "aclose", None)
+            if callable(aclose):
+                await aclose()
 
         # 自定义启动流程必须维护 DeepAgents 的 async_tasks 状态；否则默认的
         # list_async_tasks 只会读取空状态，无法查询刚刚提交的远程任务。

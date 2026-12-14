@@ -8,6 +8,7 @@ import hashlib
 from io import BytesIO
 import json
 import logging
+import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import shlex
 import shutil
@@ -17,6 +18,7 @@ from uuid import uuid4
 import zipfile
 
 from agent.backends.skill_sync import SKILL_PERSISTENCE_LOCK
+from agent.tools.erp_access import require_admin_run
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_FILES = 2048
@@ -62,7 +64,11 @@ def _local_path(root: Path, relative: str) -> Path:
     if (not parts or PurePosixPath(relative).as_posix() != relative
             or PurePosixPath(relative).is_absolute() or "\\" in relative
             or ":" in relative or any(part in {".", ".."} for part in parts)
-            or any(PureWindowsPath(part).is_reserved() or part.endswith((".", " ")) for part in parts)):
+            or any(
+                (os.path.isreserved(part) if hasattr(os.path, "isreserved") else PureWindowsPath(part).is_reserved())
+                or part.endswith((".", " "))
+                for part in parts
+            )):
         raise ValueError("不安全的技能导出路径")
     destination = root.joinpath(*parts)
     for path in [destination, *destination.parents]:
@@ -149,6 +155,8 @@ class SandboxSkillManager:
         完成远端变更和本地发布；任一发布步骤失败时尝试两端回滚。
         """
         from agent.tools.skill_tools import _skill_management_script as management
+
+        require_admin_run()
 
         with _PERSISTENCE_LOCK, (self.backend.transaction() if hasattr(self.backend, "transaction") else nullcontext()):
             token = uuid4().hex

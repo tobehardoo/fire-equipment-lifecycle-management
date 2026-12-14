@@ -133,7 +133,7 @@ public class PurchaseFlowServiceImpl implements PurchaseFlowService {
         entity.setTargetLocationId(request.getTargetLocationId());
         entity.setStatus(PurchaseRequestStatusEnum.PENDING.getCode());
         entity.setApplicantId(request.getApplicantId());
-        entity.setSource("MANUAL");
+        entity.setSource("AGENT".equalsIgnoreCase(request.getSource()) ? "AGENT" : "MANUAL");
         entity.setRemark(request.getRemark());
         requestMapper.insert(entity);
         return entity;

@@ -108,6 +108,11 @@ function formatActionArgs(args?: Record<string, unknown>) {
     <template v-else>
       <h2>对话已暂停</h2>
       <pre class="data">{{ interruptData.interrupt_value ?? "等待人工处理" }}</pre>
+      <div class="actions">
+        <button class="btn primary" type="button" :disabled="submitting" @click="emit('resume', { continue: true })">
+          {{ submitting ? "提交中…" : "继续执行" }}
+        </button>
+      </div>
     </template>
   </section>
 </template>

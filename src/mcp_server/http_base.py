@@ -47,7 +47,8 @@ async def request_erp(
     """
     headers = {key: value for key, value in get_http_headers().items() if key.lower() in _ERP_HEADERS}
     if headers:
-        kwargs["headers"] = headers
+        existing_headers = kwargs.get("headers") or {}
+        kwargs["headers"] = {**existing_headers, **headers}
     try:
         response = await client.request(method, path, **kwargs)
         response.raise_for_status()

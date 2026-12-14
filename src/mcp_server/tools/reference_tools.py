@@ -89,3 +89,9 @@ def register_reference_tools(mcp: FastMCP):
             params["name"] = keyword
         data = await request_erp(http_client, "GET", "/suppliers/page", params=params) or {}
         return {"total": data.get("total", 0), "records": data.get("records", [])}
+
+    @mcp.tool(name="spatial_tree")
+    async def query_spatial_tree(ctx: Context = None) -> dict:
+        """查询片区(site_region) → 楼栋(site_building) → 楼层 → 点位(placement_location) 三级空间树。"""
+        http_client = ctx.request_context.lifespan_context.get("http_client")
+        return await request_erp(http_client, "GET", "/spatial/tree") or {}

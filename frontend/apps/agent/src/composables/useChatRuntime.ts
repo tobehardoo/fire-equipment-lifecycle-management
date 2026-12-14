@@ -102,6 +102,11 @@ export function useChatRuntime() {
           throw error;
         }
       },
+      onStatus: (status) => {
+        if (status.done && !status.delivered) {
+          message.result = "分析已完成，等待当前对话确认完成后自动投递结果…";
+        }
+      },
       onDelivered: (status) => {
         pollers.delete(taskId);
         message.deliveryStatus = "delivered";
@@ -294,7 +299,16 @@ export function useChatRuntime() {
       );
     } catch (error) {
       if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
-        store.interrupt ??= previous;
+        // 先向服务端核对最新会话状态，避免后端已提交状态转移时重新展示过期审批卡片。
+        try {
+          const refreshed = await api.getSessionMessages(thread, user.userId, controller.signal);
+          if (currentUser.value === user && threadId.value === thread) {
+            store.loadMessages(refreshed.messages);
+            store.interrupt = (refreshed.interrupt as InterruptData | null) ?? null;
+          }
+        } catch {
+          store.interrupt ??= previous;
+        }
         store.fail(error instanceof Error ? error.message : "恢复失败");
       }
     } finally {

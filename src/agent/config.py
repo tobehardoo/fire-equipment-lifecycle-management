@@ -67,6 +67,8 @@ ASYNC_SUBAGENT_MODEL_RUN_LIMIT = 50
 # 在“查询 + 图表 + Markdown 报告”的完整流程中提前终止。提高到 32 只扩大单次运行预算，
 # 不改变每次新询问重新计数的语义，也继续保留循环保护。
 ASYNC_SUBAGENT_TOOL_RUN_LIMIT = 32
+# 显式高于模型/工具限额之和，确保由中间件 exit_behavior="end" 优雅收尾而非触发 GraphRecursionError。
+GRAPH_RECURSION_LIMIT = int(os.getenv("MYAGENT_GRAPH_RECURSION_LIMIT", "120"))
 
 # ============================================================
 # OpenSandbox 配置
@@ -94,6 +96,10 @@ OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS = int(
 OPEN_SANDBOX_PREWARM_ENABLED = os.getenv(
     "OPEN_SANDBOX_PREWARM_ENABLED", "true"
 ).lower() in {"1", "true", "yes", "on"}
+OPEN_SANDBOX_CPU_LIMIT = os.getenv("OPEN_SANDBOX_CPU_LIMIT", "2")
+OPEN_SANDBOX_MEMORY_LIMIT = os.getenv("OPEN_SANDBOX_MEMORY_LIMIT", "2Gi")
+_EGRESS_DEFAULT = os.getenv("OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT", "deny").strip().lower()
+OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT = _EGRESS_DEFAULT if _EGRESS_DEFAULT in {"allow", "deny"} else "deny"
 
 # ============================================================
 # Agent 文件常量
@@ -121,6 +127,9 @@ POSTGRES_URI = (
     f"?sslmode={quote_plus(DB_SSLMODE)}"
 )
 
+POSTGRES_POOL_MAX_SIZE = max(2, int(os.getenv("MYAGENT_PG_POOL_MAX_SIZE", "10")))
+
+
 async def create_async_persistence() -> tuple[AsyncPostgresStore, AsyncPostgresSaver]:
     """
     创建供异步 Agent 调用使用的 PostgreSQL Store 和 Checkpointer。
@@ -139,7 +148,7 @@ async def create_async_persistence() -> tuple[AsyncPostgresStore, AsyncPostgresS
                 POSTGRES_URI,
                 kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row, "connect_timeout": 15},
                 min_size=1,
-                max_size=1,
+                max_size=POSTGRES_POOL_MAX_SIZE,
                 open=False,
                 name=name,
                 check=AsyncConnectionPool.check_connection,

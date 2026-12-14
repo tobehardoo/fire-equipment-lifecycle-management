@@ -19,13 +19,16 @@ tools:
   - equipment_availability
   - model_query
   - location_query
+  - spatial_tree
   - supplier_query
   - equipment_enable
   - equipment_transfer
   - inspection_submit
   - equipment_pending_scrap
   - equipment_scrap
+  - purchase_request_query
   - purchase_request_create
+  - purchase_order_query
   - purchase_order_convert
   - purchase_order_receive
   - purchase_order_lines
@@ -36,9 +39,13 @@ tools:
 skills:
   - /skills/subagents/equipment_ledger/
 
-# 人工确认：不可逆或涉及金额的动作必须先中断
+# 人工确认：所有改变器材状态、关闭待办或涉及金额的动作必须先中断
 interrupt_on:
+  equipment_enable:
+    allowed_decisions: ["approve", "reject"]
   equipment_transfer:
+    allowed_decisions: ["approve", "reject"]
+  inspection_submit:
     allowed_decisions: ["approve", "reject"]
   equipment_pending_scrap:
     allowed_decisions: ["approve", "reject"]

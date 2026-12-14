@@ -55,13 +55,20 @@ class SkillManagementVisibilityMiddleware(AgentMiddleware):
             if str(getattr(tool, "name", "")) not in self._tool_names
         ]
 
+    @staticmethod
+    def _is_admin_context(request: ModelRequest) -> bool:
+        """只有平台管理员上下文才允许看到技能管理工具（fail-closed）。"""
+        runtime = getattr(request, "runtime", None)
+        context = getattr(runtime, "context", None)
+        return bool(getattr(context, "is_admin", False))
+
     def wrap_model_call(
         self,
         request: ModelRequest,
         handler: Callable[[ModelRequest], ModelResponse],
     ) -> ModelResponse:
         """同步模型调用路径的工具过滤。"""
-        if self._should_expose_tools(request.messages):
+        if self._is_admin_context(request) and self._should_expose_tools(request.messages):
             return handler(request)
         return handler(request.override(tools=self._visible_tools(request)))
 
@@ -71,6 +78,6 @@ class SkillManagementVisibilityMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Any],
     ) -> Any:
         """异步模型调用路径的工具过滤。"""
-        if self._should_expose_tools(request.messages):
+        if self._is_admin_context(request) and self._should_expose_tools(request.messages):
             return await handler(request)
         return await handler(request.override(tools=self._visible_tools(request)))

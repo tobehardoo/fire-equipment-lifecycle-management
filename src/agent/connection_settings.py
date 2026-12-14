@@ -37,6 +37,7 @@ class ModelPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str | None = Field(default=None, max_length=120)
+    base_url: str | None = Field(default=None, max_length=2048)
     key: SecretStr | None = Field(default=None, max_length=1024)
 
     @field_validator("model")
@@ -48,6 +49,30 @@ class ModelPatch(BaseModel):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
             raise ValueError("模型名称无效")
         return value
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_base_url(cls, value: str | None) -> str | None:
+        return _validate_endpoint_url(value, allow_plain_local=True, label="模型接口地址")
+
+
+def _validate_endpoint_url(value: str | None, *, allow_plain_local: bool, label: str) -> str | None:
+    if value is None or not value.strip():
+        return value
+    value = value.strip()
+    url = urlsplit(value)
+    if (
+        any(character.isspace() or ord(character) < 32 for character in value)
+        or url.scheme not in {"https", "http"}
+        or not url.hostname
+        or url.username is not None
+        or url.password is not None
+        or url.fragment
+    ):
+        raise ValueError(f"{label}无效")
+    if url.scheme == "http" and (not allow_plain_local or url.hostname not in {"localhost", "127.0.0.1", "::1"}):
+        raise ValueError(f"远程{label}必须使用 HTTPS")
+    return value
 
 
 class McpPatch(BaseModel):
@@ -112,7 +137,7 @@ def _read_overrides() -> dict[str, str]:
         return {}
     except (OSError, ValueError):
         raise RuntimeError("无法读取 Agent 连接设置") from None
-    fields = {"deepseek_key", "deepseek_model", "search_url", "chart_url", "modelscope_token"}
+    fields = {"deepseek_key", "deepseek_model", "deepseek_base_url", "search_url", "chart_url", "modelscope_token"}
     if not isinstance(values, dict) or not all(
         key in fields and isinstance(value, str) for key, value in values.items()
     ):
@@ -125,6 +150,8 @@ def _changes(patch: AgentSettingsPatch) -> dict[str, str]:
     if patch.deepseek is not None:
         if patch.deepseek.model is not None:
             values["deepseek_model"] = patch.deepseek.model
+        if patch.deepseek.base_url is not None and patch.deepseek.base_url.strip():
+            values["deepseek_base_url"] = patch.deepseek.base_url.strip()
         if patch.deepseek.key and (key := patch.deepseek.key.get_secret_value().strip()):
             values["deepseek_key"] = key
 

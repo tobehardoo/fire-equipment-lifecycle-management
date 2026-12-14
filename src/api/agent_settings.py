@@ -26,6 +26,7 @@ router = APIRouter(prefix="/agent-settings", tags=["Agent 设置"])
 
 class ModelStatus(BaseModel):
     model: str
+    base_url: str
     key_configured: bool
 
 
@@ -51,7 +52,11 @@ class ConnectionFailure(ValueError):
 
 def _status(settings: AgentConnectionSettings) -> AgentSettingsStatus:
     return AgentSettingsStatus(
-        deepseek=ModelStatus(model=settings.deepseek_model, key_configured=bool(settings.deepseek_key)),
+        deepseek=ModelStatus(
+            model=settings.deepseek_model,
+            base_url=settings.deepseek_base_url,
+            key_configured=bool(settings.deepseek_key),
+        ),
         search=McpStatus(url=settings.search_url, token_configured=bool(settings.modelscope_token)),
         chart=McpStatus(url=settings.chart_url, token_configured=bool(settings.modelscope_token)),
     )
@@ -127,7 +132,7 @@ async def get_agent_settings(request: Request, response: Response) -> AgentSetti
     await _require_admin(request)
     response.headers["Cache-Control"] = "no-store"
     try:
-        return _status(read_agent_settings())
+        return _status(await asyncio.to_thread(read_agent_settings))
     except RuntimeError:
         raise HTTPException(status_code=503, detail="暂时无法读取 Agent 连接设置") from None
 
@@ -155,7 +160,7 @@ async def test_agent_connection(service: ConnectionService, request: Request, re
     patch = await _draft(request)
     response.headers["Cache-Control"] = "no-store"
     try:
-        settings = read_agent_settings(patch)
+        settings = await asyncio.to_thread(read_agent_settings, patch)
         message = await asyncio.wait_for(check_connection(service, settings), timeout=12)
     except ConnectionFailure as error:
         return ConnectionCheck(ok=False, message=str(error))

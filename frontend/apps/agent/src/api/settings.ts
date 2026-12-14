@@ -3,7 +3,7 @@ import { requestJson } from "@shared/src/http";
 export type SettingService = "deepseek" | "search" | "chart";
 
 export interface ConnectionSettings {
-  deepseek: { model: string; key_configured: boolean };
+  deepseek: { model: string; base_url?: string; key_configured: boolean };
   search: { url: string; token_configured: boolean };
   chart: { url: string; token_configured: boolean };
 }
@@ -14,7 +14,7 @@ interface McpDraft {
 }
 
 export interface SettingsDraft {
-  deepseek?: { model?: string; key?: string };
+  deepseek?: { model?: string; base_url?: string; key?: string };
   search?: McpDraft;
   chart?: McpDraft;
 }

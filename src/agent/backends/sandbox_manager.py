@@ -11,7 +11,7 @@ from typing import Any
 
 from opensandbox.config.connection_sync import ConnectionConfigSync
 from opensandbox.exceptions import SandboxApiException
-from opensandbox.models.sandboxes import SandboxState
+from opensandbox.models.sandboxes import NetworkPolicy, SandboxState
 from opensandbox.sync import SandboxSync
 from opensandbox.sync.manager import SandboxManagerSync
 
@@ -20,9 +20,12 @@ from agent.backends.sandbox_proxy import SandboxBackendProxy
 from agent.backends.skill_sync import SandboxSkillSynchronizer
 from agent.config import (
     OPEN_SANDBOX_API_KEY,
+    OPEN_SANDBOX_CPU_LIMIT,
     OPEN_SANDBOX_DEFAULT_TIMEOUT_SECONDS,
     OPEN_SANDBOX_HOST,
     OPEN_SANDBOX_IMAGE,
+    OPEN_SANDBOX_MEMORY_LIMIT,
+    OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT,
     OPEN_SANDBOX_PORT,
     OPEN_SANDBOX_PREWARM_ENABLED,
     OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS,
@@ -284,6 +287,8 @@ class SandboxManager:
             image=OPEN_SANDBOX_IMAGE,
             timeout=timedelta(seconds=OPEN_SANDBOX_SANDBOX_TIMEOUT_SECONDS),
             metadata={"myagent_user_id": user_id} if user_id is not None else {},
+            resource={"cpu": OPEN_SANDBOX_CPU_LIMIT, "memory": OPEN_SANDBOX_MEMORY_LIMIT},
+            network_policy=NetworkPolicy(default_action=OPEN_SANDBOX_NETWORK_EGRESS_DEFAULT),
             connection_config=self._connection,
         )
         try:

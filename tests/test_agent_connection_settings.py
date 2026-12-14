@@ -41,7 +41,10 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
                 })
                 self.assertEqual(patch_result.status_code, 200)
                 status = (await client.get("/agent-settings")).json()
-                self.assertEqual(status["deepseek"], {"model": "deepseek-chat", "key_configured": True})
+                self.assertEqual(
+                    status["deepseek"],
+                    {"model": "deepseek-chat", "base_url": "https://api.deepseek.com", "key_configured": True},
+                )
                 self.assertTrue(status["search"]["token_configured"])
                 self.assertNotIn("private", patch_result.text)
                 audit.assert_awaited_once()

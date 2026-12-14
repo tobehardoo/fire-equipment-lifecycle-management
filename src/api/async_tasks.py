@@ -212,40 +212,45 @@ async def get_async_task_status(
     await agent_loader.require_session(user_id, binding.thread_id)
     client = get_client(url=ASYNC_AGENT_PROTOCOL_URL)
     try:
-        runs = await client.runs.list(task_id, limit=10)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="无法查询异步子 Agent 任务，请稍后重试",
-        ) from exc
+        try:
+            runs = await client.runs.list(task_id, limit=10)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="无法查询异步子 Agent 任务，请稍后重试",
+            ) from exc
 
-    if not runs:
-        return AsyncTaskStatusResponse(task_id=task_id, status="pending", done=False)
+        if not runs:
+            return AsyncTaskStatusResponse(task_id=task_id, status="pending", done=False)
 
-    latest_run = runs[0]
-    status = str(_get_attr(latest_run, "status", "unknown")).lower()
-    status = {"failed": "error", "canceled": "cancelled", "timed_out": "timeout"}.get(status, status)
-    is_terminal = status in TERMINAL_RUN_STATUSES
-    if not is_terminal:
-        return AsyncTaskStatusResponse(
-            task_id=task_id, status=status, done=False,
-            run_id=_get_attr(latest_run, "run_id"),
-        )
-    state = None
-    content = ""
-    visualization = None
-    report_requested = False
-    report_path = None
-    try:
-        state = await client.threads.get_state(task_id)
-        values = _get_attr(state, "values", {})
-        content, visualization = _extract_task_output(values)
-        report_requested = _task_requests_report(values)
-        report_path = _extract_report_path(content, values)
-        content = _sanitize_task_content(content)
-    except Exception as exc:
-        # run 成功不代表已读到结果；失败必须可重试，不能写入占位成功消息。
-        raise HTTPException(status_code=502, detail="无法读取异步任务结果，请稍后重试") from exc
+        latest_run = runs[0]
+        status = str(_get_attr(latest_run, "status", "unknown")).lower()
+        status = {"failed": "error", "canceled": "cancelled", "timed_out": "timeout"}.get(status, status)
+        is_terminal = status in TERMINAL_RUN_STATUSES
+        if not is_terminal:
+            return AsyncTaskStatusResponse(
+                task_id=task_id, status=status, done=False,
+                run_id=_get_attr(latest_run, "run_id"),
+            )
+        state = None
+        content = ""
+        visualization = None
+        report_requested = False
+        report_path = None
+        try:
+            state = await client.threads.get_state(task_id)
+            values = _get_attr(state, "values", {})
+            content, visualization = _extract_task_output(values)
+            report_requested = _task_requests_report(values)
+            report_path = _extract_report_path(content, values)
+            content = _sanitize_task_content(content)
+        except Exception as exc:
+            # run 成功不代表已读到结果；失败必须可重试，不能写入占位成功消息。
+            raise HTTPException(status_code=502, detail="无法读取异步任务结果，请稍后重试") from exc
+    finally:
+        aclose = getattr(getattr(client, "http", None), "aclose", None)
+        if callable(aclose):
+            await aclose()
 
     delivered = False
     error = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shlex
 from pathlib import Path
@@ -15,6 +16,7 @@ from agent.backends.sandbox_proxy import SandboxBackendProxy
 SANDBOX_SKILLS_ROOT = "/skills"
 SANDBOX_MANIFEST_PATH = "/.myagent/skills-manifest.json"
 SKILL_PERSISTENCE_LOCK = RLock()
+logger = logging.getLogger(__name__)
 
 
 class SandboxSkillSynchronizer:

@@ -25,6 +25,7 @@ tools:
   - equipment_search
   - equipment_availability
   - model_query
+  - spatial_tree
   - get_chart_spec
   - generate_visualization
   - web_search

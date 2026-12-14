@@ -24,10 +24,14 @@ class InspectionDraftTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.addCleanup(app.dependency_overrides.pop, get_current_user, None)
 
-    def allow(self, role: str) -> None:
+    def allow(self, role: str, *, permitted: bool | None = None) -> None:
         app.dependency_overrides[get_current_user] = lambda: AuthResponse(
             user_id="user", username="123456", business_user_id=42, role=role,
         )
+        allowed = (role in {"admin", "inspector"}) if permitted is None else permitted
+        patcher = patch("api.inspection_drafts.has_business_permission", new=AsyncMock(return_value=allowed))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def upload(self, content: str | bytes, media_type: str = "text/plain"):
         return self.client.post(
@@ -39,6 +43,9 @@ class InspectionDraftTests(unittest.TestCase):
     def test_upload_requires_login_and_inspection_role(self) -> None:
         self.assertEqual(self.upload(self.report).status_code, 401)
         self.allow("purchaser")
+        self.assertEqual(self.upload(self.report).status_code, 403)
+        # ADR 0015：即使旧字段仍是 inspector，撤销实时权限后也必须拒绝。
+        self.allow("inspector", permitted=False)
         self.assertEqual(self.upload(self.report).status_code, 403)
 
     def test_verified_fields_are_returned_as_editable_draft(self) -> None:

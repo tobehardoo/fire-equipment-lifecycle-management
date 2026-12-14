@@ -144,11 +144,41 @@ def _request_html_config(chart_config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+_MAX_HTML_BYTES = 2 * 1024 * 1024
+
+
+def _validate_public_https_url(url: str) -> None:
+    """拒绝非 HTTPS、带凭据或指向私网/回环地址的图表下载请求（防 SSRF）。"""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        raise ValueError("图表资源仅允许无凭据的 HTTPS 地址")
+    port = parsed.port or 443
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError("无法解析图表资源主机名") from exc
+    if not infos:
+        raise ValueError("无法解析图表资源主机名")
+    for info in infos:
+        ip_str = info[4][0].split("%", 1)[0]
+        addr = ipaddress.ip_address(ip_str)
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast or addr.is_reserved or addr.is_unspecified:
+            raise ValueError("禁止访问私网或受限地址的图表资源")
+
+
 async def _download_html(url: str) -> str:
     """下载 MCP 返回的 HTML 资源，避免把远程临时 URL 暴露给 Agent。"""
-    async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
+    _validate_public_https_url(url)
+    async with httpx.AsyncClient(follow_redirects=False, timeout=30) as client:
         response = await client.get(url)
         response.raise_for_status()
+    raw = response.content or response.text.encode("utf-8")
+    if len(raw) > _MAX_HTML_BYTES:
+        raise ValueError("图表 HTML 体积超出限制")
     return response.text
 
 

@@ -197,17 +197,21 @@ def start_process(
     log_file.flush()
     if verbose:
         print(f"[{name}] Starting: {' '.join(command)}", flush=True)
-    process = subprocess.Popen(
-        list(command),
-        cwd=str(cwd),
-        env=environment,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        bufsize=1,
-    )
+    try:
+        process = subprocess.Popen(
+            list(command),
+            cwd=str(cwd),
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+    except Exception:
+        log_file.close()
+        raise
     output_thread = threading.Thread(
         target=stream_process_output,
         args=(process, name, log_file, verbose),
@@ -357,10 +361,14 @@ def terminate_processes(processes: Sequence[subprocess.Popen[str]]) -> None:
 
 
 def backend_command() -> list[str]:
-    """构建后端启动命令，并保持 Windows Selector 事件循环。"""
+    """构建后端启动命令，并在 Windows 下保持 Selector 事件循环。"""
+    policy_setup = (
+        "asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy()); "
+        if os.name == "nt" else ""
+    )
     runner = (
         "import asyncio; "
-        "asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy()); "
+        f"{policy_setup}"
         "import uvicorn; "
         f"uvicorn.run('api.chat:app', host='{BACKEND_HOST}', port={BACKEND_PORT}, loop='none')"
     )
