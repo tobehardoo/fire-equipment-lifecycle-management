@@ -1,70 +1,168 @@
 # 消防器材全生命周期管理系统
 
-每台器材从采购入库起取得独立编号，记录点位、状态、巡检、维保和报废履历。后台为安全员、采购员和巡检员提供日常操作。Agent 可以查询台账、发起待确认操作，以及在后台生成合规分析产物。
+面向园区与校园场景的**消防器材全生命周期合规管理与三维可视化智能体平台**。系统围绕「**区域 — 楼栋 — 点位**」三级空间体系，打通器材从采购申请、审批下单、编号入库、点位配备、扫码巡检、缺陷整改、维保更换到报废处置的全流程闭环，并结合 **Vue Vben Admin v5** 管理后台、**Three.js** 三维监控大屏与 **LangGraph + MCP** 智能体助手，实现消防安全管理的规范化、可视化与智能化。
 
-后台同时管理火灾自动报警系统、回路与保护区域。安全团队可处理突发故障、计划停用、分区复验和结案归档，并按楼栋查看影响与审批状态。[消防设施停用与恢复验收](docs/FACILITY_OPERATIONS.md)
+---
 
-合规看板支持按点位、型号和风险下钻到器材。巡检员可在待办中上传 TXT 或含文本层的 PDF，查看有原文依据的草稿并确认提交。 [看板统计口径](docs/COMPLIANCE_DASHBOARD.md)
+## 核心能力（当前现状）
+
+### 1. 空间三级架构与动态区域视图
+- 构建 `区域 (site_region) → 楼栋 (site_building) → 点位 (placement_location)` 三级空间模型。
+- 后台侧边栏按区域（如 `东区`、`西区`）动态展开下级业务菜单（器材台账、点位配备、采购流程、巡检与整改、设施运行与停用、消防设施档案），支持在「空间架构管理」中维护区域与楼栋。
+
+### 2. 器材全生命周期与四步采购工作台
+- 每台器材自采购入库起获得唯一序列号，完整记录点位、状态机流转、巡检、维保与报废履历，内置乐观锁、幂等键与审计日志。
+- **采购流程重构**：以「需求申请 → 审批 → 采购下单 → 分批入库」四步进度为主线，支持按楼栋/楼层筛选，并在保证资产可溯源的前提下支持**中途变更**（编辑待审/驳回申请、撤回已审批申请、未入库采购单改供应商或作废）。
+
+### 3. 到期引擎、扫码巡检与合规看板
+- **主动到期引擎**：按型号周期与 30 / 15 / 7 天三档时间窗自动扫描临期/超期风险并推送待办。
+- **移动扫码与报告预填**：支持 390px 窄屏扫码巡检，支持上传 TXT 或含文本层 PDF 维保/巡检报告自动抽取草稿并人工确认提交。
+- **图表下钻总览看板**：基于 Vben v5 与 ECharts 构建纯图表化总览看板，支持全机构/分区域切换，点击风险与配备柱状图直接下钻到对应区域点位配备或风险器材台账。
+
+### 4. 消防设施运行与停用恢复
+- 管理火灾自动报警系统、回路与保护区域拓扑；支持突发故障报修、计划停用多级审批、分区复验与证据包归档，详见 [消防设施停用与恢复验收](docs/FACILITY_OPERATIONS.md)。
+
+### 5. 大厅 3D 可视化大屏（`/display/`）
+- 支持 GLB 2.0 模型校验与云端 MinIO 存储，后台可配置园区/楼栋/楼层点位绑定并发布脱敏快照；大屏支持从园区全景下钻至单栋与楼层器材状态着色展示。
+
+### 6. AI 智能体助手与受控沙箱（`/agent`）
+- 基于 FastAPI + LangGraph + MCP 协议，自然语言检索台账风险、法规依据，发起需人机确认的业务操作，并支持通过 OpenSandbox 异步执行复杂合规分析与图表脚本。
+
+### 7. 部门任职 RBAC 与系统管理
+- 基于「多角色 × 平级部门 × 多任职交集」的数据权限隔离模型（[ADR 0015](docs/adr/0015-authorize-actions-through-department-assignments.md)），配套菜单树授权、数据字典、双库操作审计与 Agent 模型配置。
+
+---
+
+## 系统架构
 
 ```mermaid
 flowchart LR
-    Admin[Vue 后台] --> ERP[Spring Boot ERP]
-    Admin --> Auth[FastAPI 会话认证]
+    Admin["后台管理 admin-vben (:4001)"] --> ERP["Spring Boot ERP (:18080)"]
+    Admin --> Auth["FastAPI 对话与认证 (:18000)"]
+    Display["大厅 3D 大屏 (:4200)"] --> ERP
+    AgentUI["智能助手前端 (:4100)"] --> Auth
     ERP --> Auth
-    User[Vue 对话] --> API[FastAPI + LangGraph]
-    API --> Auth
-    API --> MCP[ERP MCP]
-    API --> Async[异步合规分析]
+    Auth --> MCP["Java ERP MCP (:18081)"]
+    Auth --> Async["LangGraph Async Agent (:18082)"]
     Async --> MCP
-    Async --> Sandbox[OpenSandbox]
+    Async --> Sandbox["OpenSandbox (:18083)"]
     MCP --> ERP
-    ERP --> PG[(PostgreSQL)]
-    API --> PG
+    ERP --> PG[("PostgreSQL (:5432)")]
+    ERP --> MinIO[("MinIO 对象存储 (:19000)")]
+    Auth --> PG
 ```
 
-## 启动
+### 仓库结构
 
-需要 Java 17、Maven、Python 3.12、Node.js 24、PostgreSQL。完整启动还需模型和 ModelScope MCP 凭据，以及用于 Agent 执行的 OpenSandbox。按部署手册创建 `fire_safety_db`、`myagent_auth`、`langgraph_db`，将根目录 `.env.example` 复制为 `.env` 并填写连接配置。演示库可用 `FIRESAFETY_INIT_INSERT_SAMPLE_DATA=true` 初始化。
+| 目录 | 说明 |
+| :--- | :--- |
+| `admin-vben/` | 新一代企业后台管理端（基于官方 Vue Vben Admin v5 `@vben/web-antd`） |
+| `frontend/` | 前端工作区，包含智能助手端（`@fe/agent`）、大厅 3D 大屏（`@fe/display`）及共享包（`@shared` / `@fe/scene3d`） |
+| `java-backend/` | Spring Boot 3 核心 ERP 业务后端，含器材、采购、巡检、设施、空间、3D 场景及 RBAC 模块与 SQL 脚本 |
+| `src/` | Python 后端层：FastAPI 认证/对话网关（`api/`）、LangGraph 智能体（`agent/`）及 ERP MCP 适配服务（`mcp_server/`） |
+| `eval/` | 80 条 Agent 能力评测集与评分运行器 |
+| `deploy/` | 全栈与混合云 Docker Compose 部署手册及编排文件 |
+| `docs/` | 架构决策（`adr/`）、接口与口径规范、验收手册与开发计划 |
 
-Windows 本地运行：
+---
+
+## 快速启动（Windows 本地开发）
+
+### 环境依赖
+- **Java 17** + **Maven**
+- **Python 3.12**（推荐使用 `uv` 管理 `.venv`）
+- **Node.js 24** + **npm** + **pnpm**（`admin-vben/` 使用 `pnpm`）
+- **PostgreSQL**（本地 Docker 容器 `fire-equipment-local-pg`）
+
+### 1. 初始化依赖与环境变量
 
 ```powershell
+# 1) 创建虚拟环境并安装 Python 依赖
 uv venv --python 3.12 .venv
 uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt
+
+# 2) 安装前端与 Vben 后台依赖
 npm --prefix frontend ci
+pnpm --dir admin-vben install
+
+# 3) 配置环境变量（按本地 PG 与模型凭据填写 .env）
+Copy-Item .env.example .env
+```
+
+### 2. 启动中间件与全部服务
+
+```powershell
+# 启动本地 PostgreSQL 容器
+docker start fire-equipment-local-pg
+
+# 一键启动全部本地服务（日志自动分文件落盘至 logs/，末尾固定展示核心端口）
 .\.venv\Scripts\python.exe .\start_web.py
 ```
 
-后台默认为 `http://127.0.0.1:4001/admin/`，Agent 默认为 `http://127.0.0.1:4100/`。使用同一主机名打开两个入口以共享会话。以 Docker Compose 运行见 [全栈部署](deploy/DEPLOY.md) 和 [混合部署](deploy/hybrid/DEPLOY.md)。
+> 如需在控制台实时查看子服务完整日志，可追加 `--verbose` 参数。云端 OpenSandbox 与 MinIO 会在 `.env` 启用 `HYBRID_SSH_ENABLED=true` 时由 `start_web.py` 自动建立并守护 SSH 隧道。
 
-统一启动脚本默认给 Java 业务接口的会话校验留出 30 秒读取时间，以适应经 SSH 隧道访问的认证库。可通过 `FIRESAFETY_AUTH_READ_TIMEOUT_SECONDS` 覆盖。单独启动 Java 时默认使用 4 秒。
+### 核心端口速查
 
-FastAPI 每个进程分别为认证库和业务库维护连接池，每池预建 1 条连接，最多 4 条。业务接口仍逐次读取会话和角色。连接借出时会检查是否仍可用，失效连接由池替换。
+| 服务 | 默认地址 / 端口 | 说明 |
+| :--- | :--- | :--- |
+| **后台管理 (Admin)** | `http://127.0.0.1:4001/admin/` | Vue Vben Admin v5 管理端 |
+| **智能助手 (Agent)** | `http://127.0.0.1:4100/` | AI 对话端与异步分析入口 |
+| **公共大屏 (Display)** | `http://127.0.0.1:4200/display/` | 园区/楼栋/楼层 3D 监控大屏 |
+| **FastAPI 对话与认证** | `127.0.0.1:18000` | Cookie 会话认证、对话流与配置接口 |
+| **Java ERP 业务后端** | `127.0.0.1:18080` | 核心业务 REST API 与定时任务 |
+| **Java ERP MCP 服务** | `127.0.0.1:18081/mcp` | 供智能体调用的 Streamable HTTP MCP |
+| **Async Agent Protocol** | `127.0.0.1:18082` | LangGraph 异步子 Agent 执行引擎 |
+| **PostgreSQL** | `127.0.0.1:5432` | 业务库 `fire_safety_db` / 认证库 `myagent_auth` / `langgraph_db` |
 
-## 绑定业务角色
+### 3. 绑定业务账号
 
-运维核验人员身份后，通过下列命令创建数字认证账号并绑定业务人员。命令会交互读取密码。已有账号执行相同命令时省略 `--create`，绑定后重新登录即可。演示数据中的业务用户名为 `admin`、`safety01`、`inspect01`、`buyer01`。将示例账号和业务用户名换成核验过的值。
+演示环境默认内置业务用户 `admin`、`safety01`、`inspect01`、`buyer01`，可通过以下命令创建认证账号并绑定业务角色：
 
 ```powershell
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m api.bind_business_account 12345678 safety01 --create
 ```
 
-Compose 环境在 `api` 服务内执行同一模块。已有入库记录如果缺可靠的生产日期，应对照设备铭牌人工核验，再用于报废日期判断。 [业务接口及日期规则](docs/ERP_WORKFLOWS.md)
+---
 
-## 验证与演示
+## 验证与测试
 
 ```powershell
+# Java 后端编译与单元测试（Docker 可用时自动执行 Testcontainers PG 用例）
 mvn -f java-backend/pom.xml test
+
+# Python 离线单元测试
 $env:PYTHONPATH = "src"
-$env:DEEPSEEK_API_KEY = "offline-test"
-$env:DEEPSEEK_BASE_URL = "http://127.0.0.1:1"
 $env:PYTHON_DOTENV_DISABLED = "1"
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p "test_*.py"
-npm --prefix frontend test
-npm --prefix frontend run build
+
+# 前端测试与全量构建
+cd frontend
+npm test
+npm run build
 ```
 
-三条演示主线是采购入库、主动巡检和人工审批。联调脚本、演示数据要求与验收步骤见 [验收手册](docs/ACCEPTANCE_RUNBOOK.md)。 [重构验收计划](docs/REBUILD_ACCEPTANCE_PLAN.md) · [业务授权设计](docs/adr/0011-authorize-business-writes.md)
+---
 
-Java 测试中的 PostgreSQL 用例使用 Testcontainers 创建临时数据库。Docker 引擎不可用时，这些用例会跳过，其余 Maven 测试继续执行。离线 Agent 评测检查样例和评分逻辑，真实模型指标需要单独采集。 [Agent 评测](docs/EVALUATION.md) · [法规资料和出处](docs/REGULATION_SEARCH.md)
+## 未来规划（Roadmap）
+
+在当前已交付的全生命周期闭环与混合云基线之上，项目后续将沿以下方向持续演进：
+
+1. **区域级数据隔离与 Vben v5 全面原生化**
+   - 将所有区域菜单下挂载的业务视图（器材台账、点位配备、巡检整改、设施运行）全面深化为区域/楼栋上下文透传过滤，并逐步将复用的 `@legacy-admin` 视图完全原生重构为 Vben v5 组件。
+2. **物联网监测与移动现场能力增强**
+   - 接入水压/烟感/智能消火栓等 IoT 实时遥测告警，与现有「消防设施停用/故障」审批流联动；扩展移动端离线扫码巡检与现场拍照直传 MinIO 能力。
+3. **智能体主动运维与自动化简报**
+   - 从「被动问答」升级为「定时合规洞察」：结合到期扫描与巡检缺陷趋势，由异步 Agent 自动生成周度/月度消防合规报告与采购补货建议。
+4. **工程化与生产安全加固**
+   - 收敛本地开发便捷登录开关（生产环境强制禁用快捷密码与示例数据注入），完善 GitHub Actions 自动化构建与多环境容器化一键发布流水线。
+
+---
+
+## 相关文档
+
+- [协作规范 (AGENTS.md)](AGENTS.md) · [领域词汇表 (CONTEXT.md)](CONTEXT.md)
+- [业务接口与日期规则](docs/ERP_WORKFLOWS.md) · [合规看板口径](docs/COMPLIANCE_DASHBOARD.md)
+- [消防设施停用与恢复](docs/FACILITY_OPERATIONS.md) · [大厅大屏接口](docs/PUBLIC_DISPLAY.md)
+- [Agent 评测体系](docs/EVALUATION.md) · [验收手册](docs/ACCEPTANCE_RUNBOOK.md)
+- [全栈 Docker 部署](deploy/DEPLOY.md) · [混合云部署](deploy/hybrid/DEPLOY.md)
