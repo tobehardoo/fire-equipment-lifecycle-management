@@ -4,7 +4,7 @@
 
 ## 来源与适用范围
 
-- 项目局部 skill：[`../.agents/skills/apple-design/SKILL.md`](../.agents/skills/apple-design/SKILL.md)。来源为 [dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)，按 `.gitmodules` 固定版本；上游采用 MIT 许可证，许可证随子模块保留。
+- 参考 skill 来源：[dickwu/apple-design-skill](https://github.com/dickwu/apple-design-skill)（MIT 许可证；原 `.agents/skills/apple-design` 子模块已于 2026-12-14 移出以保持单仓库结构纯净）。
 - 使用该 skill 的审查方法和 Apple Human Interface Guidelines 的清晰层级、可读性、反馈、一致性及无障碍原则。实施时先阅读 skill，再按具体界面选择参考页，记录所用文件与章节。
 - 产品是中文 Vue Web 应用。浏览器交互和 [WCAG 2.2](https://www.w3.org/TR/WCAG22/) 是网页可访问性的验收依据；原生 iOS/macOS 控件、导航和 Liquid Glass 不是网页的强制样式，也不复制 Apple 品牌素材。
 - 覆盖 `frontend/apps/admin`（后台与业务工作台）、`frontend/apps/agent`（对话与图表产物）、`frontend/apps/display`（大厅大屏、三维场景）及其共享组件。移动巡检入口同属后台范围。
