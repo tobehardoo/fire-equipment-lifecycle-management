@@ -18,8 +18,13 @@ from start_web import (
     async_agent_protocol_command,
     build_python_env,
     ensure_port_available,
+    format_startup_summary,
     hybrid_ssh_tunnel_command,
     java_backend_command,
+    parse_args,
+    service_log_path,
+    start_process,
+    tail_log_lines,
     terminate_processes,
     wait_for_http,
 )
@@ -189,3 +194,39 @@ class EnsurePortAvailableTests(unittest.TestCase):
         self.assertNotIn("127.0.0.1:15432:127.0.0.1:5432", cmd)
         self.assertIn("127.0.0.1:19000:127.0.0.1:9000", cmd)
         self.assertIn("127.0.0.1:18083:127.0.0.1:18083", cmd)
+
+    def test_start_process_writes_full_output_to_service_log_file(self) -> None:
+        """子进程输出应完整写入各自日志文件，且支持读取尾部行定位故障。"""
+        with tempfile.TemporaryDirectory() as directory:
+            log_dir = Path(directory)
+            service = start_process(
+                "Java ERP Backend",
+                [sys.executable, "-c", "for i in range(5): print(f'line-{i}')"],
+                Path(directory),
+                os.environ.copy(),
+                log_dir=log_dir,
+                verbose=False,
+            )
+            try:
+                service.process.wait(timeout=5)
+                if service.output_thread is not None:
+                    service.output_thread.join(timeout=2)
+                self.assertEqual(service.log_path, service_log_path("Java ERP Backend", log_dir))
+                self.assertEqual(tail_log_lines(service.log_path, max_lines=3), ["line-2", "line-3", "line-4"])
+            finally:
+                terminate_processes([service.process])
+
+    def test_format_startup_summary_lists_all_core_ports(self) -> None:
+        """底部汇总面板应包含全部前后端核心服务端口与隧道端口。"""
+        summary = format_startup_summary(
+            ssh_enabled=True,
+            sandbox_port="18083",
+            minio_port="19000",
+            log_dir=Path("logs"),
+        )
+        for token in ("4001", "4100", "4200", "18000", "18080", "18081", "18082", "18083", "19000", "logs"):
+            self.assertIn(token, summary)
+
+    def test_parse_args_defaults_to_quiet_and_supports_verbose_flag(self) -> None:
+        self.assertFalse(parse_args([]).verbose)
+        self.assertTrue(parse_args(["--verbose"]).verbose)

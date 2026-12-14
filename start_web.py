@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import argparse
+from collections import deque
+from dataclasses import dataclass
 import os
+import re
 import secrets
 import signal
 import shutil
@@ -12,7 +16,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import IO, Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -21,6 +25,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_DIR = PROJECT_ROOT / "src"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 JAVA_BACKEND_DIR = PROJECT_ROOT / "java-backend"
+LOG_DIR = PROJECT_ROOT / "logs"
 
 # 与 agent/config.py 读同一份 .env。必须在构造子进程环境之前执行：
 # Python 子服务会各自加载 .env，但 Java 子进程（mvn）只能继承本进程的
@@ -119,12 +124,60 @@ def build_python_env() -> dict[str, str]:
     return environment
 
 
-def stream_process_output(process: subprocess.Popen[str], name: str) -> None:
-    """读取子进程输出，并添加服务名称前缀后转发。"""
-    if process.stdout is None:
+@dataclass
+class ManagedService:
+    """记录托管子进程及其独立日志文件路径。"""
+
+    name: str
+    process: subprocess.Popen[str]
+    log_path: Path
+    output_thread: threading.Thread | None = None
+
+
+def service_log_path(name: str, log_dir: Path = LOG_DIR) -> Path:
+    """将服务名映射为稳定的日志文件路径。"""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "service"
+    return log_dir / f"{slug}.log"
+
+
+def tail_log_lines(log_path: Path, max_lines: int = 30) -> list[str]:
+    """读取服务日志文件的最后 max_lines 行，用于失败定位。"""
+    if not log_path.exists():
+        return []
+    with log_path.open("r", encoding="utf-8", errors="replace") as handle:
+        return [line.rstrip("\r\n") for line in deque(handle, maxlen=max_lines)]
+
+
+def print_failure_tail(name: str, log_path: Path, max_lines: int = 30) -> None:
+    """在控制台输出失败服务的尾部日志及完整日志路径。"""
+    print(f"[{name}] 完整日志: {log_path}", file=sys.stderr, flush=True)
+    tail = tail_log_lines(log_path, max_lines=max_lines)
+    if not tail:
         return
-    for line in process.stdout:
-        print(f"[{name}] {line.rstrip()}", flush=True)
+    print(f"[{name}] 最近 {len(tail)} 行日志:", file=sys.stderr, flush=True)
+    for line in tail:
+        print(f"  | {line}", file=sys.stderr, flush=True)
+
+
+def stream_process_output(
+    process: subprocess.Popen[str],
+    name: str,
+    log_file: IO[str] | None = None,
+    verbose: bool = False,
+) -> None:
+    """读取子进程输出写入日志文件，仅在 verbose 模式下同步输出到控制台。"""
+    try:
+        if process.stdout is None:
+            return
+        for line in process.stdout:
+            if log_file is not None:
+                log_file.write(line)
+                log_file.flush()
+            if verbose:
+                print(f"[{name}] {line.rstrip()}", flush=True)
+    finally:
+        if log_file is not None:
+            log_file.close()
 
 
 def start_process(
@@ -132,9 +185,18 @@ def start_process(
     command: Sequence[str],
     cwd: Path,
     environment: dict[str, str],
-) -> subprocess.Popen[str]:
-    """启动一个服务，并在线程中转发其输出。"""
-    print(f"[{name}] Starting: {' '.join(command)}", flush=True)
+    *,
+    log_dir: Path = LOG_DIR,
+    verbose: bool = False,
+) -> ManagedService:
+    """启动一个服务，将完整日志写入独立文件并在线程中转发其输出。"""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = service_log_path(name, log_dir=log_dir)
+    log_file = log_path.open("w", encoding="utf-8", errors="replace")
+    log_file.write(f"[{name}] Starting: {' '.join(command)}\n")
+    log_file.flush()
+    if verbose:
+        print(f"[{name}] Starting: {' '.join(command)}", flush=True)
     process = subprocess.Popen(
         list(command),
         cwd=str(cwd),
@@ -148,11 +210,11 @@ def start_process(
     )
     output_thread = threading.Thread(
         target=stream_process_output,
-        args=(process, name),
+        args=(process, name, log_file, verbose),
         daemon=True,
     )
     output_thread.start()
-    return process
+    return ManagedService(name=name, process=process, log_path=log_path, output_thread=output_thread)
 
 
 def wait_for_http(url: str, process: subprocess.Popen[str], timeout: float = 60) -> bool:
@@ -342,8 +404,90 @@ def async_agent_protocol_command() -> list[str]:
     ]
 
 
-def main() -> int:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    """解析启动器命令行参数。"""
+    parser = argparse.ArgumentParser(description="消防器材全生命周期管理系统本地启动器")
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=os.environ.get("START_WEB_VERBOSE", "").strip().lower() in {"1", "true", "yes", "on"},
+        help="将子服务完整日志同时输出到控制台（默认仅写入 logs/ 目录）",
+    )
+    return parser.parse_args(argv)
+
+
+def format_startup_summary(
+    *,
+    ssh_enabled: bool = False,
+    sandbox_port: str | None = None,
+    minio_port: str | None = None,
+    log_dir: Path = LOG_DIR,
+) -> str:
+    """格式化固定展示在控制台最底部的核心功能端口号面板。"""
+    lines = [
+        "",
+        "=" * 68,
+        "  消防器材全生命周期管理系统 - 已就绪（核心功能端口汇总）",
+        "=" * 68,
+        "  [前端访问入口]",
+        f"    - 后台管理 (Admin)     : http://{FRONTEND_HOST}:{ADMIN_PORT}/admin/   (端口 {ADMIN_PORT})",
+        f"    - 智能助手 (Agent)     : http://{FRONTEND_HOST}:{AGENT_PORT}/         (端口 {AGENT_PORT})",
+        f"    - 公共大屏 (Display)   : http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/ (端口 {DISPLAY_PORT})",
+        "  [后端与 AI 引擎]",
+        f"    - FastAPI 对话与认证   : http://{BACKEND_HOST}:{BACKEND_PORT}         (端口 {BACKEND_PORT})",
+        f"    - Java ERP 业务后端    : http://{JAVA_BACKEND_HOST}:{JAVA_BACKEND_PORT}         (端口 {JAVA_BACKEND_PORT})",
+        f"    - Java ERP MCP 服务    : http://{MCP_HOST}:{MCP_PORT}{MCP_PATH}     (端口 {MCP_PORT})",
+        f"    - Async Agent Protocol : http://{ASYNC_AGENT_HOST}:{ASYNC_AGENT_PORT}         (端口 {ASYNC_AGENT_PORT})",
+    ]
+    if ssh_enabled:
+        tunnel_parts = [f"OpenSandbox {sandbox_port or '18083'}"]
+        if minio_port:
+            tunnel_parts.append(f"MinIO {minio_port}")
+        lines.append("  [云端 SSH 隧道]")
+        lines.append(f"    - 本地转发端口         : {', '.join(tunnel_parts)}")
+    lines.extend([
+        "  [运行日志与控制]",
+        f"    - 服务日志目录         : {log_dir}  (全量落盘，排障请查看对应 .log)",
+        "    - 实时日志模式         : 启动时追加 --verbose 可在控制台实时透传日志",
+        "    - 停止全部服务         : 按 Ctrl+C",
+        "=" * 68,
+    ])
+    return "\n".join(lines)
+
+
+def _start_and_wait_http(
+    step: str,
+    name: str,
+    command: Sequence[str],
+    cwd: Path,
+    environment: dict[str, str],
+    ready_url: str,
+    port: int,
+    services: list[ManagedService],
+    *,
+    timeout: float = 60,
+    verbose: bool = False,
+) -> ManagedService:
+    """以精简进度输出启动服务并等待 HTTP 就绪，失败时打印尾部日志并抛出异常。"""
+    started_at = time.monotonic()
+    print(f"[{step}] 启动 {name} (:{port}) ...", end=" ", flush=True)
+    service = start_process(name, command, cwd, environment, verbose=verbose)
+    services.append(service)
+    if not wait_for_http(ready_url, service.process, timeout=timeout):
+        print("失败", flush=True)
+        print_failure_tail(name, service.log_path)
+        raise RuntimeError(f"{name} failed to become ready.")
+    elapsed = time.monotonic() - started_at
+    print(f"就绪 ({elapsed:.1f}s)", flush=True)
+    return service
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     """启动 Java、MCP、Python 后端和前端，直到收到中断信号。"""
+    args = parse_args(argv)
+    verbose = bool(args.verbose)
+
     if not PYTHON_EXE.exists():
         print(f"Python environment not found: {PYTHON_EXE}", file=sys.stderr)
         return 1
@@ -374,11 +518,11 @@ def main() -> int:
         return 1
 
     environment = build_python_env()
-    processes: list[subprocess.Popen[str]] = []
+    services: list[ManagedService] = []
 
     def handle_signal(signum: int, _frame: object) -> None:
         print(f"\nReceived signal {signum}; stopping services...", flush=True)
-        terminate_processes(processes)
+        terminate_processes([item.process for item in services])
         raise SystemExit(0)
 
     signal.signal(signal.SIGINT, handle_signal)
@@ -386,7 +530,7 @@ def main() -> int:
         signal.signal(signal.SIGTERM, handle_signal)
 
     try:
-        ssh_tunnel: subprocess.Popen[str] | None = None
+        ssh_service: ManagedService | None = None
         tunnel_cmd = hybrid_ssh_tunnel_command()
         if tunnel_cmd is not None:
             forward_db = os.environ.get("HYBRID_SSH_FORWARD_DB", "true").strip().lower() in {"1", "true", "yes", "on"}
@@ -396,69 +540,66 @@ def main() -> int:
                 else os.environ.get("HYBRID_SSH_SANDBOX_LOCAL_PORT", "18083")
             )
             if is_tcp_listening("127.0.0.1", probe_port):
-                print(f"Cloud SSH tunnel port 127.0.0.1:{probe_port} already listening; reusing.", flush=True)
+                print(f"[0/7] 复用已存在的 Cloud SSH Tunnel (:{probe_port})", flush=True)
             else:
                 if shutil.which("ssh") is None:
                     print("OpenSSH (ssh) not found; cannot establish hybrid SSH tunnel.", file=sys.stderr)
                     return 1
-                ssh_tunnel = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment)
-                processes.append(ssh_tunnel)
-                print(f"Waiting for Cloud SSH Tunnel: 127.0.0.1:{probe_port}", flush=True)
-                if not wait_for_tcp("127.0.0.1", probe_port, ssh_tunnel, timeout=20):
-                    print("Cloud SSH Tunnel failed to become ready.", file=sys.stderr)
+                print(f"[0/7] 启动 Cloud SSH Tunnel (:{probe_port}) ...", end=" ", flush=True)
+                ssh_service = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment, verbose=verbose)
+                services.append(ssh_service)
+                if not wait_for_tcp("127.0.0.1", probe_port, ssh_service.process, timeout=20):
+                    print("失败", flush=True)
+                    print_failure_tail("Cloud SSH Tunnel", ssh_service.log_path)
                     return 1
+                print("就绪", flush=True)
 
-        java_backend = start_process(
+        _start_and_wait_http(
+            "1/7",
             "Java ERP Backend",
             java_backend_command(),
             JAVA_BACKEND_DIR,
             environment,
+            f"http://{JAVA_BACKEND_HOST}:{JAVA_BACKEND_PORT}/",
+            JAVA_BACKEND_PORT,
+            services,
+            timeout=120,
+            verbose=verbose,
         )
-        processes.append(java_backend)
-        java_backend_url = f"http://{JAVA_BACKEND_HOST}:{JAVA_BACKEND_PORT}/"
-        print(f"Waiting for Java ERP Backend: {java_backend_url}", flush=True)
-        if not wait_for_http(java_backend_url, java_backend, timeout=120):
-            print("Java ERP Backend failed to become ready.", file=sys.stderr)
-            return 1
-
-        mcp_server = start_process(
+        _start_and_wait_http(
+            "2/7",
             "Java ERP MCP",
             mcp_command(),
             PROJECT_ROOT,
             environment,
+            f"http://{MCP_HOST}:{MCP_PORT}{MCP_PATH}",
+            MCP_PORT,
+            services,
+            verbose=verbose,
         )
-        processes.append(mcp_server)
-        mcp_url = f"http://{MCP_HOST}:{MCP_PORT}{MCP_PATH}"
-        print(f"Waiting for Java ERP MCP: {mcp_url}", flush=True)
-        if not wait_for_http(mcp_url, mcp_server):
-            print("Java ERP MCP failed to become ready.", file=sys.stderr)
-            return 1
-
-        async_agent_protocol = start_process(
+        _start_and_wait_http(
+            "3/7",
             "Async Agent Protocol",
             async_agent_protocol_command(),
             PROJECT_ROOT,
             environment,
+            f"http://{ASYNC_AGENT_HOST}:{ASYNC_AGENT_PORT}/ok",
+            ASYNC_AGENT_PORT,
+            services,
+            timeout=120,
+            verbose=verbose,
         )
-        processes.append(async_agent_protocol)
-        async_agent_url = f"http://{ASYNC_AGENT_HOST}:{ASYNC_AGENT_PORT}/ok"
-        print(f"Waiting for Async Agent Protocol: {async_agent_url}", flush=True)
-        if not wait_for_http(async_agent_url, async_agent_protocol, timeout=120):
-            print("Async Agent Protocol failed to become ready.", file=sys.stderr)
-            return 1
-
-        backend = start_process(
-            "Backend",
+        _start_and_wait_http(
+            "4/7",
+            "FastAPI Backend",
             backend_command(),
             PROJECT_ROOT,
             environment,
+            f"http://{BACKEND_HOST}:{BACKEND_PORT}/auth/health",
+            BACKEND_PORT,
+            services,
+            verbose=verbose,
         )
-        processes.append(backend)
-        backend_url = f"http://{BACKEND_HOST}:{BACKEND_PORT}/auth/health"
-        print(f"Waiting for FastAPI: {backend_url}", flush=True)
-        if not wait_for_http(backend_url, backend):
-            print("FastAPI failed to become ready.", file=sys.stderr)
-            return 1
 
         npm_command = shutil.which("npm") or shutil.which("npm.cmd")
         if not npm_command:
@@ -472,66 +613,72 @@ def main() -> int:
         # 两个 Vite 的 /api 代理读 JAVA_BACKEND_PORT；不传就会在改端口后仍指 18080
         environment["JAVA_BACKEND_PORT"] = str(JAVA_BACKEND_PORT)
 
-        admin = start_process(
+        _start_and_wait_http(
+            "5/7",
             "Admin Frontend",
             [npm_command, "run", "dev:admin"],
             FRONTEND_DIR,
             environment,
+            f"http://{FRONTEND_HOST}:{ADMIN_PORT}/admin/",
+            ADMIN_PORT,
+            services,
+            verbose=verbose,
         )
-        processes.append(admin)
-        admin_url = f"http://{FRONTEND_HOST}:{ADMIN_PORT}/admin/"
-        print(f"Waiting for Admin: {admin_url}", flush=True)
-        if not wait_for_http(admin_url, admin):
-            print("Admin frontend failed to become ready.", file=sys.stderr)
-            return 1
-
-        display = start_process(
+        _start_and_wait_http(
+            "6/7",
             "Public Display",
             [npm_command, "run", "dev:display"],
             FRONTEND_DIR,
             environment,
+            f"http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/",
+            DISPLAY_PORT,
+            services,
+            verbose=verbose,
         )
-        processes.append(display)
-        display_url = f"http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/"
-        print(f"Waiting for Display: {display_url}", flush=True)
-        if not wait_for_http(display_url, display):
-            print("Display frontend failed to become ready.", file=sys.stderr)
-            return 1
-
-        agent = start_process(
+        _start_and_wait_http(
+            "7/7",
             "Agent Frontend",
             [npm_command, "run", "dev:agent"],
             FRONTEND_DIR,
             environment,
+            f"http://{FRONTEND_HOST}:{AGENT_PORT}/",
+            AGENT_PORT,
+            services,
+            verbose=verbose,
         )
-        processes.append(agent)
-        agent_url = f"http://{FRONTEND_HOST}:{AGENT_PORT}/"
-        print(f"Waiting for Agent: {agent_url}", flush=True)
-        if not wait_for_http(agent_url, agent):
-            print("Agent frontend failed to become ready.", file=sys.stderr)
-            return 1
 
-        print(f"Services started. Open: Agent {agent_url} | Admin {admin_url} | Display {display_url}", flush=True)
-        print("Press Ctrl+C to stop all services.", flush=True)
-        # SSH 隧道偶发闪断时自动重连，不拖垮本地前后端服务
+        print(
+            format_startup_summary(
+                ssh_enabled=tunnel_cmd is not None,
+                sandbox_port=os.environ.get("HYBRID_SSH_SANDBOX_LOCAL_PORT", "18083"),
+                minio_port=os.environ.get("HYBRID_SSH_MINIO_LOCAL_PORT", ""),
+            ),
+            flush=True,
+        )
+        # SSH 隧道偶发闪断时自动重连，不拖垮本地前后端服务；核心服务异常退出时打印尾部日志
         while True:
-            core_exited = any(
-                process is not ssh_tunnel and process.poll() is not None
-                for process in processes
-            )
-            if core_exited:
-                return 1
-            if ssh_tunnel is not None and tunnel_cmd is not None and ssh_tunnel.poll() is not None:
-                print("[Cloud SSH Tunnel] Dropped; reconnecting in 3s...", flush=True)
+            for item in services:
+                if item is ssh_service:
+                    continue
+                exit_code = item.process.poll()
+                if exit_code is not None:
+                    print(f"\n[{item.name}] 运行期异常退出 (code={exit_code})", file=sys.stderr, flush=True)
+                    print_failure_tail(item.name, item.log_path)
+                    return 1
+            if ssh_service is not None and tunnel_cmd is not None and ssh_service.process.poll() is not None:
+                print("[Cloud SSH Tunnel] 连接断开，3 秒后自动重连...", flush=True)
                 time.sleep(3)
-                processes.remove(ssh_tunnel)
-                ssh_tunnel = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment)
-                processes.append(ssh_tunnel)
+                services.remove(ssh_service)
+                ssh_service = start_process("Cloud SSH Tunnel", tunnel_cmd, PROJECT_ROOT, environment, verbose=verbose)
+                services.append(ssh_service)
             time.sleep(1)
+    except RuntimeError as exc:
+        print(f"Startup aborted: {exc}", file=sys.stderr, flush=True)
+        return 1
     except KeyboardInterrupt:
         return 0
     finally:
-        terminate_processes(processes)
+        terminate_processes([item.process for item in services])
 
 
 if __name__ == "__main__":
