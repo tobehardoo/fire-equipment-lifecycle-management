@@ -8,7 +8,8 @@
 
 | 文件名 | 适用场景类型 | 说明 |
 | --- | --- | --- |
-| `campus-demo-kenney.glb` | `campus`（完整园区） | 双栋园区组合模型：节点 `0` 为 `1号楼`（坐标 `-10, 0, 0`），节点 `1` 为 `2号楼`（坐标 `10, 0, 0`） |
+| `campus-demo-kenney.glb` | `campus`（完整园区） | 双栋园区组合模型（含道路、广场与绿化配景）：节点 `0` 为 `1号楼`（坐标 `-11, 0, 0`），节点 `1` 为 `2号楼`（坐标 `11, 0, 0`） |
+| `floor-standard-layout.glb` | `floor`（楼层平面） | 标准三维楼层布局模型（24m×16m 底板、中央消防通道、房间隔断墙、东西疏散楼梯间） |
 | `office-tower-a.glb` | `building`（单栋模板） | 高层办公塔楼 A |
 | `office-tower-b.glb` | `building`（单栋模板） | 高层办公塔楼 B |
 | `office-tower-d.glb` | `building`（单栋模板） | 高层办公塔楼 D |

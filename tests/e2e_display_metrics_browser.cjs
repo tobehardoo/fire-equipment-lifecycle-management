@@ -49,7 +49,14 @@ async function run() {
       return route.fulfill({ contentType: types[path.extname(file)], body: fs.readFileSync(file) });
     });
     await page.goto(origin + "/display/");
-    // Verify unattended tour banner appears when drawers are closed
+    // At 1920x1080 wide screen, both left & right panels open by default for immediate situational density
+    const detail = page.getByRole("complementary", { name: "楼栋与巡检信息" });
+    await detail.waitFor();
+    await page.getByRole("heading", { name: "风险着色态势" }).waitFor();
+
+    // Press Escape to collapse drawers -> verify unattended tour banner appears on auto-tour
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".floating-drawer").count(), 0);
     await page.clock.fastForward(10_000);
     await page.locator(".tour-banner").getByText("甲楼").waitFor();
 
@@ -57,7 +64,6 @@ async function run() {
     await page.getByRole("button", { name: "楼栋索引" }).click();
     const firstCard = page.locator(".building-button", { hasText: "甲楼" });
     const secondCard = page.locator(".building-button", { hasText: "乙楼" });
-    const detail = page.getByRole("complementary", { name: "楼栋与巡检信息" });
     await firstCard.waitFor();
     await detail.getByRole("heading", { name: "甲楼" }).waitFor();
     await page.clock.fastForward(10_000);

@@ -36,6 +36,8 @@ let controls: OrbitControls | undefined;
 let scene: THREE.Scene | undefined;
 let pmrem: THREE.PMREMGenerator | undefined;
 let envTarget: THREE.WebGLRenderTarget | undefined;
+let ground: THREE.Mesh | undefined;
+let grid: THREE.GridHelper | undefined;
 let content: ModelComposition | undefined;
 let modelRoot: THREE.Group | undefined;
 let observer: ResizeObserver | undefined;
@@ -246,7 +248,7 @@ function focus(key: string | null) {
     moveCameraTo(look, look.clone().add(new THREE.Vector3(span * 0.45, span * 0.35, span * 0.5)));
   } else if (content) {
     const center = content.bounds.getCenter(new THREE.Vector3());
-    moveCameraTo(center, center.clone().add(new THREE.Vector3(span * 0.9, span * 0.75, span)));
+    moveCameraTo(center, center.clone().add(new THREE.Vector3(span * 0.58, span * 0.46, span * 0.68)));
   }
   applyOverlays();
 }
@@ -307,9 +309,27 @@ async function load() {
       markBoundNodes(nodes, props.model.bindings);
     }
     content = createModelComposition(modelRoot, props.model.sceneType, props.model.bindings, props.selectedKey);
+    content.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
     scene.add(content.group);
     indexBoundBuildingMeshes();
     span = content.span;
+    const center = content.bounds.getCenter(new THREE.Vector3());
+    const baseY = content.bounds.min.y - 0.08;
+    const groundSize = Math.max(120, span * 4);
+    if (ground) {
+      ground.position.set(center.x, baseY, center.z);
+      ground.scale.set(groundSize, groundSize, 1);
+    }
+    if (grid) {
+      grid.position.set(center.x, baseY + 0.04, center.z);
+      const gridScale = Math.max(1, groundSize / 200);
+      grid.scale.set(gridScale, 1, gridScale);
+    }
     camera.near = Math.max(0.01, span / 10_000);
     camera.far = Math.max(1000, span * 100);
     camera.updateProjectionMatrix();
@@ -403,6 +423,8 @@ onMounted(() => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.value.append(renderer.domElement);
     unbindContext = bindWebGLContextRecovery(
       renderer.domElement,
@@ -411,13 +433,30 @@ onMounted(() => {
     );
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x071923);
+    scene.fog = new THREE.FogExp2(0x071923, 0.0028);
     pmrem = new THREE.PMREMGenerator(renderer);
     envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
     scene.add(new THREE.HemisphereLight(0xdbeaf0, 0x223844, 1.35));
     const sun = new THREE.DirectionalLight(0xffe7c7, 2.2);
     sun.position.set(-30, 60, 40);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -80;
+    sun.shadow.camera.right = 80;
+    sun.shadow.camera.top = 80;
+    sun.shadow.camera.bottom = -80;
     scene.add(sun);
+    ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x0b222e, roughness: 0.94, metalness: 0.06 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    grid = new THREE.GridHelper(200, 40, 0x264e5c, 0x17323f);
+    grid.position.y = 0.04;
+    scene.add(grid);
     camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
     camera.position.set(50, 40, 60);
     controls = new OrbitControls(camera, renderer.domElement);
@@ -447,6 +486,10 @@ onBeforeUnmount(() => {
   unbindContext?.();
   controls?.dispose();
   clearContent();
+  grid?.geometry.dispose();
+  (grid?.material as THREE.Material | undefined)?.dispose();
+  ground?.geometry.dispose();
+  (ground?.material as THREE.Material | undefined)?.dispose();
   envTarget?.dispose();
   pmrem?.dispose();
   renderer?.dispose();

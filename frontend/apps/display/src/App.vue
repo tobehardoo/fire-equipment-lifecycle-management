@@ -67,8 +67,9 @@ const loading = ref(true);
 const sceneError = ref("");
 const metricsError = ref("");
 
-const activeLeftDrawer = ref<LeftDrawer>(null);
-const activeRightDrawer = ref<RightDrawer>(null);
+const isWideScreen = typeof window !== "undefined" && window.innerWidth >= 1280;
+const activeLeftDrawer = ref<LeftDrawer>(isWideScreen ? "buildings" : null);
+const activeRightDrawer = ref<RightDrawer>(isWideScreen ? "risk" : null);
 const overlayMode = ref<OverlayMode>("none");
 const facilityFilter = ref<string[]>([]);
 
