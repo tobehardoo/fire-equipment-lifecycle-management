@@ -86,6 +86,11 @@ const turns = computed<TurnBlock[]>(() => {
     const artifacts = steps.filter(
       (m) => m.role === "delegation" && (m.visualization || m.report),
     );
+    const hasUnfinishedOrFailedAsync = steps.some((m) => {
+      if (m.role !== "delegation" || m.toolName !== "start_async_task") return false;
+      if (m.toolStatus === "failed" || m.deliveryStatus === "retryable") return true;
+      return !(m.deliveryStatus === "delivered" || m.result || m.report || m.visualization);
+    });
     return {
       id: group.user?.id || body[0]?.id || `turn-${gIdx}`,
       user: group.user,
@@ -93,7 +98,8 @@ const turns = computed<TurnBlock[]>(() => {
       final: finalMsg,
       artifacts,
       isActive,
-      collapsed: Boolean(finalMsg && steps.length > 0),
+      // 有后台任务未完成或失败时保持展开，不把红点/进度藏在折叠里。
+      collapsed: Boolean(finalMsg && steps.length > 0 && !hasUnfinishedOrFailedAsync),
     };
   });
 });
@@ -118,6 +124,8 @@ function resolveStepStatus(
 function stepCountLabel(turn: TurnBlock): string {
   const toolCount = turn.steps.filter((m) => m.role === "tool" || m.role === "delegation").length;
   const count = toolCount || turn.steps.length;
+  const hasFailed = turn.steps.some((m, i) => resolveStepStatus(m, i, turn) === "failed");
+  if (hasFailed) return `任务未完成 · ${count} 步`;
   const hasPendingAsync = turn.steps.some(
     (m, i) =>
       m.role === "delegation"
@@ -808,8 +816,15 @@ function handleKeydown(event: KeyboardEvent) {
   color: var(--text-3);
   font-size: 12px;
   list-style: none;
-  padding: 2px 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 5px;
+  outline: none;
   user-select: none;
+  width: fit-content;
+}
+.turn-steps-summary:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .turn-steps-summary::-webkit-details-marker { display: none; }
 .turn-steps-summary::before {
