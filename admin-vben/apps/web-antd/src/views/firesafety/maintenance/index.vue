@@ -174,7 +174,7 @@ async function loadTab(page = currentPage.value) {
       inProgressItems.value = res.records ?? [];
       total.value = res.total ?? 0;
       currentPage.value = res.current ?? page;
-    } else if (can('equipment.view')) {
+    } else if (activeTab.value === 'records' && can('equipment.view')) {
       const res = await fetchMaintenanceRecordsPage({
         ...spatial,
         current: page,
@@ -186,6 +186,8 @@ async function loadTab(page = currentPage.value) {
       records.value = res.records ?? [];
       total.value = res.total ?? 0;
       currentPage.value = res.current ?? page;
+    } else {
+      total.value = 0;
     }
     await refreshSummary();
   } catch (cause) {
@@ -237,7 +239,6 @@ async function submitMaintenanceAction() {
       await runAction(actionItemId.value, 'finishMaintenance', {
         cost: actionForm.cost,
         maintenanceType: actionForm.maintenanceType,
-        reason: actionForm.reason.trim() || undefined,
         vendor: actionForm.vendor.trim() || undefined,
       });
       message.success('已完成维保并恢复可用');
@@ -506,8 +507,8 @@ onMounted(() => {
             <a-input-number v-model:value="actionForm.cost" :min="0" :precision="2" style="width: 100%" />
           </a-form-item>
         </template>
-        <a-form-item label="备注说明">
-          <a-textarea v-model:value="actionForm.reason" :maxlength="300" :rows="3" placeholder="请输入维保原因或完工情况" />
+        <a-form-item v-if="actionMode === 'start'" label="备注说明">
+          <a-textarea v-model:value="actionForm.reason" :maxlength="300" :rows="3" placeholder="请输入送维保原因" />
         </a-form-item>
       </a-form>
     </a-modal>

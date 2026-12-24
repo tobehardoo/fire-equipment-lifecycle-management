@@ -69,9 +69,11 @@ public class PublicDisplayController {
             if (!com.firesafety.common.enums.ResultCode.NOT_FOUND.getCode().equals(missing.getCode())) throw missing;
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        // 在提交 HTTP 200 与 immutable 缓存头前打开底层流，确保 MinIO 缺失/不可用时快速失败。
+        InputStream input = modelStream.opener().get();
         StreamingResponseBody body = output -> {
-            try (InputStream input = modelStream.opener().get()) {
-                input.transferTo(output);
+            try (InputStream stream = input) {
+                stream.transferTo(output);
             }
         };
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok()

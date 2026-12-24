@@ -239,6 +239,9 @@ public class PublicDisplayService {
 
     static String classifyEquipmentState(boolean inspectionHold, EquipmentItem item, LocalDate today) {
         if (inspectionHold) return "abnormal";
+        Integer status = item.getStatus();
+        // 维保中(40)与待报废(50)不可计入正常/可用台数，避免虚增大屏正常统计。
+        if (status != null && (status == 40 || status == 50)) return "abnormal";
         ComplianceRisk risk = ComplianceRisk.classify(item, today, Todo.ALERT_WINDOW_DAYS);
         if (risk == ComplianceRisk.OVER || risk == ComplianceRisk.AGED) return "overdue";
         if (risk == ComplianceRisk.DUE_SOON) return "dueSoon";

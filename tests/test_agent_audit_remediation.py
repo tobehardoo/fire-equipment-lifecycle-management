@@ -201,7 +201,7 @@ class ConcurrencyAndLifecycleRemediationTests(unittest.IsolatedAsyncioTestCase):
         aclose = AsyncMock()
         fake_client = SimpleNamespace(
             runs=SimpleNamespace(list=AsyncMock(return_value=[])),
-            http=SimpleNamespace(aclose=aclose),
+            aclose=aclose,
         )
         fake_loader = SimpleNamespace(
             get_async_task_binding=AsyncMock(return_value=SimpleNamespace(user_id="u1", thread_id="t1")),
@@ -276,3 +276,17 @@ class McpSchemaAlignmentRemediationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("region_id", props, name)
             self.assertIn("building", props, name)
             self.assertIn("floor", props, name)
+
+    async def test_spatial_tree_wraps_list_response_as_dict(self) -> None:
+        from fastmcp import FastMCP
+        from mcp_server.tools.reference_tools import register_reference_tools
+
+        mock_http = object()
+        fake_ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context={"http_client": mock_http}))
+        sample = [{"id": 1, "name": "教学片区", "buildings": []}]
+        server = FastMCP("test-ref")
+        register_reference_tools(server)
+        with patch("mcp_server.tools.reference_tools.request_erp", new=AsyncMock(return_value=sample)):
+            tool = await server.get_tool("spatial_tree")
+            out = await tool.fn(ctx=fake_ctx)
+        self.assertEqual(out, {"regions": sample})

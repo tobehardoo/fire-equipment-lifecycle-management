@@ -435,7 +435,9 @@ onMounted(() => {
     scene.background = new THREE.Color(0x071923);
     scene.fog = new THREE.FogExp2(0x071923, 0.0028);
     pmrem = new THREE.PMREMGenerator(renderer);
-    envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const envScene = new RoomEnvironment();
+    envTarget = pmrem.fromScene(envScene, 0.04);
+    envScene.dispose();
     scene.environment = envTarget.texture;
     scene.add(new THREE.HemisphereLight(0xdbeaf0, 0x223844, 1.35));
     const sun = new THREE.DirectionalLight(0xffe7c7, 2.2);

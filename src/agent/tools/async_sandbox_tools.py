@@ -56,7 +56,7 @@ def create_async_sandbox_tools(
         except Exception as error:  # Agent Protocol 客户端的传输异常未提供稳定类型。
             return f"启动异步子 Agent 失败: {error}"
         finally:
-            aclose = getattr(getattr(client, "http", None), "aclose", None)
+            aclose = getattr(client, "aclose", None)
             if callable(aclose):
                 await aclose()
 

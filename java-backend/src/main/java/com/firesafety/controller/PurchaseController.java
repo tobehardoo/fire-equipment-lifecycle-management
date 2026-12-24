@@ -61,9 +61,10 @@ public class PurchaseController {
             @RequestBody PurchaseRequestCreateRequest request,
             HttpServletRequest httpRequest) {
         request.setApplicantId(BusinessActor.currentId());
-        if (httpRequest != null && httpRequest.getHeader("X-Firesafety-Agent-Tool") != null) {
-            request.setSource("AGENT");
-        }
+        boolean isAgent = httpRequest != null
+                && org.springframework.util.StringUtils.hasText(httpRequest.getHeader("X-Firesafety-Agent-Tool"));
+        // 始终由服务端覆盖来源字段，防止请求体伪造或空白 Header 绕过权限审计。
+        request.setSource(isAgent ? "AGENT" : "MANUAL");
         return Result.success(purchaseFlowService.createRequest(request));
     }
 

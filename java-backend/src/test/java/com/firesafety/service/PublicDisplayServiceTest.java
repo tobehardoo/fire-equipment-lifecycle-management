@@ -38,5 +38,15 @@ class PublicDisplayServiceTest {
         normal.setNextInspectionAt(today.plusDays(90));
         assertThat(PublicDisplayService.classifyEquipmentState(false, normal, today)).isEqualTo("normal");
         assertThat(PublicDisplayService.classifyEquipmentState(true, normal, today)).isEqualTo("abnormal");
+
+        EquipmentItem inMaintenance = new EquipmentItem();
+        inMaintenance.setStatus(40);
+        inMaintenance.setLocationId(1L);
+        assertThat(PublicDisplayService.classifyEquipmentState(false, inMaintenance, today)).isEqualTo("abnormal");
+
+        EquipmentItem pendingScrap = new EquipmentItem();
+        pendingScrap.setStatus(50);
+        pendingScrap.setLocationId(1L);
+        assertThat(PublicDisplayService.classifyEquipmentState(false, pendingScrap, today)).isEqualTo("abnormal");
     }
 }

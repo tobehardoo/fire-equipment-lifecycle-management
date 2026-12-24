@@ -248,7 +248,7 @@ async def get_async_task_status(
             # run 成功不代表已读到结果；失败必须可重试，不能写入占位成功消息。
             raise HTTPException(status_code=502, detail="无法读取异步任务结果，请稍后重试") from exc
     finally:
-        aclose = getattr(getattr(client, "http", None), "aclose", None)
+        aclose = getattr(client, "aclose", None)
         if callable(aclose):
             await aclose()
 
