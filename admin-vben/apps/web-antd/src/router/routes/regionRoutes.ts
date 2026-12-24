@@ -4,7 +4,7 @@ import type { RegionNode } from '#/api/firesafety/spatial';
 
 /**
  * 按数据库启用的片区动态生成与「总览看板 / 基础配置 / 组织系统管理」平级的片区菜单，
- * 每个片区下固定包含 6 个空间强相关的业务子菜单。
+ * 每个片区下固定包含 7 个空间强相关的业务子菜单。
  */
 export function buildRegionRoutes(regions: RegionNode[]): RouteRecordRaw[] {
   return regions

@@ -132,15 +132,15 @@ class ChartToolTests(unittest.IsolatedAsyncioTestCase):
                 },
             ) as save_visualization,
         ):
-            response = client_class.return_value.__aenter__.return_value
-            response.get = AsyncMock(
-                return_value=SimpleNamespace(
-                    text="<html><body>chart</body></html>",
-                    content=b"",
-                    headers={},
-                    raise_for_status=lambda: None,
-                )
+            async def _aiter_bytes():
+                yield b"<html><body>chart</body></html>"
+
+            stream_cm = AsyncMock()
+            stream_cm.__aenter__.return_value = SimpleNamespace(
+                raise_for_status=lambda: None,
+                aiter_bytes=_aiter_bytes,
             )
+            client_class.return_value.__aenter__.return_value.stream = lambda *_args, **_kwargs: stream_cm
             result = await self.generate_in_graph(
                 {"chart_type": "bar", "chart_config": {"data": []}}
             )

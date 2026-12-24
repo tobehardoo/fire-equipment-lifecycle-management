@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -172,14 +173,18 @@ def _validate_public_https_url(url: str) -> None:
 
 async def _download_html(url: str) -> str:
     """下载 MCP 返回的 HTML 资源，避免把远程临时 URL 暴露给 Agent。"""
-    _validate_public_https_url(url)
+    await asyncio.to_thread(_validate_public_https_url, url)
+    chunks: list[bytes] = []
+    total = 0
     async with httpx.AsyncClient(follow_redirects=False, timeout=30) as client:
-        response = await client.get(url)
-        response.raise_for_status()
-    raw = response.content or response.text.encode("utf-8")
-    if len(raw) > _MAX_HTML_BYTES:
-        raise ValueError("图表 HTML 体积超出限制")
-    return response.text
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > _MAX_HTML_BYTES:
+                    raise ValueError("图表 HTML 体积超出限制")
+                chunks.append(chunk)
+    return b"".join(chunks).decode("utf-8", errors="replace")
 
 
 def _strip_code_fence(value: str) -> str:

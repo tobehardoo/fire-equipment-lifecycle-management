@@ -46,6 +46,8 @@ let controls: OrbitControls | undefined;
 let grid: THREE.GridHelper | undefined;
 let observer: ResizeObserver | undefined;
 let unbindContext: (() => void) | undefined;
+let unbindPointer: (() => void) | undefined;
+let loadAbort: AbortController | undefined;
 let modelRoot: THREE.Group | undefined;
 let markerGroup: THREE.Group | undefined;
 let frame = 0;
@@ -125,6 +127,7 @@ function updateMarkerSelection() {
 function buildMarkers() {
   if (!scene) return;
   clearMarkers();
+  if (visibleMarkers.value.length === 0) return;
   const group = new THREE.Group();
   const radius = Math.max(0.28, span * 0.028);
   const labelW = Math.max(2.6, span * 0.22);
@@ -229,6 +232,9 @@ async function loadModel() {
     return;
   }
   const currentSeq = ++sequence;
+  loadAbort?.abort();
+  const abort = new AbortController();
+  loadAbort = abort;
   loading.value = true;
   loadProgress.value = 0;
   modelError.value = "";
@@ -237,7 +243,7 @@ async function loadModel() {
   try {
     const buffer = await fetchBinaryWithProgress(url, (percent) => {
       if (currentSeq === sequence) loadProgress.value = percent;
-    });
+    }, abort.signal);
     if (currentSeq !== sequence) return;
     const gltf = await gltfHandle.loader.parseAsync(buffer, "");
     if (currentSeq !== sequence) {
@@ -311,12 +317,12 @@ function setupThree() {
     observer.observe(container);
 
     const dom = instance.domElement;
-    dom.addEventListener("pointerdown", (e) => {
+    const onPointerDown = (e: PointerEvent) => {
       flyLookAt = null;
       flyCameraPos = null;
       pointerDown = { x: e.clientX, y: e.clientY };
-    });
-    dom.addEventListener("pointermove", (e) => {
+    };
+    const onPointerMove = (e: PointerEvent) => {
       if (e.buttons !== 0) {
         hovering.value = false;
         return;
@@ -330,12 +336,20 @@ function setupThree() {
         hoveredLocationId.value = hitId;
         updateMarkerSelection();
       }
-    });
-    dom.addEventListener("pointerup", (e) => {
+    };
+    const onPointerUp = (e: PointerEvent) => {
       if (!pointerDown || Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 5) return;
       const hitId = raycastMarker(dom, e);
       if (hitId !== null) emit("selectMarker", hitId);
-    });
+    };
+    dom.addEventListener("pointerdown", onPointerDown);
+    dom.addEventListener("pointermove", onPointerMove);
+    dom.addEventListener("pointerup", onPointerUp);
+    unbindPointer = () => {
+      dom.removeEventListener("pointerdown", onPointerDown);
+      dom.removeEventListener("pointermove", onPointerMove);
+      dom.removeEventListener("pointerup", onPointerUp);
+    };
 
     const tick = () => {
       frame = requestAnimationFrame(tick);
@@ -379,8 +393,10 @@ watch(() => props.selectedLocationId, (next) => {
 
 onBeforeUnmount(() => {
   sequence++;
+  loadAbort?.abort();
   cancelAnimationFrame(frame);
   observer?.disconnect();
+  unbindPointer?.();
   unbindContext?.();
   clearModel();
   clearMarkers();
@@ -388,6 +404,7 @@ onBeforeUnmount(() => {
   (grid?.material as THREE.Material | undefined)?.dispose();
   controls?.dispose();
   renderer?.dispose();
+  renderer?.domElement.remove();
 });
 </script>
 

@@ -61,7 +61,7 @@ async function refreshNotifications() {
     next.push({
       avatar: '',
       date: nowLabel,
-      id: 'overdue-equipment',
+      id: `overdue-equipment:${overRes.total}`,
       link: '/equipment',
       message: `共 ${overRes.total} 台器材检验或维保已超期，请及时处理`,
       query: { riskLevel: 'over' },
@@ -72,18 +72,18 @@ async function refreshNotifications() {
     next.push({
       avatar: '',
       date: nowLabel,
-      id: 'pending-todos',
+      id: `pending-todos:${todoCount}`,
       link: '/inspection-workbench',
       message: `当前有 ${todoCount} 项巡检/维保待办尚未处置`,
       query: { stage: 'todo' },
-      title: '待办提醒',
+      title: '待处理待办',
     });
   }
   if (reqRes && (reqRes.total ?? 0) > 0) {
     next.push({
       avatar: '',
       date: nowLabel,
-      id: 'pending-purchase',
+      id: `pending-purchase:${reqRes.total}`,
       link: '/purchase-workbench',
       message: `有 ${reqRes.total} 笔采购申请等待审批`,
       query: { stage: 'pending' },
@@ -94,7 +94,7 @@ async function refreshNotifications() {
     next.push({
       avatar: '',
       date: nowLabel,
-      id: 'pending-remediation-review',
+      id: `pending-remediation-review:${revRes.total}`,
       link: '/inspection-workbench',
       message: `有 ${revRes.total} 项巡检整改已提交复验，等待复核确认`,
       query: { stage: 'review' },
@@ -107,7 +107,7 @@ async function refreshNotifications() {
       next.push({
         avatar: '',
         date: nowLabel,
-        id: 'urgent-facility',
+        id: `urgent-facility:${urgentFac}`,
         link: '/facility-operations',
         message: `有 ${urgentFac} 项消防设施停用事项处于待核实或复验阶段`,
         title: '设施运行预警',

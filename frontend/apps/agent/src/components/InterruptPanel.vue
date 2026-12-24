@@ -123,8 +123,8 @@ function formatActionArgs(args?: Record<string, unknown>) {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
-  background: color-mix(in srgb, var(--risk-soon) 6%, #fff);
-  border: 1px solid color-mix(in srgb, var(--risk-soon) 26%, #fff);
+  background: color-mix(in srgb, var(--risk-soon) 6%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--risk-soon) 26%, var(--color-surface));
   border-left: 3px solid var(--risk-soon);
   border-radius: var(--radius-sm);
 }
@@ -220,8 +220,8 @@ textarea:focus {
 
 .btn.danger {
   color: var(--risk-over);
-  border-color: color-mix(in srgb, var(--risk-over) 35%, #fff);
-  background: color-mix(in srgb, var(--risk-over) 6%, #fff);
+  border-color: color-mix(in srgb, var(--risk-over) 35%, var(--color-surface));
+  background: color-mix(in srgb, var(--risk-over) 6%, var(--color-surface));
 }
 
 .sr-only {

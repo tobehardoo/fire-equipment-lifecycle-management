@@ -42,6 +42,7 @@ let content: ModelComposition | undefined;
 let modelRoot: THREE.Group | undefined;
 let observer: ResizeObserver | undefined;
 let unbindContext: (() => void) | undefined;
+let loadAbort: AbortController | undefined;
 let frame = 0;
 let sequence = 0;
 let span = 50;
@@ -285,6 +286,9 @@ defineExpose({
 async function load() {
   if (!scene || !camera || !controls) return;
   const turn = ++sequence;
+  loadAbort?.abort();
+  const abort = new AbortController();
+  loadAbort = abort;
   loading.value = true;
   loadProgress.value = 0;
   error.value = "";
@@ -292,7 +296,7 @@ async function load() {
   try {
     const buffer = await fetchBinaryWithProgress(props.model.modelUrl, (percent) => {
       if (turn === sequence) loadProgress.value = percent;
-    });
+    }, abort.signal);
     if (turn !== sequence) return;
     const gltf = await gltfHandle.loader.parseAsync(buffer, "");
     if (turn !== sequence) { disposeModelResources(gltf.scene); return; }
@@ -483,6 +487,7 @@ watch(() => [props.overlayMode, props.buildingOverlays, props.hasFacilityFilter]
 
 onBeforeUnmount(() => {
   sequence++;
+  loadAbort?.abort();
   cancelAnimationFrame(frame);
   observer?.disconnect();
   unbindContext?.();

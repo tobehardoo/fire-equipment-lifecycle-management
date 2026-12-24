@@ -57,6 +57,7 @@ public class MaintenanceRecordController {
 
     @Operation(summary = "分页查询维保记录")
     @BusinessPermission("equipment.view")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @GetMapping("/page")
     public Result<PageResult<MaintenanceRecordView>> page(
             @RequestParam(defaultValue = "1") long current,
