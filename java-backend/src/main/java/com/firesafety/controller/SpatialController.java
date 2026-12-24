@@ -10,6 +10,7 @@ import com.firesafety.common.enums.ResultCode;
 import com.firesafety.common.exception.BusinessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -54,7 +55,7 @@ public class SpatialController {
         } else {
             scope = authority.unionScope();
         }
-        if (scope.restricted() && scope.locationIds().isEmpty() && !includeDisabled) {
+        if (scope.restricted() && scope.locationIds().isEmpty()) {
             return Result.success(List.of());
         }
         String regionSql = includeDisabled
@@ -102,7 +103,7 @@ public class SpatialController {
             Long bId = ((Number) row.get("id")).longValue();
             Long rId = ((Number) row.get("region_id")).longValue();
             List<LocationNode> locs = locsByBuilding.getOrDefault(bId, List.of());
-            if (scope.restricted() && locs.isEmpty() && !includeDisabled) {
+            if (scope.restricted() && locs.isEmpty()) {
                 continue;
             }
             List<String> floors = locs.stream()
@@ -126,7 +127,7 @@ public class SpatialController {
         for (Map<String, Object> row : regionRows) {
             Long rId = ((Number) row.get("id")).longValue();
             List<BuildingNode> blds = buildingsByRegion.getOrDefault(rId, List.of());
-            if (scope.restricted() && blds.isEmpty() && !includeDisabled) {
+            if (scope.restricted() && blds.isEmpty()) {
                 continue;
             }
             result.add(new RegionNode(
@@ -212,10 +213,20 @@ public class SpatialController {
 
     @BusinessPermission("masterdata.manage")
     @BusinessWrite
+    @Transactional
     @PutMapping("/buildings/{id}")
     public Result<Void> updateBuilding(@PathVariable Long id, @RequestBody BuildingDraft draft) {
         if (draft.regionId() == null || !StringUtils.hasText(draft.name())) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "所属片区和楼栋名称不能为空");
+        }
+        BusinessDataScope scope = BusinessDataScope.current();
+        if (scope.restricted()) {
+            List<Long> bLocIds = jdbc.queryForList(
+                    "SELECT id FROM placement_location WHERE deleted = 0 AND building_id = ?",
+                    Long.class, id);
+            if (bLocIds.isEmpty() || !scope.locationIds().containsAll(bLocIds)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权修改权限范围外的楼栋");
+            }
         }
         int rows = jdbc.update(
                 "UPDATE site_building SET region_id = ?, name = ?, sort_order = ?, enabled = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?",

@@ -91,6 +91,7 @@ public class PlacementLocationController {
     public Result<PlacementLocation> update(
             @Parameter(description = "点位ID") @PathVariable Long id,
             @Valid @RequestBody PlacementLocation location) {
+        BusinessDataScope.current().requireLocation(id);
         if (locationService.getById(id) == null) {
             return Result.error(ResultCode.DATA_NOT_EXISTS);
         }

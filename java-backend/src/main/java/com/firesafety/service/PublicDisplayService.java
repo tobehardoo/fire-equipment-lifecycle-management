@@ -206,11 +206,26 @@ public class PublicDisplayService {
             building.recordEquipment(floor, locationId, state);
         });
 
-        long unresolvedAreas = jdbc.queryForObject("""
-                SELECT COUNT(DISTINCT impact.area_id)
-                FROM facility_case_impact impact JOIN facility_case c ON c.id=impact.case_id
-                WHERE impact.status <> 'RESTORED' AND c.status NOT IN ('CLOSED','CANCELLED')
-                """, Long.class);
+        Long unresolvedAreasObj;
+        if (publishedBuildings == null) {
+            unresolvedAreasObj = jdbc.queryForObject("""
+                    SELECT COUNT(DISTINCT impact.area_id)
+                    FROM facility_case_impact impact JOIN facility_case c ON c.id=impact.case_id
+                    WHERE impact.status <> 'RESTORED' AND c.status NOT IN ('CLOSED','CANCELLED')
+                    """, Long.class);
+        } else if (publishedBuildings.isEmpty()) {
+            unresolvedAreasObj = 0L;
+        } else {
+            String placeholders = String.join(",", publishedBuildings.stream().map(ignored -> "?").toList());
+            unresolvedAreasObj = jdbc.queryForObject("""
+                    SELECT COUNT(DISTINCT impact.area_id)
+                    FROM facility_case_impact impact
+                    JOIN facility_case c ON c.id=impact.case_id
+                    WHERE impact.status <> 'RESTORED' AND c.status NOT IN ('CLOSED','CANCELLED')
+                      AND BTRIM(c.building) IN (""" + placeholders + ")",
+                    Long.class, publishedBuildings.toArray());
+        }
+        long unresolvedAreas = unresolvedAreasObj == null ? 0L : unresolvedAreasObj;
         List<BuildingMetrics> buildings = byName.values().stream()
                 .map(item -> item.snapshot(locationCategories))
                 .toList();
