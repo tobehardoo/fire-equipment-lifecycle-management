@@ -2,11 +2,35 @@
 import { computed } from "vue";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import InlineChart, { type InlineChartSpec } from "./InlineChart.vue";
 
 const props = defineProps<{ content: string }>();
 
-const html = computed(() => {
-  const markup = marked.parse(props.content, { async: false, gfm: true });
+type Segment =
+  | { kind: "md"; html: string }
+  | { kind: "chart"; spec: InlineChartSpec };
+
+const ECHART_BLOCK_RE = /```echarts\s*\r?\n([\s\S]*?)```/gi;
+
+function parseChartSpec(raw: string): InlineChartSpec | null {
+  try {
+    const parsed = JSON.parse(raw.trim()) as Partial<InlineChartSpec>;
+    if (!parsed || !["bar", "line", "pie"].includes(String(parsed.type))) return null;
+    if (parsed.type === "pie") {
+      const hasItems = Array.isArray(parsed.items) && parsed.items.length > 0;
+      const hasSeries = Array.isArray(parsed.series) && parsed.series.length > 0;
+      if (!hasItems && !hasSeries) return null;
+    } else if (!Array.isArray(parsed.xAxis) || !Array.isArray(parsed.series) || parsed.series.length === 0) {
+      return null;
+    }
+    return parsed as InlineChartSpec;
+  } catch {
+    return null;
+  }
+}
+
+function renderMarkdownHtml(text: string): string {
+  const markup = marked.parse(text, { async: false, gfm: true });
   const safe = DOMPurify.sanitize(markup, {
     ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6",
       "hr", "li", "ol", "p", "pre", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
@@ -32,11 +56,39 @@ const html = computed(() => {
     wrap.append(table);
   }
   return container.innerHTML;
+}
+
+const segments = computed<Segment[]>(() => {
+  const source = props.content || "";
+  const out: Segment[] = [];
+  let cursor = 0;
+  for (const match of source.matchAll(ECHART_BLOCK_RE)) {
+    const start = match.index ?? 0;
+    const before = source.slice(cursor, start);
+    if (before.trim()) out.push({ kind: "md", html: renderMarkdownHtml(before) });
+    const spec = parseChartSpec(match[1] ?? "");
+    if (spec) {
+      out.push({ kind: "chart", spec });
+    } else {
+      out.push({ kind: "md", html: renderMarkdownHtml(match[0]) });
+    }
+    cursor = start + match[0].length;
+  }
+  const tail = source.slice(cursor);
+  if (tail.trim() || out.length === 0) {
+    out.push({ kind: "md", html: renderMarkdownHtml(tail) });
+  }
+  return out;
 });
 </script>
 
 <template>
-  <div class="markdown" v-html="html"></div>
+  <div class="markdown">
+    <template v-for="(seg, idx) in segments" :key="idx">
+      <InlineChart v-if="seg.kind === 'chart'" :spec="seg.spec" />
+      <div v-else v-html="seg.html"></div>
+    </template>
+  </div>
 </template>
 
 <style scoped>
