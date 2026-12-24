@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ from deepagents import AsyncSubAgent
 from agent.connection_settings import AgentConnectionSettings
 from agent.tools.chart_tools import create_chart_tools
 from agent.tools.mcp_client import load_chart_mcp_tools, load_mcp_tools
+
+logger = logging.getLogger(__name__)
 
 
 AsyncToolLoader = Callable[[AgentConnectionSettings], Awaitable[list[Any]]]
@@ -32,7 +35,13 @@ class AsyncSubagentRegistration:
 async def _load_compliance_inspector_tools(settings: AgentConnectionSettings) -> list[Any]:
     """加载异步合规巡检、图表与报告所需的只读业务工具。"""
     common_tools, erp_tools = await load_mcp_tools(settings=settings)
-    chart_tools = create_chart_tools(await load_chart_mcp_tools(settings=settings))
+    try:
+        raw_chart_tools = await load_chart_mcp_tools(settings=settings)
+        chart_tools = create_chart_tools(raw_chart_tools)
+    except Exception as exc:
+        # 图表 MCP（如本地 1122）不可用时降级为纯文本/表格/Markdown 报告，不阻断合规巡检主流程。
+        logger.warning("图表 MCP 工具不可用，已降级跳过图表生成 (%s): %s", type(exc).__name__, exc)
+        chart_tools = []
     return [*chart_tools, *erp_tools, *common_tools]
 
 

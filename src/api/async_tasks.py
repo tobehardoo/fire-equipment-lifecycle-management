@@ -282,7 +282,7 @@ async def get_async_task_status(
         elif status == "success":
             if report_requested and report_path is None:
                 status = "error"
-                error = "采购分析未生成可下载报告，请重试。"
+                error = "合规分析未生成可下载报告，请重试。"
                 main_message = f"后台任务未完成：{error}"
             elif report_requested:
                 try:
@@ -290,14 +290,14 @@ async def get_async_task_status(
                 except Exception as exc:
                     raise HTTPException(
                         status_code=502,
-                        detail="无法登记采购分析报告，请稍后重试",
+                        detail="无法登记合规分析报告，请稍后重试",
                     ) from exc
                 if report is None:
                     status = "error"
-                    error = "采购分析报告不可用，请重试。"
+                    error = "合规分析报告不可用，请重试。"
                     main_message = f"后台任务未完成：{error}"
                 else:
-                    main_message = content or ("图表和采购分析报告已生成。" if visualization else "采购分析报告已生成。")
+                    main_message = content or ("图表和合规分析报告已生成。" if visualization else "合规分析报告已生成。")
             elif visualization is None and not content:
                 # 通用异步任务允许返回普通文本；只有完全没有正文和交付物时，
                 # 才能判定为远端成功状态下的空结果，避免伪造成功交付。

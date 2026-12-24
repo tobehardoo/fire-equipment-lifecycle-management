@@ -256,3 +256,15 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
                 self.assertIs(mcp.await_args.kwargs["settings"], next_settings)
 
         asyncio.run(verify())
+
+    def test_compliance_inspector_degrades_when_chart_mcp_is_unavailable(self) -> None:
+        from agent.subagents.async_registry import _load_compliance_inspector_tools
+
+        erp_tool = _configured_tool("risk_report")
+        common_tool = _configured_tool("web_search")
+        with (
+            patch("agent.subagents.async_registry.load_mcp_tools", new=AsyncMock(return_value=([common_tool], [erp_tool]))),
+            patch("agent.subagents.async_registry.load_chart_mcp_tools", new=AsyncMock(side_effect=RuntimeError("charts down"))),
+        ):
+            loaded = asyncio.run(_load_compliance_inspector_tools(environment_settings()))
+        self.assertEqual(loaded, [erp_tool, common_tool])
