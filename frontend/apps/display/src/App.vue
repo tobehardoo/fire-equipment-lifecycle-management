@@ -21,6 +21,7 @@ import {
 } from "./api";
 import { aggregateCampusRisk, summarizeBuildingRisk } from "./displayState";
 import CampusVectorMap, { type MapLayer } from "./CampusVectorMap.vue";
+import DisplayTrendChart from "./DisplayTrendChart.vue";
 import AgentCopilotDrawer from "./AgentCopilotDrawer.vue";
 import LoginModal from "./LoginModal.vue";
 import { useChatRuntime } from "./agent/composables/useChatRuntime";
@@ -45,6 +46,7 @@ const maintenanceSummary = ref<MaintenanceSummary | null>(null);
 
 const activeRegion = ref<string>("all");
 const activeLayer = ref<MapLayer>("risk");
+const trendMode = ref<"rate" | "gap">("rate");
 const selectedKey = ref<string | null>(null);
 const agentOpen = ref(false);
 const loginOpen = ref(false);
@@ -118,11 +120,9 @@ const gapByBuilding = computed(() => {
   return map;
 });
 
-const totalGapCount = computed(() => {
-  let sum = 0;
-  for (const v of gapByBuilding.value.values()) sum += v;
-  return sum;
-});
+const totalGapCount = computed(() =>
+  (coverage.value?.locations ?? []).reduce((sum, loc) => sum + (loc.gapCount > 0 ? loc.gapCount : 0), 0),
+);
 
 const topGapLocations = computed(() =>
   (coverage.value?.locations ?? [])
@@ -462,8 +462,10 @@ onBeforeUnmount(() => {
 
         <section class="glass-panel">
           <div class="panel-title">
-            <span>已部署器材状态</span>
-            <span class="panel-sub">已部署 {{ campusRisk.total }} 台</span>
+            <span>已绑定点位器材状态</span>
+            <span class="panel-sub" title="仅统计已绑定有效点位且未报废器材，不含未绑定点位的在库/待入库台账">
+              已绑定 {{ campusRisk.total }} 台
+            </span>
           </div>
           <div class="bar-list">
             <div v-for="bar in statusBars" :key="bar.label" class="bar-item">
@@ -478,19 +480,19 @@ onBeforeUnmount(() => {
 
         <section class="glass-panel trend-panel">
           <div class="panel-title">
-            <span>30 天巡检合规趋势</span>
-            <span v-if="trendSvgPoints.latestRate !== null" class="panel-sub">{{ trendSvgPoints.latestRate }}%</span>
+            <span>30 天合规趋势</span>
+            <div class="seg-group mini" role="group" aria-label="趋势指标切换">
+              <button type="button" :class="{ active: trendMode === 'rate' }" @click="trendMode = 'rate'">
+                按期率{{ trendSvgPoints.latestRate !== null ? ` ${trendSvgPoints.latestRate}%` : "" }}
+              </button>
+              <button type="button" :class="{ active: trendMode === 'gap' }" @click="trendMode = 'gap'">缺口</button>
+            </div>
           </div>
-          <svg v-if="trendSvgPoints.line" class="trend-svg" viewBox="0 0 220 56" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28" />
-                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
-              </linearGradient>
-            </defs>
-            <polygon :points="trendSvgPoints.area" fill="url(#trendFill)" />
-            <polyline :points="trendSvgPoints.line" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" />
-          </svg>
+          <DisplayTrendChart
+            v-if="trends?.days?.length && trends.days.length >= 2"
+            :days="trends.days"
+            :mode="trendMode"
+          />
           <p v-else class="panel-placeholder">{{ isLoggedIn ? "暂无历史快照" : "登录后查看 30 天趋势" }}</p>
         </section>
       </aside>

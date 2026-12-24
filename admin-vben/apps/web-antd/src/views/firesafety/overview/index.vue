@@ -126,6 +126,19 @@ function targetModulePath(leaf: string, globalPath: string): string {
     : globalPath;
 }
 
+const lifecycleModules = computed(() => {
+  const items = [
+    { key: 'purchase', label: '采购流程', path: targetModulePath('purchase', '/purchase-workbench'), allow: can('request.view') || can('order.view') },
+    { key: 'equipment', label: '器材台账', path: targetModulePath('equipment', '/equipment'), allow: can('equipment.view') },
+    { key: 'coverage', label: '点位配备', path: targetModulePath('coverage', '/coverage'), allow: can('dashboard.view') },
+    { key: 'inspection', label: '巡检与整改', path: targetModulePath('inspection', '/inspection-workbench'), allow: can('todo.view') || can('inspection.view') || can('remediation.view') },
+    { key: 'maintenance', label: '维保管理', path: targetModulePath('maintenance', '/maintenance-workbench'), allow: can('equipment.view') || can('todo.view') },
+    { key: 'facility-ops', label: '设施运行与停用', path: targetModulePath('facility-operations', '/facility-operations'), allow: can('facility.view') },
+    { key: 'facility-catalog', label: '消防设施档案', path: targetModulePath('facility-catalog', '/facility-catalog'), allow: can('facility.view') || can('facility.catalog.manage') },
+  ];
+  return items.filter((item) => item.allow);
+});
+
 const overviewItems = computed<AnalysisOverviewItem[]>(() => {
   const report = riskReport.value;
   const counts = report?.riskCounts;
@@ -550,6 +563,19 @@ onBeforeUnmount(() => {
         <a-button size="small" @click="loadAll(false)">重试</a-button>
       </template>
     </a-alert>
+
+    <a-card v-if="lifecycleModules.length" class="mb-4" size="small" title="全生命周期工作台">
+      <div class="flex flex-wrap gap-2">
+        <a-button
+          v-for="mod in lifecycleModules"
+          :key="mod.key"
+          size="small"
+          @click="router.push({ path: mod.path })"
+        >
+          {{ mod.label }}
+        </a-button>
+      </div>
+    </a-card>
 
     <a-card v-if="roleTodos.length" class="mb-4" size="small" title="我的待办">
       <div class="flex flex-wrap gap-3">

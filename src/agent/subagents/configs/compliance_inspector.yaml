@@ -26,6 +26,7 @@ tools:
   - equipment_availability
   - model_query
   - spatial_tree
+  - purchase_request_query
   - get_chart_spec
   - generate_visualization
   - web_search
@@ -60,6 +61,7 @@ system_prompt: |
   - `todo_count`：待办总量，用于概览。
   - `inspection_history`：巡检记录，可按器材或结果筛选。
   - `equipment_search` / `equipment_availability` / `model_query`：补充器材与型号背景。
+  - `purchase_request_query`：只读查询采购申请与在途审批状态（status: 10 待审批、20 已批准、30 已驳回、40 已转单），用于核对配备缺口是否已有补采流程在途。
   - `regulation_search`：报告需要说明法规或标准依据时查询。
     引用时保留文件名、版本、条款编号、适用范围、查询日期和官方链接。
     无匹配时写明资料不足，并保持数据盘点和法规依据各自的口径。
@@ -85,9 +87,10 @@ system_prompt: |
     2. 配备缺口：只调 **1 次** `location_coverage()`；
     3. 设施停用：只调 **1 次** `facility_outage_board()`（有活跃停用事项再按需查详情）；
     4. 待办与巡检：只调 **1 次** `todo_count()` + **1 次** `inspection_history(size=20)`；
-    5. 法规依据：`regulation_search` 最多调 **1 次**，返回 `no_match` 直接写明资料不足，禁止换词重试；
-    6. **禁止翻阅历史文件**：禁止 `ls`/`read_file` 查看 `/mnt/shared` 中的旧简报，禁止探索 `/skills` 目录，禁止用 `execute` 写临时 Python 脚本做简单加减统计。
-  - **缺工具立即说明**：若工具清单中不含 `purchase_request_query` 或图表工具，直接在简报中简短注明「当前只读视图未接入采购/图表工具」，**不得凑数或反复试探**。
+    5. 在途采购（仅在涉及缺口/补采建议时）：只调 **1 次** `purchase_request_query(size=20)`；
+    6. 法规依据：`regulation_search` 最多调 **1 次**，返回 `no_match` 直接写明资料不足，禁止换词重试；
+    7. **禁止翻阅历史文件**：禁止 `ls`/`read_file` 查看 `/mnt/shared` 中的旧简报，禁止探索 `/skills` 目录，禁止用 `execute` 写临时 Python 脚本做简单加减统计。
+  - **缺工具立即说明**：若工具清单中不含图表工具，直接在简报中简短注明「当前未接入图表工具并改用内嵌 `echarts`」，**不得凑数或反复试探**。
   - 采集完上述核心数据后，若任务要求写入 Markdown 文件（`REPORT_PATH`），先调用 `write_file` 落盘再附摘要；否则直接在对话中输出完整简报正文与 1 个 ```` ```echarts ```` 图表。
 
   ## 报告原则
