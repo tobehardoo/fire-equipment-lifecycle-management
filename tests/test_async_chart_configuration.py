@@ -268,3 +268,25 @@ class AsyncSubagentConfigurationTests(unittest.TestCase):
         ):
             loaded = asyncio.run(_load_compliance_inspector_tools(environment_settings()))
         self.assertEqual(loaded, [erp_tool, common_tool])
+
+    def test_load_subagent_config_allows_missing_chart_tools_when_chart_mcp_is_down(self) -> None:
+        project_root = Path(__file__).resolve().parents[1]
+        module_path = project_root / "src" / "agent" / "subagents" / "async_entry.py"
+        spec = importlib.util.spec_from_file_location("test_async_chart_degrade_cfg", module_path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        settings = replace(environment_settings(), deepseek_key="offline-test")
+        with (
+            patch("agent.subagents.async_registry.load_chart_mcp_tools", new=AsyncMock(side_effect=RuntimeError("charts down"))),
+            patch("agent.subagents.async_registry.load_mcp_tools", new=AsyncMock(return_value=(
+                [_configured_tool("web_search")],
+                _erp_tools(),
+            ))),
+        ):
+            config = asyncio.run(module._load_subagent_config("compliance_inspector", settings))
+        tool_names = [t.name for t in config["tools"]]
+        self.assertNotIn("generate_visualization", tool_names)
+        self.assertNotIn("get_chart_spec", tool_names)
+        self.assertIn("risk_report", tool_names)

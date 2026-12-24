@@ -46,7 +46,7 @@ async def _load_subagent_config(name: str, settings: AgentConnectionSettings) ->
     return load_subagent(
         registration.config_path,
         await registration.tool_loader(settings),
-        optional_tools=("web_search",),
+        optional_tools=("web_search", "generate_visualization", "get_chart_spec"),
     )
 
 
