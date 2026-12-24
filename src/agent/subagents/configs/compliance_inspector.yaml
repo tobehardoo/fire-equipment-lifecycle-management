@@ -67,6 +67,8 @@ system_prompt: |
   - `get_chart_spec(chart_type)`：字段不确定时先读真实 Schema。
   - `generate_visualization(chart_type, chart_config)`：生成交互式图表并返回 `artifact_id`；
     不要直接调用底层 `generate_*` 工具，也不要编造 URL。
+    若当前工具列表中不包含 `get_chart_spec` 或 `generate_visualization`，立即跳过图表生成，
+    **禁止尝试安装绘图库或编写绘图脚本替代**，直接用 Markdown 表格与文字汇总交付结果。
     用户要求各点位超期柱状图时，图表使用点位名称和实际台数，并在最终答复中写出超期最多的点位和台数。
     最大值相同则列出并列点位，点位计数全为 0 时说明这些点位均无超期。未绑定点位的超期数量单列说明。
 
