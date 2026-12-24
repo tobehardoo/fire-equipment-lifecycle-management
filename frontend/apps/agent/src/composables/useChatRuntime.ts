@@ -301,10 +301,9 @@ export function useChatRuntime() {
       if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
         // 先向服务端核对最新会话状态，避免后端已提交状态转移时重新展示过期审批卡片。
         try {
-          const refreshed = await api.getSessionMessages(thread, user.userId, controller.signal);
+          const refreshed = await api.getSessionMessages(user.userId, thread, controller.signal);
           if (currentUser.value === user && threadId.value === thread) {
-            store.loadMessages(refreshed.messages);
-            store.interrupt = (refreshed.interrupt as InterruptData | null) ?? null;
+            restoreHistory(refreshed);
           }
         } catch {
           store.interrupt ??= previous;

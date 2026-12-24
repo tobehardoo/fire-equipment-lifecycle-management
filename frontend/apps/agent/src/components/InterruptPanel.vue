@@ -19,7 +19,7 @@ export interface InterruptData {
 const props = defineProps<{ interruptData: InterruptData; submitting?: boolean }>();
 
 const emit = defineEmits<{
-  (event: "resume", payload: { information: string } | { decisions: Array<{ type: string }> }): void;
+  (event: "resume", payload: { information: string } | { decisions: Array<{ type: string }> } | { continue: true }): void;
 }>();
 
 const supplement = ref("");

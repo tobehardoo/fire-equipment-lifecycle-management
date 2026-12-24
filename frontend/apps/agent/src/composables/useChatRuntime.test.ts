@@ -215,4 +215,17 @@ describe("会话运行时", () => {
     expect(store.messages).toEqual([]);
     expect(store.error).toContain("重新登录");
   });
+
+  it("恢复审批失败时按正确参数顺序拉取服务端最新状态并还原消息", async () => {
+    store.interrupt = { interrupt_id: "i-1", interrupt_type: "hitl_approval" };
+    vi.mocked(api.resumeChat).mockRejectedValueOnce(new Error("网络中断"));
+    vi.mocked(api.getSessionMessages).mockResolvedValueOnce({
+      messages: [{ id: "m-synced", role: "assistant", content: "已同步" }],
+      interrupt: null,
+    });
+    await runtime.resume({ decisions: [{ type: "approve" }] });
+    expect(api.getSessionMessages).toHaveBeenCalledWith("user-1", "current", expect.any(AbortSignal));
+    expect(store.messages.map((message) => message.id)).toEqual(["m-synced"]);
+    expect(store.interrupt).toBeNull();
+  });
 });
