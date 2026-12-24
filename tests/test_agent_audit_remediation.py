@@ -135,13 +135,19 @@ class SsrfAndConfigRemediationTests(unittest.IsolatedAsyncioTestCase):
             patch("agent.tools.chart_tools._validate_public_https_url"),
             patch("agent.tools.chart_tools.httpx.AsyncClient") as client_cls,
         ):
-            client_cls.return_value.__aenter__.return_value.get = AsyncMock(
+            async def _oversized_chunks():
+                yield b"x" * (_MAX_HTML_BYTES + 1)
+
+            stream_cm = MagicMock()
+            stream_cm.__aenter__ = AsyncMock(
                 return_value=SimpleNamespace(
-                    content=b"x" * (_MAX_HTML_BYTES + 1),
-                    text="x",
+                    headers={},
+                    aiter_bytes=lambda: _oversized_chunks(),
                     raise_for_status=lambda: None,
                 )
             )
+            stream_cm.__aexit__ = AsyncMock(return_value=False)
+            client_cls.return_value.__aenter__.return_value.stream = MagicMock(return_value=stream_cm)
             with self.assertRaisesRegex(ValueError, "超出限制"):
                 await _download_html("https://charts.example/big.html")
 
