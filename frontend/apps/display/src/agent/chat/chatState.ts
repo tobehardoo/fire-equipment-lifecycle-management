@@ -37,7 +37,7 @@ export function approvalDecisions(
 export function isInternalAgentNarration(content: unknown): boolean {
   if (typeof content !== "string") return false;
   const text = content.trim();
-  return /^(?:(?:i|we)['’]?ll\s+(?:re)?launch\b|(?:i|we)['’]?ll\s+(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|(?:i|we)\s+(?:will\s+)?(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|正在(?:委派|启动).*(?:子\s*agent|分析|任务)|我将委派.*(?:子\s*agent|分析|任务))/i.test(
+  return /^(?:(?:i|we)['’]?ll\s+(?:re)?launch\b|(?:i|we)['’]?ll\s+(?:start\s+by\s+)?(?:reading|checking)\s+(?:your\s+)?preferences\b|(?:i|we)['’]?ll\s+(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|(?:i|we)\s+(?:will\s+)?(?:delegate|dispatch)\b.*\b(?:sub-?agent|analysis|task)\b|(?:我|我会)先(?:查|读取|检查)(?:一下)?(?:你|您)的偏好|正在(?:委派|启动).*(?:子\s*agent|分析|任务)|我将委派.*(?:子\s*agent|分析|任务))/i.test(
     text,
   );
 }

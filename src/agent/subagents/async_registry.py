@@ -56,9 +56,9 @@ ASYNC_SUBAGENTS: dict[str, AsyncSubagentRegistration] = {
         config_path=Path(__file__).parent / "configs" / "compliance_inspector.yaml",
         tool_loader=_load_compliance_inspector_tools,
         launch_instruction=(
-            "处理需要合规盘点、到期/超期分析、巡检历史梳理、趋势对比或图表的任务时，"
-            "必须使用 `start_async_task` 启动 `compliance_inspector`。不要同步委派；"
-            "子 Agent 负责查询、分析、图表和报告；用户要求报告时，必须由它写入沙箱并返回"
+            "仅在需要生成「今日值班简报」、多维度合规分析报告、交互式图表或明确要求导出/下载 Markdown 报告文件时，"
+            "使用 `start_async_task` 启动 `compliance_inspector`（单点超期数量、配备缺口、设施停用、巡检记录等常规只读查询由主 Agent 同步直查，不要启动异步任务）。"
+            "不要同步委派；子 Agent 负责查询、分析、图表和报告；用户明确要求报告文件时，必须由它写入沙箱并返回"
             "标准 REPORT_PATH。任务 ID 仅供系统轮询，不得向用户展示。完成后的图表和报告会自动写回当前会话。"
             "任务提交成功后简短告知已开始并结束本轮，由前台显示进度和产物。不要在本轮轮询或重复提交。"
         ),
