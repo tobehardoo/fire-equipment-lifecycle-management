@@ -15,7 +15,7 @@
 
 ## 按需查阅
 - 消防安全运营领域术语、生命周期状态、合规口径与禁用词 → 读 `CONTEXT.md`
-- 常用编译/测试/启动命令、核心文档与 ADR 索引、以及当日方案归档规范（`docs/YYYYMMDD/`）→ 读 `docs/README.md`
+- 常用编译/测试/启动命令、核心文档与 ADR 索引、以及文档归档规范（`docs/<主题>/<YYYY>/<YYYY-MM>/<YYYY-MM-DD>/`）→ 读 `docs/README.md`
 - 完成多轮功能迭代后，或用户提及「审查代码」/ 触发 `/check` 时 → 按 `.agents/skills/check/SKILL.md` 执行代码与前后端质量审查（默认只审不改，末尾自动跑受影响模块测试并输出 P0/P1/P2 分级报告）
 - 需对 `/check` 审查结果执行闭环修复，或用户提及「修复审查问题」/ 触发 `/fix` 时 → 按 `.agents/skills/fix/SKILL.md` 执行（按 P0 → P1 → P2 分批修复，每轮过编译/测试门禁、重跑 `/check` 并自动本地 `git commit`，直至清空）
 - 需对当前项目做发散性产品、功能合理性与三端展示审视，或触发 `/make_better` 时 → 按 `.agents/skills/make_better/SKILL.md` 执行（只出提案不改代码，立足代码/领域事实并按需用 `ego-browser` 实机巡检）
