@@ -35,6 +35,22 @@
 
 ---
 
+## 界面预览
+
+### 智能态势大屏（暗色模式：2D 矢量沙盘 + 30 天合规趋势 + 口径显式提示）
+![智能态势大屏暗色模式](docs/images/display-dark.png)
+
+### 智能态势大屏（浅色模式 + 融合智能助手抽屉与值班简报）
+![智能态势大屏浅色模式与智能助手抽屉](docs/images/display-agent-light.png)
+
+### 管理后台总览看板（Vben v5 + 全生命周期工作台入口条 + ECharts 下钻）
+![管理后台总览看板](docs/images/admin-overview.png)
+
+### 管理后台：智能助手对话记录审计（跨用户查看 / 归档恢复 / 彻底删除）
+![智能助手对话记录审计页](docs/images/admin-agent-conversations.png)
+
+---
+
 ## 系统架构
 
 ```mermaid
