@@ -24,6 +24,13 @@ const html = computed(() => {
   }
   const container = document.createElement("div");
   container.append(safe);
+  // 将每个表格独立包裹进圆角滚动容器，防止宽表撑破整段对话排版。
+  for (const table of Array.from(container.querySelectorAll("table"))) {
+    const wrap = document.createElement("div");
+    wrap.className = "md-table-wrap";
+    table.parentNode?.insertBefore(wrap, table);
+    wrap.append(table);
+  }
   return container.innerHTML;
 });
 </script>
@@ -33,19 +40,103 @@ const html = computed(() => {
 </template>
 
 <style scoped>
-.markdown { max-width: 100%; overflow-x: auto; font-size: var(--text-base); line-height: 1.65; overflow-wrap: anywhere; }
+.markdown {
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.68;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
 .markdown :deep(> :first-child) { margin-top: 0; }
 .markdown :deep(> :last-child) { margin-bottom: 0; }
-.markdown :deep(p) { margin: 0.65em 0; }
-.markdown :deep(h1), .markdown :deep(h2), .markdown :deep(h3), .markdown :deep(h4) { margin: 0.95em 0 0.35em; font-size: 1.12em; }
-.markdown :deep(ul), .markdown :deep(ol) { padding-inline-start: 1.5em; }
-.markdown :deep(a[href]) { color: var(--color-brand); text-underline-offset: 0.16em; }
-.markdown :deep(code) { padding: 0.13em 0.28em; border-radius: var(--radius-sm); background: var(--color-bg-sunken); font-family: var(--font-mono); }
-.markdown :deep(pre) { padding: 10px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); overflow-x: auto; }
+.markdown :deep(p) { margin: 0.55em 0; }
+.markdown :deep(h1),
+.markdown :deep(h2) {
+  margin: 1.05em 0 0.45em;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.markdown :deep(h3),
+.markdown :deep(h4) {
+  margin: 0.9em 0 0.35em;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.markdown :deep(ul),
+.markdown :deep(ol) {
+  margin: 0.45em 0;
+  padding-inline-start: 1.35em;
+}
+.markdown :deep(li) { margin: 0.25em 0; }
+.markdown :deep(hr) {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0.9em 0;
+}
+.markdown :deep(a[href]) {
+  color: var(--accent);
+  text-underline-offset: 0.16em;
+}
+.markdown :deep(code) {
+  padding: 0.12em 0.32em;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.markdown :deep(pre) {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow-x: auto;
+  margin: 0.65em 0;
+}
 .markdown :deep(pre code) { padding: 0; background: transparent; white-space: pre; }
-.markdown :deep(blockquote) { margin: 0.6em 0; padding-left: 12px; border-left: 3px solid var(--color-brand-line); color: var(--color-ink-3); }
-.markdown :deep(table) { border-collapse: collapse; width: max-content; min-width: 100%; margin: 0.65em 0; overflow-wrap: normal; }
-.markdown :deep(th), .markdown :deep(td) { padding: 6px 10px; border: 1px solid var(--color-line); text-align: left; }
-.markdown :deep(th) { background: var(--color-bg-sunken); font-weight: 650; }
-.markdown :deep(tbody tr:nth-child(even)) { background: var(--color-bg-page); }
+.markdown :deep(blockquote) {
+  margin: 0.6em 0;
+  padding: 2px 0 2px 11px;
+  border-left: 2.5px solid var(--accent);
+  color: var(--text-2);
+}
+.markdown :deep(.md-table-wrap) {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0.7em 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  scrollbar-width: thin;
+}
+.markdown :deep(.md-table-wrap::-webkit-scrollbar) { height: 5px; }
+.markdown :deep(.md-table-wrap::-webkit-scrollbar-thumb) {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+.markdown :deep(table) {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: max-content;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+.markdown :deep(th),
+.markdown :deep(td) {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+.markdown :deep(th) {
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.markdown :deep(tbody tr:last-child td) { border-bottom: 0; }
+.markdown :deep(tbody tr:hover td) { background: var(--surface-2); }
 </style>

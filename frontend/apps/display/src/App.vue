@@ -46,7 +46,7 @@ const maintenanceSummary = ref<MaintenanceSummary | null>(null);
 const activeRegion = ref<string>("all");
 const activeLayer = ref<MapLayer>("risk");
 const selectedKey = ref<string | null>(null);
-const rightMode = ref<"analytics" | "agent">("analytics");
+const agentOpen = ref(false);
 const loginOpen = ref(false);
 const commandText = ref("");
 const syncWaveKey = ref<string | null>(null);
@@ -296,7 +296,7 @@ function sendPrompt(text: string) {
     loginOpen.value = true;
     return;
   }
-  rightMode.value = "agent";
+  agentOpen.value = true;
   void runtime.send(q);
 }
 
@@ -316,7 +316,7 @@ async function handleLoginSuccess() {
 async function handleLogout() {
   await logoutSession();
   runtime.clearSession();
-  rightMode.value = "analytics";
+  agentOpen.value = false;
   await refreshAuthData();
 }
 
@@ -397,10 +397,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="top-btn"
-          :class="{ active: rightMode === 'agent' }"
-          @click="isLoggedIn ? (rightMode = rightMode === 'agent' ? 'analytics' : 'agent') : (loginOpen = true)"
+          :class="{ active: agentOpen }"
+          @click="isLoggedIn ? (agentOpen = !agentOpen) : (loginOpen = true)"
         >
-          {{ rightMode === "agent" ? "专题分析" : "智能助手" }}
+          {{ agentOpen ? "收起助手" : "智能助手" }}
         </button>
 
         <button v-if="!isLoggedIn" type="button" class="top-btn primary" @click="loginOpen = true">登录</button>
@@ -558,8 +558,8 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <!-- 底部居中悬浮指令条 -->
-        <div class="command-dock">
+        <!-- 底部居中悬浮指令条（抽屉展开时自动隐藏，避免双输入框割裂） -->
+        <div v-show="!agentOpen" class="command-dock">
           <template v-if="isLoggedIn">
             <div class="quick-chips">
               <button type="button" class="chip-btn" @click="sendPrompt('生成今日消防值班简报')">今日值班简报</button>
@@ -591,18 +591,9 @@ onBeforeUnmount(() => {
         </div>
       </main>
 
-      <!-- 右栏：常态专题分析 ↔ 智能体推演双态复用 -->
+      <!-- 右栏：常驻专题分析（智能助手以宽幅玻璃抽屉叠层滑出，不再挤压 316px 窄栏） -->
       <aside class="side-col right-col">
-        <div v-if="rightMode === 'agent' && isLoggedIn" class="glass-panel full-height no-pad">
-          <AgentCopilotDrawer
-            :runtime="runtime"
-            @close="rightMode = 'analytics'"
-            @data-mutated="refreshAll(true)"
-          />
-        </div>
-
-        <template v-else>
-          <section class="glass-panel">
+        <section class="glass-panel">
             <div class="panel-title">
               <span>点位配备缺口排行</span>
               <span class="panel-sub">Top 5</span>
@@ -673,9 +664,16 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </section>
-        </template>
       </aside>
     </div>
+
+    <AgentCopilotDrawer
+      v-if="isLoggedIn"
+      :open="agentOpen"
+      :runtime="runtime"
+      @close="agentOpen = false"
+      @data-mutated="refreshAll(true)"
+    />
 
     <LoginModal :open="loginOpen" @close="loginOpen = false" @success="handleLoginSuccess" />
   </div>
