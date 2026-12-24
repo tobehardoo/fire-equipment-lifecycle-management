@@ -84,7 +84,7 @@ const turns = computed<TurnBlock[]>(() => {
       }
     }
     const artifacts = steps.filter(
-      (m) => m.role === "delegation" && (m.visualization || m.report),
+      (m) => m.role === "delegation" && (m.result || m.visualization || m.report),
     );
     const hasUnfinishedOrFailedAsync = steps.some((m) => {
       if (m.role !== "delegation" || m.toolName !== "start_async_task") return false;
@@ -456,12 +456,13 @@ function handleKeydown(event: KeyboardEvent) {
             </template>
           </template>
 
-          <!-- 异步任务交付产物始终平铺在主流程中，不随折叠隐藏 -->
+          <!-- 异步任务交付的正文、图表和报告始终平铺在主流程中，不随过程折叠隐藏 -->
           <div
             v-for="art in turn.artifacts"
             :key="`art-${art.id}`"
-            class="artifact-inline"
+            class="artifact-inline assistant-doc"
           >
+            <MarkdownContent v-if="art.result" :content="art.result" />
             <MessageArtifacts :visualization="art.visualization" :report="art.report" />
           </div>
 
