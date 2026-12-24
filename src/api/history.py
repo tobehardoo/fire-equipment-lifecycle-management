@@ -300,7 +300,7 @@ async def admin_list_sessions(
     user_id: str | None = Query(None),
     archived: bool | None = Query(None),
     q: str | None = Query(None),
-    include_message_counts: Annotated[bool, Query()] = True,
+    include_message_counts: Annotated[bool, Query()] = False,
     http_request: Annotated[Request | None, Depends(request_dependency)] = None,
 ) -> AdminSessionListResponse:
     """管理员跨用户查询所有活跃/已归档会话。"""
@@ -311,7 +311,7 @@ async def admin_list_sessions(
         count = 0
         if include_message_counts:
             messages = await agent_loader.get_thread_messages(item["thread_id"])
-            count = len(serialize_messages(messages, user_id=item["user_id"], include_tool_details=True))
+            count = len(serialize_messages(messages, user_id=item["user_id"], include_tool_details=False))
         sessions.append(_admin_session_from_index(item, message_count=count))
     return AdminSessionListResponse(sessions=sessions)
 

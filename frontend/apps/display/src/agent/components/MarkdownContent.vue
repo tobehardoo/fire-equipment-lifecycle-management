@@ -12,18 +12,46 @@ type Segment =
 
 const ECHART_BLOCK_RE = /```echarts\s*\r?\n([\s\S]*?)```/gi;
 
+function isPieItem(value: unknown): value is { name: string; value: number } {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.name === "string" && typeof item.value === "number" && Number.isFinite(item.value);
+}
+
+function isChartDataPoint(value: unknown): value is number | { name: string; value: number } {
+  return (typeof value === "number" && Number.isFinite(value)) || isPieItem(value);
+}
+
 function parseChartSpec(raw: string): InlineChartSpec | null {
   try {
     const parsed = JSON.parse(raw.trim()) as Partial<InlineChartSpec>;
     if (!parsed || !["bar", "line", "pie"].includes(String(parsed.type))) return null;
     if (parsed.type === "pie") {
-      const hasItems = Array.isArray(parsed.items) && parsed.items.length > 0;
-      const hasSeries = Array.isArray(parsed.series) && parsed.series.length > 0;
-      if (!hasItems && !hasSeries) return null;
-    } else if (!Array.isArray(parsed.xAxis) || !Array.isArray(parsed.series) || parsed.series.length === 0) {
-      return null;
+      const validItems = Array.isArray(parsed.items) ? parsed.items.filter(isPieItem) : [];
+      const firstSeriesData = Array.isArray(parsed.series?.[0]?.data)
+        ? parsed.series[0].data.filter(isPieItem)
+        : [];
+      if (validItems.length === 0 && firstSeriesData.length === 0) return null;
+      return {
+        type: "pie",
+        title: typeof parsed.title === "string" ? parsed.title : undefined,
+        unit: typeof parsed.unit === "string" ? parsed.unit : undefined,
+        items: validItems.length > 0 ? validItems : firstSeriesData,
+      };
     }
-    return parsed as InlineChartSpec;
+    if (!Array.isArray(parsed.xAxis) || !parsed.xAxis.every((x) => typeof x === "string")) return null;
+    if (!Array.isArray(parsed.series) || parsed.series.length === 0) return null;
+    const validSeries = parsed.series.filter(
+      (s) => s && typeof s.name === "string" && Array.isArray(s.data) && s.data.length > 0 && s.data.every(isChartDataPoint),
+    );
+    if (validSeries.length === 0) return null;
+    return {
+      type: parsed.type as "bar" | "line",
+      title: typeof parsed.title === "string" ? parsed.title : undefined,
+      unit: typeof parsed.unit === "string" ? parsed.unit : undefined,
+      xAxis: parsed.xAxis,
+      series: validSeries,
+    };
   } catch {
     return null;
   }

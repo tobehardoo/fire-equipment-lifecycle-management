@@ -36,4 +36,20 @@ describe("MarkdownContent inline echarts", () => {
     expect(wrapper.find(".chart-stub").exists()).toBe(false);
     expect(wrapper.find("pre code").text()).toContain("{not-json");
   });
+
+  it("falls back to code block when pie items or bar series have invalid shapes", () => {
+    const badPie = "```echarts\n" + JSON.stringify({ type: "pie", items: [{ name: "超期", value: "bad" }] }) + "\n```";
+    const pieWrapper = mount(MarkdownContent, {
+      props: { content: badPie },
+      global: { stubs: { InlineChart: { template: "<div class='chart-stub' />" } } },
+    });
+    expect(pieWrapper.find(".chart-stub").exists()).toBe(false);
+
+    const badBar = "```echarts\n" + JSON.stringify({ type: "bar", xAxis: [1, 2], series: [{ name: "a", data: ["x"] }] }) + "\n```";
+    const barWrapper = mount(MarkdownContent, {
+      props: { content: badBar },
+      global: { stubs: { InlineChart: { template: "<div class='chart-stub' />" } } },
+    });
+    expect(barWrapper.find(".chart-stub").exists()).toBe(false);
+  });
 });

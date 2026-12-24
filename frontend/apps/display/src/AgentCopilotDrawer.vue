@@ -393,10 +393,10 @@ function handleKeydown(event: KeyboardEvent) {
                   <div class="activity-detail">
                     <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
                     <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
-                    <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
+                    <div v-if="showDetails && msg.result && msg.role !== 'delegation'" class="tool-result">
                       <MarkdownContent :content="msg.result" />
                     </div>
-                    <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+                    <MessageArtifacts v-if="msg.role !== 'delegation'" :visualization="msg.visualization" :report="msg.report" />
                   </div>
                 </details>
                 <div v-else class="assistant-step-note">
@@ -440,10 +440,10 @@ function handleKeydown(event: KeyboardEvent) {
                 <div class="activity-detail">
                   <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
                   <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
-                  <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
+                  <div v-if="showDetails && msg.result && msg.role !== 'delegation'" class="tool-result">
                     <MarkdownContent :content="msg.result" />
                   </div>
-                  <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+                  <MessageArtifacts v-if="msg.role !== 'delegation'" :visualization="msg.visualization" :report="msg.report" />
                 </div>
               </details>
               <div v-else class="assistant-doc">
