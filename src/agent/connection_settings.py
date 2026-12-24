@@ -84,23 +84,8 @@ class McpPatch(BaseModel):
     @field_validator("url")
     @classmethod
     def _validate_url(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return value
-        value = value.strip()
-        url = urlsplit(value)
-        if (
-            any(character.isspace() or ord(character) < 32 for character in value)
-            or url.scheme not in {"https", "http"}
-            or not url.hostname
-            or url.username is not None
-            or url.password is not None
-            or url.fragment
-        ):
-            raise ValueError("MCP 地址无效")
         # 明文连接保留给本机图表服务。
-        if url.scheme == "http" and url.hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise ValueError("远程 MCP 地址必须使用 HTTPS")
-        return value
+        return _validate_endpoint_url(value, allow_plain_local=True, label="MCP 地址")
 
 
 class AgentSettingsPatch(BaseModel):

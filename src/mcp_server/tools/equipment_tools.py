@@ -10,12 +10,6 @@ from fastmcp import FastMCP, Context
 
 from mcp_server.http_base import request_erp
 
-# 生命周期阶段编码，供模型理解 status 参数
-STATUS_LEGEND = (
-    "阶段编码：10 待入库、20 在库、30 在用、40 维保中、50 待报废、60 已报废。"
-    "只有「在用」器材计入可用台数，也只有在用器材需要巡检。"
-)
-
 
 def register_equipment_tools(mcp: FastMCP):
     """注册器材台账分组工具"""

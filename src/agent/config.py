@@ -110,7 +110,6 @@ AGENTS_MD_FILENAME = "/AGENTS.md"
 # 分配技能时会把文件从主 Agent 的暂存目录移动到对应子 Agent 的目录。
 SKILLS_ROOT = Path(__file__).parent / "skills"
 MAIN_SKILLS_PATH = "/skills/main/"
-SUBAGENT_SKILLS_PATH = "/skills/subagents"
 
 # ============================================================
 # PostgreSQL 持久化配置

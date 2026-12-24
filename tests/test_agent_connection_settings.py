@@ -27,6 +27,7 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
         admin = AsyncMock(return_value=True)
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"DEEPSEEK_BASE_URL": "https://api.deepseek.com"}),
             patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"),
             patch("api.agent_settings.require_http_user", AsyncMock(return_value={"user_id": "u-admin"})),
             patch("api.agent_settings.is_admin_user", admin),
@@ -96,6 +97,7 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
     async def test_workers_read_new_snapshot_without_mutating_inflight_settings(self) -> None:
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"DEEPSEEK_BASE_URL": "https://api.deepseek.com"}),
             patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"),
             patch.dict("os.environ", {"DEEPSEEK_API_KEY": "fallback"}),
         ):
@@ -117,6 +119,7 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
         loader._sandbox_manager = SimpleNamespace(get_backend=AsyncMock(return_value=object()))
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"DEEPSEEK_BASE_URL": "https://api.deepseek.com"}),
             patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"),
             patch.dict("os.environ", {"DEEPSEEK_API_KEY": "old-key"}),
         ):
@@ -137,6 +140,7 @@ class AgentConnectionSettingsTests(unittest.IsolatedAsyncioTestCase):
         loader._sandbox_manager = SimpleNamespace(get_backend=AsyncMock(side_effect=OSError("offline")))
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict("os.environ", {"DEEPSEEK_BASE_URL": "https://api.deepseek.com"}),
             patch("agent.connection_settings.SETTINGS_PATH", Path(folder) / "settings.json"),
             patch.dict("os.environ", {"DEEPSEEK_API_KEY": ""}),
         ):

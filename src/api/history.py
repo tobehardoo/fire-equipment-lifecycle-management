@@ -186,7 +186,7 @@ def serialize_messages(
                     text=detail,
                     tool_status=tool_status,
                     source="main",
-                    visualization=visualization,
+                    visualization=Visualization(**visualization) if visualization else None,
                     created_at=now,
                 )
                 serialized.append(tool_message)
@@ -207,7 +207,6 @@ def serialize_messages(
                     tool_message.text = detail
                     tool_message.visualization = Visualization(**visualization) if visualization else None
         elif role == "user":
-            additional_kwargs = _message_value(message, "additional_kwargs", {}) or {}
             serialized.append(Message(id=f"message-{index}", role="user", content=content, created_at=now))
     return serialized
 
