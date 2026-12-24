@@ -224,7 +224,7 @@ class EnsurePortAvailableTests(unittest.TestCase):
             minio_port="19000",
             log_dir=Path("logs"),
         )
-        for token in ("4001", "4100", "4200", "18000", "18080", "18081", "18082", "18083", "19000", "logs"):
+        for token in ("4001", "4200", "18000", "18080", "18081", "18082", "18083", "19000", "logs"):
             self.assertIn(token, summary)
 
     def test_parse_args_defaults_to_quiet_and_supports_verbose_flag(self) -> None:

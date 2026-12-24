@@ -6,7 +6,6 @@ import {
   summarizeBuildingOverlay,
   summarizeBuildingRisk,
 } from "./displayState";
-import { computeNormalizedBounds } from "./sceneUtils";
 import type { BuildingMetrics } from "./api";
 
 const buildingA: BuildingMetrics = {
@@ -72,28 +71,5 @@ describe("displayState", () => {
       { code: "hydrant", label: "室内消火栓", count: 2 },
       { code: "fire_alarm", label: "火灾自动报警", count: 2 },
     ]);
-  });
-});
-
-describe("computeNormalizedBounds", () => {
-  it("centers empty and single-point coordinates safely", () => {
-    const empty = computeNormalizedBounds([]);
-    expect(empty.toX(100)).toBe(50);
-    expect(empty.toY(-50)).toBe(50);
-
-    const single = computeNormalizedBounds([{ x: 999, z: -420 }]);
-    expect(single.toX(999)).toBe(50);
-    expect(single.toY(-420)).toBe(50);
-  });
-
-  it("normalizes arbitrarily large coordinates within [14, 86] without clipping", () => {
-    const mapper = computeNormalizedBounds([
-      { x: -500, z: 100 },
-      { x: 500, z: 300 },
-    ]);
-    expect(mapper.toX(-500)).toBeCloseTo(14, 5);
-    expect(mapper.toX(500)).toBeCloseTo(86, 5);
-    expect(mapper.toY(100)).toBeGreaterThanOrEqual(14);
-    expect(mapper.toY(300)).toBeLessThanOrEqual(86);
   });
 });

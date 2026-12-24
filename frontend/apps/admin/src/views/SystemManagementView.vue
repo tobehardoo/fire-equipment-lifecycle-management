@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import AgentSettings from "../../../agent/src/components/ApiSettings.vue";
+import AgentSettings from "../../../display/src/agent/components/ApiSettings.vue";
 import BusinessAudit from "./BusinessAdministrationView.vue";
 import {
   createDictionaryItem, createDictionaryType, managedAccountAudit, managementAudit,

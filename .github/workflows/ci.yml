@@ -62,7 +62,6 @@ jobs:
       - name: Typecheck all apps
         working-directory: frontend
         run: |
-          npm run typecheck:agent
           npm run typecheck:admin
           npm run typecheck:admin:legacy
           npm run typecheck:display

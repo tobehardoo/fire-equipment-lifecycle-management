@@ -4,7 +4,7 @@
 - `java-backend/`：Spring Boot ERP 后端，PostgreSQL 持久化，初始化与增量 SQL 位于 `java-backend/src/main/resources/db/` 并由 `com.firesafety.init.DatabaseInitializer` 注册。
 - `src/`：FastAPI + DeepAgents / LangGraph 智能体与 MCP 层，集成 OpenSandbox 执行环境；Python 单元测试位于 `tests/`。
 - `admin-vben/`：管理后台（Vue Vben Admin v5），认证 store ID 为 `vben-auth`。
-- `frontend/`：Vue 3 工作区，承载 Agent 对话端（`@fe/agent`）、大厅大屏（`@fe/display`）并代理 `admin-vben` 脚本。
+- `frontend/`：Vue 3 工作区，承载已融合智能助手的前台态势大屏（`@fe/display`）并代理 `admin-vben` 脚本。
 
 ## 常用命令
 
@@ -16,17 +16,14 @@ mvn -f java-backend/pom.xml test
 # Python 单元测试
 PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
 
-# 前端开发服务（frontend/ 代理三端）
+# 前端开发服务（frontend/ 代理双端）
 cd frontend && npm run dev:admin      # 后台管理（Vben v5），http://127.0.0.1:4001/admin/
-cd frontend && npm run dev:agent      # Agent 对话端，http://127.0.0.1:4100
-cd frontend && npm run dev:display    # 大厅大屏，http://127.0.0.1:4200/display/
+cd frontend && npm run dev:display    # 智能态势大屏（已融合智能助手），http://127.0.0.1:4200/display/
 
 # 前端测试、类型检查与构建
 cd frontend && npm run test:admin     # 后台单测（含 admin-vben vitest）
-cd frontend && npm run test:agent     # Agent 对话端 vitest
-cd frontend && npm run test:display   # 大屏 vitest
+cd frontend && npm run test:display   # 智能态势大屏与智能助手 vitest
 cd frontend && npm run typecheck:admin
-cd frontend && npm run typecheck:agent
 cd frontend && npm run typecheck:display
 cd frontend && npm run build:admin    # 构建 Vben v5 后台
 cd frontend && npm test && npm run build

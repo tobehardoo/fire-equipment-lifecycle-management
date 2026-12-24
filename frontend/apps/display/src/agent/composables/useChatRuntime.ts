@@ -427,6 +427,7 @@ export function useChatRuntime() {
     newSession,
     renameSession,
     deleteSession,
+    clearSession,
     retryTask,
   };
 }

@@ -100,10 +100,10 @@ const routes: RouteRecordRaw[] = [
   },
   {
     meta: {
-      authority: ['masterdata.manage', 'lobby.model.manage'],
+      authority: ['masterdata.manage'],
       icon: 'lucide:sliders-horizontal',
       order: 50,
-      title: '基础与场景配置',
+      title: '基础配置',
     },
     name: 'SetupGroup',
     path: '/setup-group',
@@ -137,16 +137,6 @@ const routes: RouteRecordRaw[] = [
         },
         name: 'SupplierManagement',
         path: '/suppliers',
-      },
-      {
-        component: () => import('@legacy-admin/views/SceneModelAssetsView.vue'),
-        meta: {
-          authority: ['lobby.model.manage'],
-          icon: 'lucide:layers',
-          title: '三维模型资产',
-        },
-        name: 'SceneModelAssets',
-        path: '/scene-models',
       },
     ],
   },

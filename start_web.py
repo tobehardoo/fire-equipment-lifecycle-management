@@ -440,8 +440,7 @@ def format_startup_summary(
         "=" * 68,
         "  [前端访问入口]",
         f"    - 后台管理 (Admin)     : http://{FRONTEND_HOST}:{ADMIN_PORT}/admin/   (端口 {ADMIN_PORT})",
-        f"    - 智能助手 (Agent)     : http://{FRONTEND_HOST}:{AGENT_PORT}/         (端口 {AGENT_PORT})",
-        f"    - 公共大屏 (Display)   : http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/ (端口 {DISPLAY_PORT})",
+        f"    - 智能态势大屏 (Display): http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/ (端口 {DISPLAY_PORT}，已融合智能助手)",
         "  [后端与 AI 引擎]",
         f"    - FastAPI 对话与认证   : http://{BACKEND_HOST}:{BACKEND_PORT}         (端口 {BACKEND_PORT})",
         f"    - Java ERP 业务后端    : http://{JAVA_BACKEND_HOST}:{JAVA_BACKEND_PORT}         (端口 {JAVA_BACKEND_PORT})",
@@ -516,8 +515,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         ensure_port_available(BACKEND_HOST, BACKEND_PORT, "FastAPI")
         ensure_port_available(FRONTEND_HOST, ADMIN_PORT, "Admin 前端")
-        ensure_port_available(FRONTEND_HOST, AGENT_PORT, "Agent 前端")
-        ensure_port_available(FRONTEND_HOST, DISPLAY_PORT, "大厅大屏")
+        ensure_port_available(FRONTEND_HOST, DISPLAY_PORT, "智能态势大屏")
         ensure_port_available(JAVA_BACKEND_HOST, JAVA_BACKEND_PORT, "Java ERP 后端")
         ensure_port_available(MCP_HOST, MCP_PORT, "Java ERP MCP")
         ensure_port_available(ASYNC_AGENT_HOST, ASYNC_AGENT_PORT, "异步子 Agent Protocol")
@@ -622,7 +620,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         environment["JAVA_BACKEND_PORT"] = str(JAVA_BACKEND_PORT)
 
         _start_and_wait_http(
-            "5/7",
+            "5/6",
             "Admin Frontend",
             [npm_command, "run", "dev:admin"],
             FRONTEND_DIR,
@@ -633,24 +631,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             verbose=verbose,
         )
         _start_and_wait_http(
-            "6/7",
-            "Public Display",
+            "6/6",
+            "Smart Display",
             [npm_command, "run", "dev:display"],
             FRONTEND_DIR,
             environment,
             f"http://{FRONTEND_HOST}:{DISPLAY_PORT}/display/",
             DISPLAY_PORT,
-            services,
-            verbose=verbose,
-        )
-        _start_and_wait_http(
-            "7/7",
-            "Agent Frontend",
-            [npm_command, "run", "dev:agent"],
-            FRONTEND_DIR,
-            environment,
-            f"http://{FRONTEND_HOST}:{AGENT_PORT}/",
-            AGENT_PORT,
             services,
             verbose=verbose,
         )
