@@ -14,7 +14,7 @@ import java.util.List;
  * 器材个体 Mapper 接口。
  *
  * <p>这里刻意没有任何"数量字段"的读写方法：可用台数一律实时聚合，
- * 见 docs/adr/0003-equipment-item-replaces-quantity-inventory.md。
+ * 见 docs/adr/0003-器材个体取代数量库存表.md。
  */
 @Mapper
 public interface EquipmentItemMapper extends BaseMapper<EquipmentItem> {

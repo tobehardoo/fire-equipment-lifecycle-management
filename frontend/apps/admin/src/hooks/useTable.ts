@@ -6,7 +6,7 @@ import type { PageResult } from "@shared/src/result";
  * 列表页的取数三件套：分页、查询、加载态。
  *
  * <p>只封装这四件在 5 个页面里完全一样的事；表格列与行内动作留给页面自己写，
- * 因为那些恰是每个页面不同的地方（见 docs/FRONTEND_REBUILD_PLAN.md 的取舍）。
+ * 因为那些恰是每个页面不同的地方（见 docs/20261203/前端重构实施计划.md 的取舍）。
  *
  * <p>查询参数保持后端原名（current/size/keyword/...），不做命名翻译，
  * 也不同步到 URL——P0 没有"把台账链接发给别人"的需求。

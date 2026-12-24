@@ -11,7 +11,7 @@ import java.util.Set;
  * 否则任何跃迁都会被 {@link #canTransitionTo(EquipmentStatusEnum)} 拒绝。
  *
  * <p>阶段语义见根目录 CONTEXT.md，不可逆操作的审批约束见
- * docs/adr/0005-irreversible-actions-always-require-approval.md。
+ * docs/adr/0005-不可逆操作强制人工审批.md。
  */
 public enum EquipmentStatusEnum {
 

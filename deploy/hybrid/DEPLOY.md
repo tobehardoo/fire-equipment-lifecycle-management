@@ -1,6 +1,6 @@
 # 混合部署手册（本地 Docker PostgreSQL + 云端 OpenSandbox 与 MinIO）
 
-面向阿里云 99 元/年 ECS（2 核 2G / 3M 固定带宽）。本地运行 PostgreSQL（Docker `fire-equipment-local-pg`）与 FastAPI、Java 后端、MCP、异步 Agent 及前端开发服务；云主机承载 OpenSandbox 与 MinIO 对象存储（通过 `start_web.py` 的 SSH 隧道按需转发 `18083` 与 `19000` -> `9000`）。决策记录见 `docs/adr/0008-hybrid-cloud-topology.md`，全栈上云的替代方案见 `../DEPLOY.md`。
+面向阿里云 99 元/年 ECS（2 核 2G / 3M 固定带宽）。本地运行 PostgreSQL（Docker `fire-equipment-local-pg`）与 FastAPI、Java 后端、MCP、异步 Agent 及前端开发服务；云主机承载 OpenSandbox 与 MinIO 对象存储（通过 `start_web.py` 的 SSH 隧道按需转发 `18083` 与 `19000` -> `9000`）。决策记录见 `docs/adr/0008-混合云部署拓扑.md`，全栈上云的替代方案见 `../DEPLOY.md`。
 
 ## 1. 架构与端口
 

@@ -3,7 +3,7 @@
 > **当前采用的是混合拓扑**（数据库与沙箱在阿里云、应用留本地），见 `hybrid/DEPLOY.md` 与 ADR 0008。
 > 本手册描述的全栈上云方案保留为前端重构完成后的升级路径。
 
-面向单台腾讯云轻量应用服务器（2 核 4G / 5M / 60G SSD，Ubuntu 24.04 LTS）的全栈部署说明。相关取舍记录在 `docs/adr/0007-cloud-deployment-topology.md`。
+面向单台腾讯云轻量应用服务器（2 核 4G / 5M / 60G SSD，Ubuntu 24.04 LTS）的全栈部署说明。相关取舍记录在 `docs/adr/0007-单台2C4G轻量云主机全栈部署拓扑.md`。
 
 ## 1. 架构与端口
 
@@ -71,7 +71,7 @@ ssh root@<IP> 'chmod 600 /opt/firesafety/deploy/.env'
 
 脚本构建三个前端和 Java JAR，将应用和 `sandbox/` 打包上传，在远端校验 Compose 配置后构建并等待服务就绪。PostgreSQL 使用 TCP 探针，异步 Agent 等待 MCP 监听，Nginx 等待 FastAPI 探针成功。探针通过后仍需按第 3.5 节验证业务入口。
 
-Nginx 按路径前缀分流。`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009），`/display/` 提供匿名大厅大屏；`/api` 转到 Java 18080，`/auth`、`/chat`、`/agent-settings` 等转到 FastAPI 18000。大屏只请求 `/api/public-display/scene` 和 `/api/public-display/metrics`，上线前需按 [公开数据边界](../docs/PUBLIC_DISPLAY.md) 检查。
+Nginx 按路径前缀分流。`/` 提供 Agent 应用，`/admin/` 提供后台管理应用（ADR 0009），`/display/` 提供匿名大厅大屏；`/api` 转到 Java 18080，`/auth`、`/chat`、`/agent-settings` 等转到 FastAPI 18000。大屏只请求 `/api/public-display/scene` 和 `/api/public-display/metrics`，上线前需按 [公开数据边界](../docs/大厅公开展示与数据投影.md) 检查。
 
 异步 Agent 和 FastAPI 通过同一个 `runtime` 卷交付图表。打开或下载图表需要原会话所属账号的登录 Cookie。升级前生成且没有任务归属的图表会显示过期占位，可在原会话中重新生成。
 

@@ -20,7 +20,7 @@
 - **图表下钻总览看板**：基于 Vben v5 与 ECharts 构建纯图表化总览看板，支持全机构/分区域切换，点击风险与配备柱状图直接下钻到对应区域点位配备或风险器材台账。
 
 ### 4. 消防设施运行与停用恢复
-- 管理火灾自动报警系统、回路与保护区域拓扑；支持突发故障报修、计划停用多级审批、分区复验与证据包归档，详见 [消防设施停用与恢复验收](docs/FACILITY_OPERATIONS.md)。
+- 管理火灾自动报警系统、回路与保护区域拓扑；支持突发故障报修、计划停用多级审批、分区复验与证据包归档，详见 [消防设施停用与恢复验收](docs/消防设施停用与恢复.md)。
 
 ### 5. 大厅 3D 可视化大屏（`/display/`）
 - 支持 GLB 2.0 模型校验与云端 MinIO 存储，后台可配置园区/楼栋/楼层点位绑定并发布脱敏快照；大屏支持从园区全景下钻至单栋与楼层器材状态着色展示。
@@ -29,7 +29,7 @@
 - 基于 FastAPI + LangGraph + MCP 协议，自然语言检索台账风险、法规依据，发起需人机确认的业务操作，并支持通过 OpenSandbox 异步执行复杂合规分析与图表脚本。
 
 ### 7. 部门任职 RBAC 与系统管理
-- 基于「多角色 × 平级部门 × 多任职交集」的数据权限隔离模型（[ADR 0015](docs/adr/0015-authorize-actions-through-department-assignments.md)），配套菜单树授权、数据字典、双库操作审计与 Agent 模型配置。
+- 基于「多角色 × 平级部门 × 多任职交集」的数据权限隔离模型（[ADR 0015](docs/adr/0015-按部门任职计算业务动作楼栋范围.md)），配套菜单树授权、数据字典、双库操作审计与 Agent 模型配置。
 
 ---
 
@@ -162,7 +162,7 @@ npm run build
 ## 相关文档
 
 - [协作规范 (AGENTS.md)](AGENTS.md) · [领域词汇表 (CONTEXT.md)](CONTEXT.md)
-- [业务接口与日期规则](docs/ERP_WORKFLOWS.md) · [合规看板口径](docs/COMPLIANCE_DASHBOARD.md)
-- [消防设施停用与恢复](docs/FACILITY_OPERATIONS.md) · [大厅大屏接口](docs/PUBLIC_DISPLAY.md)
-- [Agent 评测体系](docs/EVALUATION.md) · [验收手册](docs/ACCEPTANCE_RUNBOOK.md)
+- [业务接口与日期规则](docs/收货巡检与到期待办.md) · [合规看板口径](docs/合规看板与风险报表.md)
+- [消防设施停用与恢复](docs/消防设施停用与恢复.md) · [大厅大屏接口](docs/大厅公开展示与数据投影.md)
+- [Agent 评测体系](docs/Agent评测与性能采样.md) · [验收手册](docs/系统验收手册.md)
 - [全栈 Docker 部署](deploy/DEPLOY.md) · [混合云部署](deploy/hybrid/DEPLOY.md)

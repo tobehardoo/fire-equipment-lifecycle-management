@@ -1,6 +1,6 @@
 # 阶段 D1：三端基线审计、HIG 参考映射与统一语义 Token 规范
 
-> 依据：[FRONTEND_DESIGN_STANDARD.md](FRONTEND_DESIGN_STANDARD.md) 与局部 Skill `.agents/skills/apple-design/SKILL.md`  
+> 依据：[FRONTEND_DESIGN_STANDARD.md](../前端设计规范.md) 与局部 Skill `.agents/skills/apple-design/SKILL.md`  
 > 审计日期：2026-12-08
 
 ## 一、三端页面清单与基线问题审计

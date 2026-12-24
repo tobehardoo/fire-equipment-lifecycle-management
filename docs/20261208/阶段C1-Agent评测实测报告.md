@@ -4,7 +4,7 @@
 > 评测模型：`deepseek-v4-flash`（真实 DeepSeek API）  
 > 基线提交：`12b09ee`  
 > 运行环境：本地 Docker PostgreSQL 隔离库（`eval_fire_safety` / `eval_auth` / `eval_langgraph`）+ 本地 Java ERP (`18080`) / MCP (`18081`) / FastAPI (`18000`) + 阿里云 ECS (`8.134.88.61`) OpenSandbox (`18083` 经 SSH 隧道) + 本地 JSONL Trace 收集器（`MYAGENT_LOCAL_TRACE_PATH`，替代 LangSmith）  
-> 评分命令：`python -B -m eval.run --observations runtime/eval-run.json --output runtime/eval-score.json --require-complete`（退出码 **0**，**0 条 `missing`**；评分明细见 [eval-score-2026-12-08.json](eval-score-2026-12-08.json)）
+> 评分命令：`python -B -m eval.run --observations runtime/eval-run.json --output runtime/eval-score.json --require-complete`（退出码 **0**，**0 条 `missing`**；评分明细见 [eval-score-2026-12-08.json](阶段C1-评测评分明细.json)）
 
 ## 一、核心指标总览（80/80 完整实测）
 

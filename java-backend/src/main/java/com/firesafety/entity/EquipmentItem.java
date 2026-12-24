@@ -18,7 +18,7 @@ import java.time.temporal.ChronoUnit;
  *
  * <p>一台器材一行，{@code equipmentNo} 唯一且终身不变。系统的"可用台数"
  * 由型号、阶段及巡检停用状态聚合得出，不存在单独的数量字段，
- * 见 docs/adr/0003-equipment-item-replaces-quantity-inventory.md。
+ * 见 docs/adr/0003-器材个体取代数量库存表.md。
  *
  * <p>{@code version} 用于乐观锁：两台终端同时报废同一台器材时，
  * 只有一次更新能成功。
