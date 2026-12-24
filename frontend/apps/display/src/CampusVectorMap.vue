@@ -88,7 +88,9 @@ const layout = computed(() => {
     list.forEach((b, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const x = rx + padX + col * (cellW + cellGap);
+      const isLastOdd = list.length > 2 && list.length % cols === 1 && idx === list.length - 1;
+      const itemW = isLastOdd ? regionW - padX * 2 : cellW;
+      const x = isLastOdd ? rx + padX : rx + padX + col * (cellW + cellGap);
       const y = regionY + padTop + row * (cellH + cellGap);
       const m = props.metricsByKey.get(b.key);
       const risk = summarizeBuildingRisk(m);
@@ -164,9 +166,9 @@ const layout = computed(() => {
         region: regionName,
         x,
         y,
-        w: cellW,
+        w: itemW,
         h: cellH,
-        cx: x + cellW / 2,
+        cx: x + itemW / 2,
         cy: y + cellH / 2,
         tone,
         badge,
@@ -226,20 +228,6 @@ function strokeFor(tone: LayoutBuilding["tone"]): string {
         <text :x="region.x + 16" :y="region.y + 26" class="svg-region-label">{{ region.name }}</text>
       </g>
 
-      <!-- 底部中枢到脉冲楼栋的柔和流动光链 -->
-      <g>
-        <path
-          v-for="node in layout.nodes.filter((n) => n.pulse && !n.dimmed)"
-          :key="`link-${node.key}`"
-          :d="`M ${layout.hub.x} ${layout.hub.y} Q ${(layout.hub.x + node.cx) / 2} ${(layout.hub.y + node.cy) / 2 + 28} ${node.cx} ${node.cy}`"
-          fill="none"
-          :stroke="strokeFor(node.tone)"
-          stroke-opacity="0.48"
-          stroke-width="1.5"
-          class="flow-line"
-        />
-      </g>
-
       <!-- 建筑平面轮廓 -->
       <g
         v-for="node in layout.nodes"
@@ -295,11 +283,6 @@ function strokeFor(tone: LayoutBuilding["tone"]): string {
         <text :x="node.x + node.w - 43" :y="node.y + 4" text-anchor="middle" class="svg-badge">{{ node.badge }}</text>
       </g>
 
-      <!-- 底部态势中枢锚点 -->
-      <g>
-        <rect :x="layout.hub.x - 54" :y="layout.hub.y - 13" width="108" height="26" rx="13" fill="var(--surface-solid)" stroke="var(--border-strong)" />
-        <text :x="layout.hub.x" :y="layout.hub.y + 4" text-anchor="middle" class="svg-hub">态势汇聚中枢</text>
-      </g>
     </svg>
   </div>
 </template>
@@ -308,15 +291,18 @@ function strokeFor(tone: LayoutBuilding["tone"]): string {
 .vector-stage {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 .campus-svg {
   width: 100%;
   height: 100%;
+  max-width: 100%;
   max-height: 100%;
-  overflow: visible;
 }
 .svg-region-label {
   fill: var(--text-2);

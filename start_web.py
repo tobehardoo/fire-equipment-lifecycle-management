@@ -519,6 +519,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         ensure_port_available(JAVA_BACKEND_HOST, JAVA_BACKEND_PORT, "Java ERP 后端")
         ensure_port_available(MCP_HOST, MCP_PORT, "Java ERP MCP")
         ensure_port_available(ASYNC_AGENT_HOST, ASYNC_AGENT_PORT, "异步子 Agent Protocol")
+        if os.environ.get("SPRING_DATASOURCE_URL", "").startswith("jdbc:postgresql://127.0.0.1:5432") or not os.environ.get("SPRING_DATASOURCE_URL"):
+            if not is_tcp_listening("127.0.0.1", 5432, timeout=1.0):
+                raise RuntimeError(
+                    "本地 PostgreSQL (127.0.0.1:5432) 未启动。请先执行: docker start fire-equipment-local-pg"
+                )
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
         return 1

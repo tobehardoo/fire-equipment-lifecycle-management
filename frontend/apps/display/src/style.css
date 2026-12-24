@@ -212,10 +212,12 @@ body,
   z-index: 2;
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 268px 1fr 316px;
+  grid-template-columns: 268px minmax(0, 1fr) 316px;
   gap: 14px;
   padding: 14px 18px;
+  overflow: hidden;
 }
 
 .side-col {
@@ -223,6 +225,7 @@ body,
   flex-direction: column;
   gap: 12px;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -401,11 +404,13 @@ body,
 .center-stage {
   position: relative;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 0 88px;
+  padding: 40px 0 92px;
+  overflow: hidden;
 }
 .layer-bar {
   position: absolute;
@@ -446,7 +451,11 @@ body,
 /* 2D 楼层点位剖面 */
 .floor-drawer {
   position: absolute;
-  inset: 42px 8px 94px 8px;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-height: calc(100% - 144px);
   background: var(--surface-solid);
   border: 1px solid var(--border-strong);
   border-radius: 12px;

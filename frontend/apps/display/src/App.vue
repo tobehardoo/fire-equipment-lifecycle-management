@@ -172,11 +172,15 @@ const selectedFloors = computed(() => {
       .filter((f) => f.building === selectedBuilding.value?.key)
       .map((f) => [f.floor, f]),
   );
+  // 登录后优先使用受 RBAC 保护的真实点位名（来自 /api/compliance/coverage）。
+  const authLabelMap = new Map(
+    (coverage.value?.locations ?? []).map((loc) => [loc.locationId, loc.locationName]),
+  );
   return [...bm.floors]
     .sort((a, b) => b.floor.localeCompare(a.floor, "zh-CN", { numeric: true }))
     .map((f) => {
       const sf = sceneFloors.get(f.floor);
-      const labelMap = new Map((sf?.markers ?? []).map((m) => [m.locationId, m.label]));
+      const sceneLabelMap = new Map((sf?.markers ?? []).map((m) => [m.locationId, m.label]));
       return {
         floor: f.floor,
         total: f.total,
@@ -184,7 +188,10 @@ const selectedFloors = computed(() => {
         abnormal: f.abnormal,
         markers: f.markers.map((m, idx) => ({
           ...m,
-          label: labelMap.get(m.locationId) || `点位 #${String(idx + 1).padStart(2, "0")}`,
+          label:
+            authLabelMap.get(m.locationId)
+            || sceneLabelMap.get(m.locationId)
+            || `${f.floor}-点位#${String(idx + 1).padStart(2, "0")}`,
         })),
       };
     });
@@ -455,8 +462,8 @@ onBeforeUnmount(() => {
 
         <section class="glass-panel">
           <div class="panel-title">
-            <span>器材状态分布</span>
-            <span class="panel-sub">{{ campusRisk.total }} 台</span>
+            <span>已部署器材状态</span>
+            <span class="panel-sub">已部署 {{ campusRisk.total }} 台</span>
           </div>
           <div class="bar-list">
             <div v-for="bar in statusBars" :key="bar.label" class="bar-item">

@@ -12,10 +12,7 @@ import {
   AnalysisOverview,
 } from '@vben/common-ui';
 import {
-  SvgBellIcon,
-  SvgCakeIcon,
-  SvgCardIcon,
-  SvgDownloadIcon,
+  createIconifyIcon,
 } from '@vben/icons';
 import { EchartsUI, useEcharts } from '@vben/plugins/echarts';
 import { usePreferences } from '@vben/preferences';
@@ -45,6 +42,11 @@ interface RoleTodoCard {
   path: string;
   query?: Record<string, string>;
 }
+
+const IconEquipmentOk = createIconifyIcon('lucide:shield-check');
+const IconHighRisk = createIconifyIcon('lucide:alert-triangle');
+const IconDueSoon = createIconifyIcon('lucide:clock-3');
+const IconCoverageOk = createIconifyIcon('lucide:check-circle-2');
 
 const router = useRouter();
 const { can } = useRole();
@@ -143,28 +145,28 @@ const overviewItems = computed<AnalysisOverviewItem[]>(() => {
 
   return [
     {
-      icon: SvgCardIcon,
+      icon: IconEquipmentOk,
       title: '正常在用器材',
       totalTitle: '在册器材总量',
       totalValue: total,
       value: okCount,
     },
     {
-      icon: SvgBellIcon,
+      icon: IconHighRisk,
       title: '需处置高风险',
       totalTitle: `超期 ${counts?.over ?? 0} · 超龄 ${counts?.aged ?? 0} · 缺位 ${counts?.noloc ?? 0}`,
       totalValue: total,
       value: highRisk,
     },
     {
-      icon: SvgDownloadIcon,
+      icon: IconDueSoon,
       title: '7 天内紧急到期',
       totalTitle: '30 天到期预警合计',
       totalValue: dueTotal,
       value: due7,
     },
     {
-      icon: SvgCakeIcon,
+      icon: IconCoverageOk,
       title: '配备达标点位',
       totalTitle: `已配标准点位（缺口 ${totalGap} 台）`,
       totalValue: configuredLocs.length,
