@@ -1,0 +1,1321 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>消防器材全生命周期智能态势驾驶舱 · 原型预览</title>
+  <style>
+    :root {
+      --bg-app: #0b1220;
+      --bg-panel: #111b2e;
+      --bg-card: #16233b;
+      --bg-card-hover: #1c2c4a;
+      --bg-elevated: #0f172a;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.3);
+      --text-1: #f1f5f9;
+      --text-2: #94a3b8;
+      --text-3: #64748b;
+      --brand: #38bdf8;
+      --brand-soft: rgba(56, 189, 248, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.15);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.16);
+      --info: #818cf8;
+      --info-soft: rgba(129, 140, 248, 0.15);
+      --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    [data-theme="light"] {
+      --bg-app: #f1f5f9;
+      --bg-panel: #ffffff;
+      --bg-card: #f8fafc;
+      --bg-card-hover: #eef2f7;
+      --bg-elevated: #ffffff;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-strong: rgba(15, 23, 42, 0.2);
+      --text-1: #0f172a;
+      --text-2: #475569;
+      --text-3: #64748b;
+      --brand: #0284c7;
+      --brand-soft: rgba(2, 132, 199, 0.1);
+      --ok: #16a34a;
+      --ok-soft: rgba(22, 163, 74, 0.1);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.1);
+      --info: #4f46e5;
+      --info-soft: rgba(79, 70, 229, 0.1);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-1);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 顶栏 */
+    .topbar {
+      height: 58px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      display: inline-block;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill-group {
+      display: inline-flex;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+    }
+    .pill-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-2);
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 0.15s;
+    }
+    .pill-btn.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 600;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-1);
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s;
+      text-decoration: none;
+    }
+    .btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--brand);
+      color: #061322;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--brand); }
+    .btn-ghost { background: transparent; }
+
+    /* 主体双栏 */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      min-height: 0;
+      transition: grid-template-columns 0.2s ease;
+    }
+    .workspace.copilot-collapsed {
+      grid-template-columns: 1fr 0px;
+    }
+    .workspace.copilot-collapsed .copilot {
+      overflow: hidden;
+      border-left: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* 左侧态势主区 */
+    .cockpit {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+    }
+
+    /* KPI 条 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: all 0.18s;
+      position: relative;
+    }
+    .kpi-card:hover {
+      border-color: var(--brand);
+      transform: translateY(-1px);
+      box-shadow: var(--shadow);
+    }
+    .kpi-card.flash {
+      animation: kpiFlash 1.4s ease;
+    }
+    @keyframes kpiFlash {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); border-color: var(--brand); }
+      50% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0); border-color: var(--ok); }
+      100% { box-shadow: none; }
+    }
+    .kpi-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .kpi-ask {
+      font-size: 11px;
+      color: var(--brand);
+      opacity: 0.85;
+    }
+    .kpi-val {
+      font-size: 26px;
+      font-weight: 700;
+      margin: 6px 0 4px;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-meta {
+      font-size: 12px;
+      color: var(--text-2);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .c-ok { color: var(--ok); }
+    .c-warn { color: var(--warn); }
+    .c-danger { color: var(--danger); }
+    .c-info { color: var(--info); }
+
+    /* 主区导航条 */
+    .section-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tabs {
+      display: inline-flex;
+      gap: 6px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 10px;
+    }
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-2);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 600;
+    }
+
+    /* 楼栋矩阵 */
+    .region-block {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .region-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .region-title {
+      font-weight: 600;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-danger { background: var(--danger-soft); color: var(--danger); }
+    .badge-info { background: var(--info-soft); color: var(--info); }
+    .badge-neutral { background: var(--bg-card); color: var(--text-2); border: 1px solid var(--border); }
+
+    .building-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .building-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      transition: all 0.18s;
+      cursor: pointer;
+    }
+    .building-card:hover {
+      border-color: var(--brand);
+      background: var(--bg-card-hover);
+    }
+    .building-card.selected {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 2px var(--brand-soft);
+    }
+    .building-card.risk-danger { border-left: 3px solid var(--danger); }
+    .building-card.risk-warn { border-left: 3px solid var(--warn); }
+    .building-card.risk-ok { border-left: 3px solid var(--ok); }
+
+    .b-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .b-name { font-weight: 600; font-size: 14px; }
+    .b-sub { font-size: 11px; color: var(--text-2); }
+    .b-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      font-size: 11px;
+    }
+    .b-metric-box {
+      background: var(--bg-elevated);
+      border-radius: 6px;
+      padding: 5px 6px;
+      text-align: center;
+    }
+    .b-metric-num { font-size: 14px; font-weight: 700; display: block; font-variant-numeric: tabular-nums; }
+    .progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-2);
+    }
+    .progress-bar {
+      height: 6px;
+      background: var(--bg-elevated);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+    }
+    .b-actions {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 4px;
+      border-top: 1px dashed var(--border);
+    }
+    .mini-btn {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text-1);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .mini-btn:hover { border-color: var(--brand); color: var(--brand); }
+    .mini-btn.ai { background: var(--brand-soft); border-color: transparent; color: var(--brand); font-weight: 600; }
+
+    /* 楼层点位热力下钻 */
+    .floor-panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--brand);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .floor-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .point-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .point-card:hover { border-color: var(--brand); }
+    .point-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; }
+    .point-meta { font-size: 11px; color: var(--text-2); }
+
+    /* 分析视图 / 动态流 */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .panel-box {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 84px 1fr 48px;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .bar-track {
+      height: 10px;
+      background: var(--bg-card);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; }
+
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .table th, .table td {
+      padding: 8px 6px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    .table th { color: var(--text-2); font-weight: 500; }
+
+    .outage-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--info);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* AI 分析画布弹层（放大展示图表/报告） */
+    .ai-canvas-overlay {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: var(--bg-panel);
+      border: 1px solid var(--brand);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ai-canvas-overlay.open { display: flex; }
+
+    /* 右侧智能体副驾驶 */
+    .copilot {
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      transition: opacity 0.2s;
+    }
+    .copilot-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .copilot-title {
+      font-weight: 600;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .copilot-prompts {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-2);
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--brand); color: var(--brand); }
+
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 96%;
+    }
+    .msg.user { align-self: flex-end; }
+    .msg.assistant { align-self: flex-start; width: 100%; }
+    .bubble {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .msg.user .bubble {
+      background: var(--brand);
+      color: #061322;
+      font-weight: 500;
+    }
+    .msg.assistant .bubble {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+    .tool-trace {
+      font-size: 11px;
+      color: var(--text-2);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 9px;
+    }
+    .tool-trace summary { cursor: pointer; font-weight: 500; color: var(--brand); }
+    .tool-trace code {
+      display: block;
+      margin-top: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-2);
+      white-space: pre-wrap;
+    }
+
+    /* HITL 人工审批确认卡片 */
+    .hitl-card {
+      background: var(--warn-soft);
+      border: 1px solid var(--warn);
+      border-left: 4px solid var(--warn);
+      border-radius: 10px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hitl-card.approved {
+      background: var(--ok-soft);
+      border-color: var(--ok);
+    }
+    .hitl-card.rejected {
+      background: var(--danger-soft);
+      border-color: var(--danger);
+    }
+    .hitl-title { font-weight: 600; font-size: 13px; display: flex; justify-content: space-between; }
+    .hitl-params {
+      background: var(--bg-elevated);
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text-1);
+    }
+    .hitl-actions { display: flex; gap: 8px; }
+
+    .deep-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .link-chip {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .link-chip:hover { border-color: var(--brand); }
+
+    /* 未登录态遮罩 */
+    .guest-gate {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px 20px;
+      gap: 12px;
+    }
+    .guest-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+    }
+
+    /* 输入区 */
+    .chat-input-box {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      background: var(--bg-panel);
+    }
+    .chat-input {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-1);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    .chat-input:focus { border-color: var(--brand); }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid var(--brand);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      z-index: 30;
+    }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: 1fr 340px; }
+      .building-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 860px) {
+      .workspace { grid-template-columns: 1fr; overflow-y: auto; }
+      .two-col { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 顶栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">消</div>
+        <div>
+          <div class="brand-title">消防器材全生命周期智能态势驾驶舱</div>
+          <div class="brand-sub">
+            <span class="live-dot"></span>
+            <span>零建模 2D 实时态势 × 受控消防智能体</span>
+            <span>·</span>
+            <span id="syncTime">已同步 14:15:08</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="pill-group" role="group" aria-label="片区筛选">
+          <button class="pill-btn active" data-region="all" onclick="setRegion('all', this)">全部片区</button>
+          <button class="pill-btn" data-region="east" onclick="setRegion('east', this)">东区</button>
+          <button class="pill-btn" data-region="west" onclick="setRegion('west', this)">西区</button>
+        </div>
+        <button class="btn" id="authToggleBtn" onclick="toggleAuth()" title="演示已登录驾驶舱与未登录大厅公开态切换">
+          👤 安全员·张明（点击切未登录态）
+        </button>
+        <button class="btn" onclick="toggleTheme()" id="themeBtn">☀️ 浅色</button>
+        <button class="btn" onclick="toggleCopilot()" id="copilotToggleBtn">◧ 收起智能体</button>
+        <button class="btn btn-primary" onclick="showToast('跳转至管理后台 /admin/（同源 Cookie 免重复登录）')">
+          前往管理后台 ↗
+        </button>
+      </div>
+    </header>
+
+    <!-- 主工作区：左侧 2D 态势 + 右侧智能体副驾驶 -->
+    <div class="workspace" id="workspace">
+      <main class="cockpit">
+        <!-- AI 分析放大画布（默认隐藏，点击对话中的「放大到主区」后展示） -->
+        <section class="ai-canvas-overlay" id="aiCanvas">
+          <div class="panel-title">
+            <span id="aiCanvasTitle">📊 智能体分析画布 · 1号楼合规风险归因与配备缺口</span>
+            <button class="btn" onclick="closeAiCanvas()">关闭画布，返回态势视图 ✕</button>
+          </div>
+          <div id="aiCanvasBody" style="display:grid; grid-template-columns: 1.2fr 1fr; gap: 14px;">
+            <div style="background:var(--bg-card); padding:12px; border-radius:10px; border:1px solid var(--border);">
+              <div style="font-size:12px; color:var(--text-2); margin-bottom:10px;">各楼栋超期器材与点位配备缺口对比（台）</div>
+              <div style="display:flex; flex-direction:column; gap:9px;">
+                <div class="bar-row"><span>1号楼</span><div class="bar-track"><div class="bar-fill" style="width:86%; background:var(--danger);"></div></div><strong class="c-danger">9 台</strong></div>
+                <div class="bar-row"><span>科研实验楼</span><div class="bar-track"><div class="bar-fill" style="width:52%; background:var(--warn);"></div></div><strong class="c-warn">5 台</strong></div>
+                <div class="bar-row"><span>2号楼</span><div class="bar-track"><div class="bar-fill" style="width:32%; background:var(--warn);"></div></div><strong class="c-warn">3 台</strong></div>
+                <div class="bar-row"><span>行政综合楼</span><div class="bar-track"><div class="bar-fill" style="width:12%; background:var(--ok);"></div></div><strong class="c-ok">1 台</strong></div>
+              </div>
+            </div>
+            <div style="background:var(--bg-card); padding:12px; border-radius:10px; border:1px solid var(--border); font-size:12px; display:flex; flex-direction:column; gap:8px;">
+              <strong>智能体处置结论（已核对 MCP 台账）</strong>
+              <div style="color:var(--text-2);">1. 1号楼 3F 东侧走廊有 <strong>4 台</strong> MFZ/ABC4 干粉灭火器已超期，建议今日送维保。</div>
+              <div style="color:var(--text-2);">2. 1号楼 2F 配电间存在 <strong>3 台</strong> 配备缺口，已准备采购申请草稿待审批。</div>
+              <div style="margin-top:auto; display:flex; gap:8px;">
+                <button class="btn btn-primary" onclick="triggerPurchaseHitl()">✨ 发起采购申请（HITL 确认）</button>
+                <button class="btn" onclick="showToast('跳转后台 /region/east/equipment?building=1号楼&riskLevel=over')">查看后台台账 ↗</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 顶部 4 张 KPI 态势卡（每张可一键提问） -->
+        <section class="kpi-grid">
+          <div class="kpi-card" id="kpi-avail" onclick="askFromCockpit('请分析当前全园区器材可用台数与维保中器材分布')">
+            <div class="kpi-head"><span>在用可用率</span><span class="kpi-ask">✨ 问智能体</span></div>
+            <div class="kpi-val c-ok" id="val-avail">94.2%</div>
+            <div class="kpi-meta"><span>可用 <strong id="val-usable">342</strong> 台</span><span>维保中 9</span><span>异常暂停 12</span></div>
+          </div>
+
+          <div class="kpi-card" id="kpi-risk" onclick="askFromCockpit('列出当前超期和临期器材最多的前 3 栋楼并给出处置建议')">
+            <div class="kpi-head"><span>合规风险器材</span><span class="kpi-ask">✨ AI 归因</span></div>
+            <div class="kpi-val c-danger" id="val-overdue">14 台</div>
+            <div class="kpi-meta"><span class="c-warn">临期 23 台</span><span>配备缺口 <strong id="val-gap">6</strong> 台</span></div>
+          </div>
+
+          <div class="kpi-card" id="kpi-insp" onclick="askFromCockpit('汇总今日尚未完成巡检待办的楼栋和责任点位')">
+            <div class="kpi-head"><span>今日巡检进度</span><span class="kpi-ask">✨ 查待办</span></div>
+            <div class="kpi-val" id="val-insp">78.4%</div>
+            <div class="kpi-meta"><span>已巡检 149 / 190</span><span class="c-warn">待处理待办 41</span></div>
+          </div>
+
+          <div class="kpi-card" id="kpi-outage" onclick="askFromCockpit('说明当前处于停用状态的消防设施影响区域和临时措施')">
+            <div class="kpi-head"><span>设施停用影响区域</span><span class="kpi-ask">✨ 查方案</span></div>
+            <div class="kpi-val c-info" id="val-outage">2 个区域</div>
+            <div class="kpi-meta"><span>计划停用 1</span><span>待恢复确认 1</span></div>
+          </div>
+        </section>
+
+        <!-- 视图切换条 -->
+        <div class="section-bar">
+          <div class="tabs" role="tablist">
+            <button class="tab-btn active" onclick="switchView('matrix', this)">🏢 片区 × 楼栋健康矩阵</button>
+            <button class="tab-btn" onclick="switchView('analytics', this)">📊 生命周期与配备缺口</button>
+            <button class="tab-btn" onclick="switchView('outage', this)">🛡️ 设施停用与影响看板</button>
+          </div>
+          <div style="font-size:12px; color:var(--text-2);">
+            点击任意楼栋可展开 <strong>楼层点位网格</strong>，点击「✨ AI 诊断」联动右侧智能体
+          </div>
+        </div>
+
+        <!-- 视图 A：片区 × 楼栋健康矩阵 + 楼层下钻 -->
+        <div id="view-matrix" style="display:flex; flex-direction:column; gap:14px;">
+          <div id="regionContainer" style="display:flex; flex-direction:column; gap:14px;"></div>
+
+          <!-- 楼层点位下钻面板 -->
+          <section class="floor-panel" id="floorPanel">
+            <div class="panel-title">
+              <div>
+                <span id="floorPanelTitle">1号楼 · 楼层与点位态势下钻</span>
+                <span class="badge badge-danger" id="floorPanelBadge" style="margin-left:8px;">高风险 · 超期 6 / 缺口 3</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn" onclick="askFromCockpit('帮我诊断 ' + selectedBuilding.name + ' 的超期器材和配备缺口，并给出处置顺序')">✨ AI 诊断本楼</button>
+                <button class="btn" onclick="showToast('跳转后台：/region/' + selectedBuilding.region + '/equipment?building=' + selectedBuilding.name)">后台查看台账 ↗</button>
+              </div>
+            </div>
+            <div class="floor-grid" id="floorPointsGrid"></div>
+          </section>
+        </div>
+
+        <!-- 视图 B：生命周期与配备缺口 -->
+        <div id="view-analytics" style="display:none; flex-direction:column; gap:14px;">
+          <div class="two-col">
+            <section class="panel-box">
+              <div class="panel-title">
+                <span>器材生命周期 6 态分布</span>
+                <span class="badge badge-neutral">共 392 台（不含已报废）</span>
+              </div>
+              <div class="bar-row"><span>待入库</span><div class="bar-track"><div class="bar-fill" style="width:5%; background:#64748b;"></div></div><span>6 台</span></div>
+              <div class="bar-row"><span>在库</span><div class="bar-track"><div class="bar-fill" style="width:14%; background:#38bdf8;"></div></div><span>23 台</span></div>
+              <div class="bar-row"><span>在用</span><div class="bar-track"><div class="bar-fill" style="width:88%; background:#22c55e;"></div></div><span>351 台</span></div>
+              <div class="bar-row"><span>维保中</span><div class="bar-track"><div class="bar-fill" style="width:6%; background:#f59e0b;"></div></div><span>9 台</span></div>
+              <div class="bar-row"><span>待报废</span><div class="bar-track"><div class="bar-fill" style="width:3%; background:#ef4444;"></div></div><span>3 台</span></div>
+              <div class="bar-row"><span>已报废(历史)</span><div class="bar-track"><div class="bar-fill" style="width:18%; background:#475569;"></div></div><span>41 台</span></div>
+            </section>
+
+            <section class="panel-box">
+              <div class="panel-title">
+                <span>点位配备缺口 Top 榜</span>
+                <button class="btn btn-primary" onclick="triggerPurchaseHitl()">✨ 一键拟采购申请</button>
+              </div>
+              <table class="table">
+                <thead>
+                  <tr><th>楼栋 / 点位</th><th>器材型号</th><th>应配 / 可用</th><th>缺口</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>1号楼 · 2F 配电间</td><td>MFZ/ABC4 干粉</td><td>6 / 3</td><td class="c-danger"><strong>-3</strong></td></tr>
+                  <tr><td>科研实验楼 · 1F 危化室</td><td>MT5 二氧化碳</td><td>4 / 2</td><td class="c-danger"><strong>-2</strong></td></tr>
+                  <tr><td>2号楼 · 3F 西侧楼梯间</td><td>MFZ/ABC4 干粉</td><td>4 / 3</td><td class="c-warn"><strong>-1</strong></td></tr>
+                </tbody>
+              </table>
+            </section>
+          </div>
+        </div>
+
+        <!-- 视图 C：设施停用与影响看板 -->
+        <div id="view-outage" style="display:none; flex-direction:column; gap:12px;">
+          <section class="panel-box">
+            <div class="panel-title">
+              <span>当前消防设施停用与受影响保护区域（脱敏投影）</span>
+              <span class="badge badge-info">实时同步自设施运行工作台</span>
+            </div>
+            <div class="outage-card">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>火灾自动报警系统 · 2号回路（计划停用执行中）</strong>
+                <span class="badge badge-warn">停用审批已通过 · 预计 17:30 恢复</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-2);">
+                影响区域：<strong>1号楼 3F 东侧教学区</strong> ｜ 临时措施：增配 2 名现场巡视员每 30 分钟巡查并配置备用手提灭火器 4 具。
+              </div>
+              <div style="display:flex; gap:8px; margin-top:4px;">
+                <button class="btn" onclick="askFromCockpit('请核对 1号楼火灾自动报警系统 2号回路停用期间的临时措施与复验要求')">✨ 问智能体核对合规要求</button>
+                <button class="btn" onclick="showToast('跳转后台：/region/east/facility-operations?stage=work')">后台查看审批与证据包 ↗</button>
+              </div>
+            </div>
+            <div class="outage-card" style="border-left-color: var(--warn);">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>室内消火栓给水系统 · 西区支管（待恢复确认）</strong>
+                <span class="badge badge-info">复验已提交 · 待安全员恢复确认</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-2);">
+                影响区域：<strong>2号楼 1F 南大厅</strong> ｜ 处置人员已上传试压复验记录，等待安全员执行职责分离（SoD）恢复确认。
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- 右侧：合并后的消防智能体副驾驶 -->
+      <aside class="copilot" id="copilot">
+        <div class="copilot-head">
+          <div class="copilot-title">
+            <span>🤖 消防智能体副驾驶</span>
+            <span class="badge badge-ok" id="copilotRoleBadge">RBAC·安全员</span>
+          </div>
+          <button class="btn btn-ghost" onclick="resetDemoChat()" style="padding:4px 8px;">新会话</button>
+        </div>
+
+        <!-- 已登录态容器 -->
+        <div id="copilotAuthView" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+          <div class="copilot-prompts">
+            <button class="chip" onclick="askFromCockpit('生成今日消防值班简报')">📋 今日值班简报</button>
+            <button class="chip" onclick="triggerPurchaseHitl()">🛒 按缺口起草采购申请</button>
+            <button class="chip" onclick="askFromCockpit('诊断 1号楼 超期风险并生成对比图表')">📊 1号楼风险图</button>
+          </div>
+
+          <div class="chat-stream" id="chatStream">
+            <div class="msg assistant">
+              <div class="bubble">
+                你好，张明。当前已按你的<strong>部门任职与楼栋范围</strong>接入实时台账。<br />
+                你可以直接提问，或点击左侧任意<strong>KPI 卡片 / 楼栋「AI 诊断」</strong>联动分析；涉及写入系统的操作会弹出人工确认卡片，批准后左侧大屏会自动同步刷新。
+              </div>
+            </div>
+          </div>
+
+          <form class="chat-input-box" onsubmit="handleUserSubmit(event)">
+            <input class="chat-input" id="chatInput" placeholder="输入问题，例如：1号楼有哪些超期器材？或：按缺口起草采购申请" />
+            <button class="btn btn-primary" type="submit">发送</button>
+          </form>
+        </div>
+
+        <!-- 未登录态容器（遵循 ADR-0017 匿名公开边界） -->
+        <div id="copilotGuestView" class="guest-gate" style="display:none;">
+          <div class="guest-icon">🔒</div>
+          <div style="font-weight:600; font-size:15px;">当前为大厅公开态势模式</div>
+          <div style="font-size:12px; color:var(--text-2); max-width:280px;">
+            左侧仅展示匿名脱敏后的公开消防态势数据。登录后即可启用消防智能体，按本人部门任职与楼栋权限进行台账诊断、图表分析与受控业务办理。
+          </div>
+          <button class="btn btn-primary" onclick="toggleAuth()">前往登录并启用智能体</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      region: 'all',
+      loggedIn: true,
+      selectedBuildingId: 'b1',
+      pendingPurchaseApproved: false,
+      buildings: [
+        {
+          id: 'b1', region: 'east', regionName: '东区', name: '1号楼', floors: 4,
+          risk: 'danger', riskLabel: '高风险', usable: 68, overdue: 6, gap: 3, progress: 64, outage: 1,
+          points: [
+            { floor: '3F', name: '3F 东侧走廊', model: 'MFZ/ABC4 干粉', status: 'danger', desc: '4 台超期未维保 · 停用影响区内' },
+            { floor: '2F', name: '2F 配电间', model: 'MFZ/ABC4 干粉', status: 'danger', desc: '配备缺口 3 台（应配 6 / 可用 3）' },
+            { floor: '2F', name: '2F 西侧楼梯间', model: 'MFZ/ABC4 干粉', status: 'warn', desc: '2 台临期（7 天内到期）' },
+            { floor: '1F', name: '1F 主入口大厅', model: '室内消火栓', status: 'ok', desc: '4 / 4 台可用 · 今日已巡检' }
+          ]
+        },
+        {
+          id: 'b2', region: 'east', regionName: '东区', name: '科研实验楼', floors: 5,
+          risk: 'warn', riskLabel: '中风险', usable: 74, overdue: 3, gap: 2, progress: 76, outage: 0,
+          points: [
+            { floor: '1F', name: '1F 危化品储藏室', model: 'MT5 二氧化碳', status: 'danger', desc: '配备缺口 2 台（应配 4 / 可用 2）' },
+            { floor: '3F', name: '3F 合成实验室', model: 'MFZ/ABC4 干粉', status: 'warn', desc: '3 台超期待处理' },
+            { floor: '2F', name: '2F 走廊东段', model: '应急照明与疏散指示', status: 'ok', desc: '全部在用正常' }
+          ]
+        },
+        {
+          id: 'b3', region: 'east', regionName: '东区', name: '行政综合楼', floors: 6,
+          risk: 'ok', riskLabel: '达标', usable: 62, overdue: 1, gap: 0, progress: 92, outage: 0,
+          points: [
+            { floor: '1F', name: '1F 接待大厅', model: 'MFZ/ABC4 干粉', status: 'ok', desc: '6 / 6 台可用 · 今日已巡检' },
+            { floor: '4F', name: '4F 档案室', model: '七氟丙烷灭火装置', status: 'warn', desc: '1 台临期预警' }
+          ]
+        },
+        {
+          id: 'b4', region: 'west', regionName: '西区', name: '2号楼', floors: 5,
+          risk: 'warn', riskLabel: '中风险', usable: 58, overdue: 3, gap: 1, progress: 72, outage: 1,
+          points: [
+            { floor: '1F', name: '1F 南大厅', model: '室内消火栓', status: 'warn', desc: '支管停用待恢复确认' },
+            { floor: '3F', name: '3F 西侧楼梯间', model: 'MFZ/ABC4 干粉', status: 'warn', desc: '配备缺口 1 台 · 超期 2 台' },
+            { floor: '2F', name: '2F 阅览区', model: 'MFZ/ABC4 干粉', status: 'ok', desc: '全部正常' }
+          ]
+        },
+        {
+          id: 'b5', region: 'west', regionName: '西区', name: '图书馆', floors: 4,
+          risk: 'ok', riskLabel: '达标', usable: 48, overdue: 1, gap: 0, progress: 88, outage: 0,
+          points: [
+            { floor: '2F', name: '2F 藏书区', model: '气体灭火系统', status: 'ok', desc: '状态正常 · 已巡检' },
+            { floor: '1F', name: '1F 借阅台', model: 'MFZ/ABC4 干粉', status: 'ok', desc: '状态正常 · 已巡检' }
+          ]
+        },
+        {
+          id: 'b6', region: 'west', regionName: '西区', name: '消防控制中心', floors: 2,
+          risk: 'ok', riskLabel: '达标', usable: 32, overdue: 0, gap: 0, progress: 100, outage: 0,
+          points: [
+            { floor: '1F', name: '1F 值班监控室', model: '火灾自动报警主机', status: 'ok', desc: '主机运行正常 · 巡检 100%' }
+          ]
+        }
+      ]
+    };
+
+    let selectedBuilding = state.buildings[0];
+
+    function renderRegions() {
+      const container = document.getElementById('regionContainer');
+      const groups = [
+        { key: 'east', title: '东区（教学与科研片区）' },
+        { key: 'west', title: '西区（生活与中枢片区）' }
+      ].filter(g => state.region === 'all' || state.region === g.key);
+
+      container.innerHTML = groups.map(g => {
+        const list = state.buildings.filter(b => b.region === g.key);
+        const totalOverdue = list.reduce((s, b) => s + b.overdue, 0);
+        const totalGap = list.reduce((s, b) => s + b.gap, 0);
+        return `
+          <section class="region-block">
+            <div class="region-header">
+              <div class="region-title">
+                <span>${g.title}</span>
+                <span class="badge badge-neutral">${list.length} 栋楼</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <span class="badge ${totalOverdue > 4 ? 'badge-danger' : 'badge-warn'}">超期 ${totalOverdue}</span>
+                <span class="badge ${totalGap > 0 ? 'badge-warn' : 'badge-ok'}">缺口 ${totalGap}</span>
+              </div>
+            </div>
+            <div class="building-grid">
+              ${list.map(b => `
+                <div class="building-card risk-${b.risk} ${b.id === state.selectedBuildingId ? 'selected' : ''}" onclick="selectBuilding('${b.id}')">
+                  <div class="b-top">
+                    <div>
+                      <div class="b-name">${b.name}</div>
+                      <div class="b-sub">${b.floors} 层 · 可用 ${b.usable} 台 ${b.outage ? '· 停用影响中' : ''}</div>
+                    </div>
+                    <span class="badge badge-${b.risk}">${b.riskLabel}</span>
+                  </div>
+                  <div class="b-metrics">
+                    <div class="b-metric-box"><span class="b-metric-num ${b.overdue ? 'c-danger' : 'c-ok'}">${b.overdue}</span>超期</div>
+                    <div class="b-metric-box"><span class="b-metric-num ${b.gap ? 'c-warn' : 'c-ok'}">${b.gap}</span>配备缺口</div>
+                    <div class="b-metric-box"><span class="b-metric-num">${b.progress}%</span>巡检</div>
+                  </div>
+                  <div class="progress-wrap">
+                    <div class="progress-bar"><div class="progress-fill" style="width:${b.progress}%"></div></div>
+                  </div>
+                  <div class="b-actions">
+                    <button class="mini-btn" onclick="event.stopPropagation(); selectBuilding('${b.id}')">楼层点位</button>
+                    <button class="mini-btn ai" onclick="event.stopPropagation(); diagnoseBuilding('${b.id}')">✨ AI 诊断</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `;
+      }).join('');
+    }
+
+    function renderFloorPanel() {
+      const b = state.buildings.find(x => x.id === state.selectedBuildingId) || state.buildings[0];
+      selectedBuilding = b;
+      document.getElementById('floorPanelTitle').textContent = `${b.name}（${b.regionName}）· 楼层与点位态势下钻`;
+      const badge = document.getElementById('floorPanelBadge');
+      badge.className = `badge badge-${b.risk}`;
+      badge.textContent = `${b.riskLabel} · 超期 ${b.overdue} / 缺口 ${b.gap}`;
+
+      const grid = document.getElementById('floorPointsGrid');
+      grid.innerHTML = b.points.map(p => `
+        <div class="point-card" onclick="askFromCockpit('请查询 ${b.name} ${p.name}（${p.model}）的器材明细并给出处置建议')">
+          <div class="point-head">
+            <span>${p.name}</span>
+            <span class="badge badge-${p.status}">${p.status === 'danger' ? '超期/缺口' : p.status === 'warn' ? '关注' : '正常'}</span>
+          </div>
+          <div class="point-meta">主力型号：${p.model}</div>
+          <div class="point-meta">${p.desc}</div>
+        </div>
+      `).join('');
+    }
+
+    function selectBuilding(id) {
+      state.selectedBuildingId = id;
+      renderRegions();
+      renderFloorPanel();
+    }
+
+    function setRegion(r, btn) {
+      state.region = r;
+      document.querySelectorAll('.pill-btn').forEach(el => el.classList.remove('active'));
+      btn.classList.add('active');
+      const first = state.buildings.find(b => r === 'all' || b.region === r);
+      if (first) state.selectedBuildingId = first.id;
+      renderRegions();
+      renderFloorPanel();
+    }
+
+    function switchView(view, btn) {
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      btn.classList.add('active');
+      ['matrix', 'analytics', 'outage'].forEach(v => {
+        document.getElementById('view-' + v).style.display = v === view ? 'flex' : 'none';
+      });
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.getAttribute('data-theme') === 'dark';
+      root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      document.getElementById('themeBtn').textContent = isDark ? '🌙 深色' : '☀️ 浅色';
+    }
+
+    function toggleCopilot() {
+      const ws = document.getElementById('workspace');
+      const collapsed = ws.classList.toggle('copilot-collapsed');
+      document.getElementById('copilotToggleBtn').textContent = collapsed ? '◧ 展开智能体' : '◧ 收起智能体';
+    }
+
+    function toggleAuth() {
+      state.loggedIn = !state.loggedIn;
+      document.getElementById('copilotAuthView').style.display = state.loggedIn ? 'flex' : 'none';
+      document.getElementById('copilotGuestView').style.display = state.loggedIn ? 'none' : 'flex';
+      document.getElementById('copilotRoleBadge').textContent = state.loggedIn ? 'RBAC·安全员' : '公开匿名态';
+      document.getElementById('copilotRoleBadge').className = state.loggedIn ? 'badge badge-ok' : 'badge badge-neutral';
+      document.getElementById('authToggleBtn').textContent = state.loggedIn
+        ? '👤 安全员·张明（点击切未登录态）'
+        : '🔓 当前未登录（点击模拟登录）';
+      showToast(state.loggedIn ? '已切换为「安全员·张明」指挥驾驶舱模式' : '已切换为「未登录大厅公开态」，智能体已按 ADR-0017 隔离');
+    }
+
+    function appendMessage(role, html) {
+      const stream = document.getElementById('chatStream');
+      const div = document.createElement('div');
+      div.className = `msg ${role}`;
+      div.innerHTML = html;
+      stream.appendChild(div);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function ensureCopilotOpen() {
+      if (!state.loggedIn) {
+        showToast('请先登录再使用消防智能体（可点击顶栏切换登录态体验）');
+        return false;
+      }
+      const ws = document.getElementById('workspace');
+      if (ws.classList.contains('copilot-collapsed')) toggleCopilot();
+      return true;
+    }
+
+    function diagnoseBuilding(id) {
+      selectBuilding(id);
+      const b = state.buildings.find(x => x.id === id);
+      askFromCockpit(`诊断 ${b.name} 的合规风险并生成分析图表`);
+    }
+
+    function askFromCockpit(text) {
+      if (!ensureCopilotOpen()) return;
+      appendMessage('user', `<div class="bubble">${text}</div>`);
+
+      setTimeout(() => {
+        if (text.includes('采购') || text.includes('缺口')) {
+          triggerPurchaseHitl(true);
+          return;
+        }
+        const isChart = text.includes('图表') || text.includes('诊断');
+        appendMessage('assistant', `
+          <details class="tool-trace">
+            <summary>已调用 2 个 MCP 工具（受部门任职 × 楼栋权限过滤）</summary>
+            <code>1. compliance_risk_report(building="${selectedBuilding.name}") -> 200 OK
+2. location_coverage(building="${selectedBuilding.name}") -> 200 OK</code>
+          </details>
+          <div class="bubble">
+            已完成 <strong>${selectedBuilding.name}</strong> 实时核查：<br />
+            • 超期器材 <strong>${selectedBuilding.overdue} 台</strong>，点位配备缺口 <strong>${selectedBuilding.gap} 台</strong>，今日巡检完成率 <strong>${selectedBuilding.progress}%</strong>。<br />
+            • 优先建议：先处理 3F 东侧走廊超期干粉灭火器送维保，并对 2F 配电间缺口发起补充采购申请。
+            <div class="deep-links">
+              ${isChart ? `<button class="link-chip" onclick="openAiCanvas()">📊 在左侧主区放大查看图表</button>` : ''}
+              <button class="link-chip" onclick="triggerPurchaseHitl()">🛒 按缺口起草采购申请</button>
+              <button class="link-chip" onclick="showToast('跳转后台：/region/${selectedBuilding.region}/equipment?building=${selectedBuilding.name}&riskLevel=over')">在后台查看台账 ↗</button>
+            </div>
+          </div>
+        `);
+        if (isChart) openAiCanvas();
+      }, 280);
+    }
+
+    function triggerPurchaseHitl(skipUserMsg) {
+      if (!ensureCopilotOpen()) return;
+      if (!skipUserMsg) {
+        appendMessage('user', `<div class="bubble">汇总 1号楼 2F 配电间配备缺口并帮我起草采购申请</div>`);
+      }
+      const cardId = 'hitl-' + Date.now();
+      setTimeout(() => {
+        appendMessage('assistant', `
+          <details class="tool-trace">
+            <summary>已校验配备缺口并拦截写操作（HITL 审批护栏）</summary>
+            <code>location_coverage(building="1号楼", floor="2F") -> 缺口 3 台 (MFZ/ABC4)
+interrupt_on: purchase_request_create (等待人工确认)</code>
+          </details>
+          <div class="hitl-card" id="${cardId}">
+            <div class="hitl-title">
+              <span>⚠️ 需要人工确认业务写入</span>
+              <span class="badge badge-warn">HITL 拦截</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-2);">以下操作将正式写入 ERP 采购申请表（来源标记为 AGENT），请核对参数：</div>
+            <div class="hitl-params">action: purchase_request_create
+target_location: 1号楼 · 2F 配电间
+model: 手提式干粉灭火器 MFZ/ABC4
+quantity: 3 台
+reason: 点位配备缺口补充</div>
+            <div class="hitl-actions">
+              <button class="btn btn-primary" onclick="resolveHitl('${cardId}', true)">✓ 同意执行并同步大屏</button>
+              <button class="btn" onclick="resolveHitl('${cardId}', false)">✕ 拒绝执行</button>
+            </div>
+          </div>
+        `);
+      }, 260);
+    }
+
+    function resolveHitl(cardId, approved) {
+      const card = document.getElementById(cardId);
+      if (!card) return;
+      const actions = card.querySelector('.hitl-actions');
+      if (approved) {
+        card.classList.add('approved');
+        actions.innerHTML = `<span class="badge badge-ok">✓ 已人工批准 · 单号 PR-2026-0108 已落库</span>`;
+        // 演示「智能体执行 → 左侧大屏自动刷新并高亮变化」
+        const kpi = document.getElementById('kpi-risk');
+        kpi.classList.remove('flash');
+        void kpi.offsetWidth;
+        kpi.classList.add('flash');
+        document.getElementById('syncTime').textContent = '刚刚联动刷新 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        appendMessage('assistant', `
+          <div class="bubble">
+            已创建采购申请 <strong>PR-2026-0108</strong>（1号楼 2F 配电间 · MFZ/ABC4 × 3 台），左侧态势看板已自动刷新同步。
+            <div class="deep-links">
+              <button class="link-chip" onclick="showToast('跳转后台：/region/east/purchase?stage=pending&keyword=PR-2026-0108')">前往后台审批 PR-2026-0108 ↗</button>
+            </div>
+          </div>
+        `);
+        showToast('采购申请 PR-2026-0108 已落库，左侧大屏已联动刷新');
+      } else {
+        card.classList.add('rejected');
+        actions.innerHTML = `<span class="badge badge-danger">✕ 已拒绝 · 未产生任何数据库写入</span>`;
+        showToast('已拒绝本次写操作，ERP 数据未发生变更');
+      }
+    }
+
+    function handleUserSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const val = input.value.trim();
+      if (!val) return;
+      input.value = '';
+      askFromCockpit(val);
+    }
+
+    function openAiCanvas() {
+      document.getElementById('aiCanvas').classList.add('open');
+    }
+    function closeAiCanvas() {
+      document.getElementById('aiCanvas').classList.remove('open');
+    }
+    function resetDemoChat() {
+      document.getElementById('chatStream').innerHTML = `
+        <div class="msg assistant">
+          <div class="bubble">已开启新会话。点击左侧任意 KPI 卡片、楼栋「AI 诊断」或上方快捷胶囊即可体验屏智联动。</div>
+        </div>
+      `;
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    renderRegions();
+    renderFloorPanel();
+  </script>
+</body>
+</html>
