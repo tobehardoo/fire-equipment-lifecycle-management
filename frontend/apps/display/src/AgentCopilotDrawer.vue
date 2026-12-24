@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { isInternalAgentNarration, shouldSendOnEnter } from "./agent/chat/chatState";
+import {
+  describeToolActivity,
+  isInternalAgentNarration,
+  shouldSendOnEnter,
+} from "./agent/chat/chatState";
 import InterruptPanel, { type InterruptData } from "./agent/components/InterruptPanel.vue";
 import MarkdownContent from "./agent/components/MarkdownContent.vue";
 import MessageArtifacts from "./agent/components/MessageArtifacts.vue";
@@ -29,12 +33,15 @@ const draft = ref("");
 const isComposing = ref(false);
 
 const isAdmin = computed(() => props.runtime.currentUser.value?.platformAdmin === true);
-const isBusy = computed(() => store.isStreaming || store.isResuming);
+const isRunning = computed(() => props.runtime.hasActiveChat.value);
 const interrupt = computed(() => store.interrupt as InterruptData | null);
+const queued = computed(() => props.runtime.queuedMessages.value);
+const queuePaused = computed(() => props.runtime.queuePaused.value);
+const liveActivity = computed(() => props.runtime.liveActivity.value);
+
 const visibleMessages = computed(() =>
   store.messages.filter((m) => {
     if (m.role === "assistant" && isInternalAgentNarration(m.content)) return false;
-    if (!showDetails.value && m.role === "tool") return false;
     return true;
   }),
 );
@@ -59,14 +66,24 @@ async function handleResume(payload: unknown) {
 
 function sendDraft(text?: string) {
   const value = (text ?? draft.value).trim();
-  if (!value || isBusy.value || interrupt.value) return;
+  if (!value) return;
   if (!text) draft.value = "";
+  if (interrupt.value && !isRunning.value) {
+    void props.runtime.discardInterruptAndSend(value);
+    return;
+  }
   void props.runtime.send(value);
+}
+
+function editQueuedItem(id: string) {
+  const text = props.runtime.editQueued(id);
+  if (text) draft.value = text;
 }
 
 function handleKeydown(event: KeyboardEvent) {
   if (!shouldSendOnEnter(event, isComposing.value)) return;
   event.preventDefault();
+  if (!draft.value.trim()) return;
   sendDraft();
 }
 </script>
@@ -78,7 +95,7 @@ function handleKeydown(event: KeyboardEvent) {
     aria-label="消防智能助手"
     :aria-hidden="!props.open"
   >
-    <!-- 极简顶栏：会话 + 新对话 + 宽屏切换 + 更多(管理) + 收起 -->
+    <!-- 极简顶栏 -->
     <header class="drawer-head">
       <div class="head-left">
         <button
@@ -92,7 +109,10 @@ function handleKeydown(event: KeyboardEvent) {
             <polyline points="6 9 12 15 18 9" />
           </svg>
         </button>
-        <span v-if="isBusy" class="busy-badge">分析中</span>
+        <span v-if="liveActivity" class="activity-pill" role="status">
+          <i v-if="isRunning" class="spinner-dot" aria-hidden="true" />
+          <span>{{ liveActivity }}</span>
+        </span>
       </div>
 
       <div class="head-actions">
@@ -179,7 +199,7 @@ function handleKeydown(event: KeyboardEvent) {
     </div>
 
     <template v-else>
-      <!-- 文档流对话区：AI 回复去外框，表格独立滚动 -->
+      <!-- 文档流对话区：默认用极简活动时间线替代 raw JSON 工具卡片 -->
       <div ref="streamRef" class="chat-stream" aria-live="polite">
         <div v-if="visibleMessages.length === 0 && !interrupt" class="empty-stage">
           <p class="empty-title">消防智能助手</p>
@@ -200,27 +220,68 @@ function handleKeydown(event: KeyboardEvent) {
             <div class="user-pill">{{ msg.content }}</div>
           </template>
 
+          <!-- 极简活动时间线（Codex / Antigravity 风格）：默认仅展示自然语言动作与状态点 -->
           <template v-else-if="msg.role === 'tool' || msg.role === 'delegation'">
-            <details class="tool-card" :open="msg.role === 'delegation' && Boolean(msg.result || msg.visualization || msg.report)">
-              <summary>
-                <span>{{ msg.toolName || msg.source || "工具调用" }}</span>
-                <span class="tool-state">{{ msg.toolStatus === "calling" ? "运行中" : msg.toolStatus === "failed" ? "失败" : "完成" }}</span>
+            <details class="activity-row" :class="msg.toolStatus || 'done'" :open="showDetails && Boolean(msg.args)">
+              <summary class="activity-summary">
+                <i
+                  class="activity-dot"
+                  :class="{
+                    running: msg.toolStatus === 'calling' || msg.toolStatus === 'pending',
+                    failed: msg.toolStatus === 'failed',
+                    done: msg.toolStatus === 'done',
+                  }"
+                  aria-hidden="true"
+                />
+                <span class="activity-text">
+                  {{ describeToolActivity(msg.toolName, msg.toolStatus, msg.subagentName) }}
+                </span>
+                <span v-if="msg.turnState" class="turn-tag">
+                  {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
+                </span>
+                <button
+                  v-if="msg.deliveryStatus === 'retryable'"
+                  type="button"
+                  class="inline-retry"
+                  @click.prevent="runtime.retryTask(msg)"
+                >重试</button>
               </summary>
-              <pre v-if="msg.args" class="tool-pre">{{ msg.args }}</pre>
-              <div v-if="msg.result" class="tool-result">
-                <MarkdownContent :content="msg.result" />
+
+              <!-- 仅在点击展开或管理员开启「显示工具调用过程」时呈现原始细节 -->
+              <div class="activity-detail">
+                <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
+                <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
+                <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
+                  <MarkdownContent :content="msg.result" />
+                </div>
+                <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
               </div>
-              <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
             </details>
+            <!-- 异步任务完成后产物直接平铺可见，无需再手动展开 -->
+            <div
+              v-if="msg.role === 'delegation' && (msg.visualization || msg.report) && !showDetails"
+              class="artifact-inline"
+            >
+              <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+            </div>
           </template>
 
           <template v-else>
             <div class="assistant-doc">
               <MarkdownContent v-if="msg.content" :content="msg.content" />
               <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+              <div v-if="msg.turnState" class="turn-state-line">
+                {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
+              </div>
             </div>
           </template>
         </article>
+
+        <!-- 实时活动提示行 -->
+        <div v-if="isRunning" class="live-line" role="status">
+          <i class="spinner-dot" aria-hidden="true" />
+          <span>{{ liveActivity || "正在处理…" }}</span>
+        </div>
 
         <InterruptPanel
           v-if="interrupt"
@@ -232,25 +293,91 @@ function handleKeydown(event: KeyboardEvent) {
         <p v-if="store.error" class="chat-error" role="alert">{{ store.error }}</p>
       </div>
 
-      <!-- 一体化底部输入区 -->
+      <!-- 一体化底部输入区：排队托盘 + Codex/Antigravity 动态发送/停止按钮 -->
       <footer class="drawer-footer">
+        <!-- 排队托盘 -->
+        <div v-if="queued.length > 0" class="queue-tray" aria-label="待发送消息队列">
+          <div class="queue-head">
+            <span>{{ queuePaused ? `队列已暂停（${queued.length}）` : `排队中（${queued.length}）` }}</span>
+            <button v-if="queuePaused && !isRunning" type="button" class="queue-resume" @click="runtime.resumeQueue()">
+              继续发送
+            </button>
+          </div>
+          <div v-for="(item, idx) in queued" :key="item.id" class="queue-item">
+            <div class="queue-order">
+              <span class="queue-index">{{ idx + 1 }}</span>
+              <button type="button" class="q-icon" title="上移" :disabled="idx === 0" @click="runtime.moveQueued(item.id, -1)">↑</button>
+              <button type="button" class="q-icon" title="下移" :disabled="idx === queued.length - 1" @click="runtime.moveQueued(item.id, 1)">↓</button>
+            </div>
+            <span class="queue-text">{{ item.content }}</span>
+            <div class="queue-actions">
+              <button type="button" class="q-btn accent" @click="runtime.sendQueuedNow(item.id)">立即发送</button>
+              <button type="button" class="q-btn" @click="editQueuedItem(item.id)">编辑</button>
+              <button type="button" class="q-btn" @click="runtime.removeQueued(item.id)">移除</button>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="interrupt && !isRunning && draft.trim()" class="interrupt-hint">
+          <span>当前有待确认操作，直接发送将放弃上一操作并开启新回合。</span>
+        </div>
+
         <div class="composer">
           <textarea
             v-model="draft"
             rows="2"
             class="composer-input"
-            placeholder="输入查询或业务指令，Enter 发送，Shift+Enter 换行…"
-            :disabled="isBusy || Boolean(interrupt)"
+            :placeholder="isRunning ? '输入新指令可加入排队…' : '输入查询或业务指令，Enter 发送，Shift+Enter 换行…'"
             @compositionstart="isComposing = true"
             @compositionend="isComposing = false"
             @keydown="handleKeydown"
           />
-          <button
-            type="button"
-            class="composer-send"
-            :disabled="!draft.trim() || isBusy || Boolean(interrupt)"
-            @click="sendDraft()"
-          >发送</button>
+
+          <div class="composer-controls">
+            <!-- 执行中且输入框有文字：左侧额外显示轻量「■ 停止」按钮 -->
+            <button
+              v-if="isRunning && draft.trim()"
+              type="button"
+              class="round-btn stop-btn subtle"
+              title="停止当前任务"
+              aria-label="停止当前任务"
+              @click="runtime.stop('stopped')"
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="8" height="8" rx="1.6" />
+              </svg>
+            </button>
+
+            <!-- 执行中且输入框为空：主按钮变为「■ 停止」 -->
+            <button
+              v-if="isRunning && !draft.trim()"
+              type="button"
+              class="round-btn stop-btn"
+              title="停止当前任务"
+              aria-label="停止当前任务"
+              @click="runtime.stop('stopped')"
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="8" height="8" rx="1.6" />
+              </svg>
+            </button>
+
+            <!-- 空闲态或输入中：主按钮为「↑ 发送 / 加入队列」 -->
+            <button
+              v-else
+              type="button"
+              class="round-btn send-btn"
+              :title="isRunning ? '加入排队' : interrupt ? '放弃待确认并发送' : '发送'"
+              :aria-label="isRunning ? '加入排队' : interrupt ? '放弃待确认并发送' : '发送'"
+              :disabled="!draft.trim()"
+              @click="sendDraft()"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+            </button>
+          </div>
         </div>
       </footer>
     </template>
@@ -277,14 +404,8 @@ function handleKeydown(event: KeyboardEvent) {
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.22s ease;
   overflow: hidden;
 }
-.copilot-drawer.open {
-  transform: translateX(0);
-  opacity: 1;
-  pointer-events: auto;
-}
-.copilot-drawer.wide {
-  width: min(780px, calc(100vw - 32px));
-}
+.copilot-drawer.open { transform: translateX(0); opacity: 1; pointer-events: auto; }
+.copilot-drawer.wide { width: min(780px, calc(100vw - 32px)); }
 
 .drawer-head {
   height: 48px;
@@ -296,11 +417,7 @@ function handleKeydown(event: KeyboardEvent) {
   gap: 8px;
   flex-shrink: 0;
 }
-.head-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .session-trigger {
   border: 0;
   background: transparent;
@@ -313,23 +430,36 @@ function handleKeydown(event: KeyboardEvent) {
   padding: 4px 7px;
   border-radius: 6px;
   cursor: pointer;
+  flex-shrink: 0;
 }
-.session-trigger:hover,
-.session-trigger.active {
-  background: var(--surface-2);
-}
-.busy-badge {
+.session-trigger:hover, .session-trigger.active { background: var(--surface-2); }
+
+.activity-pill {
   font-size: 11px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-}
-.head-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.6px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.head-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .icon-btn {
   border: 0;
   background: transparent;
@@ -341,20 +471,11 @@ function handleKeydown(event: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: background 0.15s, color 0.15s;
 }
-.icon-btn:hover,
-.icon-btn.active {
-  background: var(--surface-2);
-  color: var(--text-1);
-}
-.icon-btn.icon-only {
-  padding: 6px;
-}
+.icon-btn:hover, .icon-btn.active { background: var(--surface-2); color: var(--text-1); }
+.icon-btn.icon-only { padding: 6px; }
 
-.more-wrap {
-  position: relative;
-}
+.more-wrap { position: relative; }
 .more-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -379,9 +500,7 @@ function handleKeydown(event: KeyboardEvent) {
   font-size: 12px;
   cursor: pointer;
 }
-.more-menu button:hover {
-  background: var(--surface-2);
-}
+.more-menu button:hover { background: var(--surface-2); }
 
 .session-dropdown {
   max-height: 190px;
@@ -403,17 +522,9 @@ function handleKeydown(event: KeyboardEvent) {
   font-size: 12.5px;
   cursor: pointer;
 }
-.session-item:hover,
-.session-item.current {
-  background: var(--surface-solid);
-  color: var(--text-1);
-}
+.session-item:hover, .session-item.current { background: var(--surface-solid); color: var(--text-1); }
 
-.settings-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-}
+.settings-body { flex: 1; overflow-y: auto; padding: 16px; }
 
 .chat-stream {
   flex: 1;
@@ -421,14 +532,11 @@ function handleKeydown(event: KeyboardEvent) {
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   scrollbar-width: thin;
 }
 .chat-stream::-webkit-scrollbar { width: 6px; }
-.chat-stream::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 999px;
-}
+.chat-stream::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
 
 .empty-stage {
   margin: auto 0;
@@ -438,18 +546,8 @@ function handleKeydown(event: KeyboardEvent) {
   gap: 12px;
   padding: 24px 0;
 }
-.empty-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-.empty-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
+.empty-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-1); }
+.empty-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .prompt-chip {
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -459,24 +557,11 @@ function handleKeydown(event: KeyboardEvent) {
   font-size: 12px;
   cursor: pointer;
 }
-.prompt-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-1);
-}
-.empty-note {
-  margin: 8px 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text-3);
-}
+.prompt-chip:hover { border-color: var(--border-strong); color: var(--text-1); }
+.empty-note { margin: 8px 0; text-align: center; font-size: 12px; color: var(--text-3); }
 
-.msg-block {
-  display: flex;
-  flex-direction: column;
-}
-.msg-block.role-user {
-  align-items: flex-end;
-}
+.msg-block { display: flex; flex-direction: column; }
+.msg-block.role-user { align-items: flex-end; margin-top: 6px; }
 .user-pill {
   max-width: 82%;
   padding: 8px 13px;
@@ -487,42 +572,91 @@ function handleKeydown(event: KeyboardEvent) {
   line-height: 1.55;
   word-break: break-word;
 }
-/* 文档流排版：去掉多余外框，最大化阅读宽度 */
-.assistant-doc {
-  width: 100%;
-  padding: 2px 0 8px;
-  border-bottom: 1px solid var(--border);
-}
-.msg-block:last-of-type .assistant-doc {
-  border-bottom: 0;
-}
 
-.tool-card {
-  width: 100%;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 11px;
-  font-size: 12px;
-}
-.tool-card summary {
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
+/* 极简活动时间线 */
+.activity-row {
+  padding: 2px 0;
+  font-size: 12.5px;
   color: var(--text-2);
 }
-.tool-state { color: var(--accent); }
+.activity-summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.activity-summary::-webkit-details-marker { display: none; }
+.activity-summary:hover { background: var(--surface-2); color: var(--text-1); }
+
+.activity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex-shrink: 0;
+}
+.activity-dot.done { background: var(--c-ok); }
+.activity-dot.failed { background: var(--c-danger); }
+@keyframes pulseDot { 50% { opacity: 0.35; } }
+.activity-dot.running {
+  background: var(--accent);
+  animation: pulseDot 1.1s ease-in-out infinite;
+}
+.activity-text { line-height: 1.4; }
+.turn-tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.inline-retry {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.activity-detail {
+  margin: 6px 0 4px 15px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.detail-meta { font-size: 11px; color: var(--text-3); }
 .tool-pre {
-  margin: 6px 0 0;
+  margin: 0;
   font-size: 11px;
   color: var(--text-2);
   white-space: pre-wrap;
   overflow-x: auto;
 }
-.tool-result {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+.tool-result { font-size: 12.5px; }
+.artifact-inline { margin-top: 4px; }
+
+.assistant-doc {
+  width: 100%;
+  padding: 2px 0 8px;
+}
+.turn-state-line {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.live-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  padding: 2px 4px;
 }
 
 .chat-error {
@@ -534,24 +668,105 @@ function handleKeydown(event: KeyboardEvent) {
   font-size: 12.5px;
 }
 
+/* 底部排队托盘 + 输入框 */
 .drawer-footer {
-  padding: 12px 16px 14px;
+  padding: 10px 14px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface-solid);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   flex-shrink: 0;
 }
+.queue-tray {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.queue-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.queue-resume {
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+}
+.queue-order { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.queue-index { font-size: 11px; color: var(--text-3); min-width: 14px; text-align: center; }
+.q-icon {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0 3px;
+  font-size: 11px;
+}
+.q-icon:disabled { opacity: 0.3; cursor: not-allowed; }
+.queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+.queue-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.q-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.q-btn:hover { border-color: var(--border-strong); color: var(--text-1); }
+.q-btn.accent {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.interrupt-hint {
+  font-size: 11.5px;
+  color: var(--c-warn);
+  padding: 0 4px;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   padding: 8px 10px 8px 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface-2);
 }
-.composer:focus-within {
-  border-color: var(--accent);
-}
+.composer:focus-within { border-color: var(--accent); }
 .composer-input {
   flex: 1;
   border: 0;
@@ -565,19 +780,39 @@ function handleKeydown(event: KeyboardEvent) {
   max-height: 120px;
 }
 .composer-input::placeholder { color: var(--text-3); }
-.composer-send {
-  border: 0;
-  background: var(--accent);
-  color: #fff;
-  padding: 6px 14px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
+
+.composer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
-.composer-send:disabled {
-  opacity: 0.45;
+.round-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+}
+.round-btn:active { transform: scale(0.94); }
+.send-btn {
+  background: var(--accent);
+  color: #fff;
+}
+.send-btn:disabled {
+  opacity: 0.35;
   cursor: not-allowed;
+}
+.stop-btn {
+  background: var(--text-1);
+  color: var(--surface-solid);
+}
+.stop-btn.subtle {
+  background: var(--surface-solid);
+  color: var(--text-1);
+  border: 1px solid var(--border-strong);
 }
 </style>

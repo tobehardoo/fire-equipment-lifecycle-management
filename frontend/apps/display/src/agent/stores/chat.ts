@@ -23,6 +23,7 @@ export interface ChatMessage {
   deliveryStatus?: "pending" | "delivered" | "retryable";
   visualization?: Visualization;
   report?: ReportArtifact;
+  turnState?: "stopped" | "interrupted";
 }
 
 const DELEGATION_TOOLS = ["task", "start_async_task"];
@@ -175,6 +176,22 @@ export const useChatStore = defineStore("chat", () => {
     isStreaming.value = false;
   }
 
+  /** 在当前回合末尾标注「已停止」或「已打断」，保留已生成的部分内容作为上下文。 */
+  function markTurnState(state: "stopped" | "interrupted"): void {
+    for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+      const msg = messages.value[i];
+      if (msg.role === "assistant" || msg.role === "tool" || msg.role === "delegation") {
+        msg.turnState = state;
+        if (msg.toolStatus === "calling" || msg.toolStatus === "pending") {
+          msg.toolStatus = "failed";
+        }
+        return;
+      }
+      if (msg.role === "user") break;
+    }
+    messages.value.push({ id: nextId("assistant"), role: "assistant", content: "", turnState: state });
+  }
+
   function restore(list: ChatMessage[], restoredInterrupt: Record<string, unknown> | null = null): void {
     messages.value = list;
     finishPendingTools("pending");
@@ -200,5 +217,6 @@ export const useChatStore = defineStore("chat", () => {
     fail,
     reset,
     restore,
+    markTurnState,
   };
 });

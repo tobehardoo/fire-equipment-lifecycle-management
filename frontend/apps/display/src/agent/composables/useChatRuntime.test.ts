@@ -131,18 +131,61 @@ describe("会话运行时", () => {
     vi.useRealTimers();
   });
 
-  it("请求发出即锁定发送和会话切换，直到 SSE 请求结束", async () => {
-    const stream = deferred<void>();
-    vi.mocked(api.streamChat).mockReturnValue(stream.promise);
+  it("请求发出后锁定会话切换，新消息自动进入排队并在前序完成后发送", async () => {
+    const firstStream = deferred<void>();
+    const queuedStream = deferred<void>();
+    vi.mocked(api.streamChat)
+      .mockReturnValueOnce(firstStream.promise)
+      .mockReturnValueOnce(queuedStream.promise);
     const first = runtime.send("第一次发送");
     expect(runtime.isBusy.value).toBe(true);
-    await runtime.send("重复发送");
+    await runtime.send("排队消息");
     await runtime.selectSession("other");
     expect(api.streamChat).toHaveBeenCalledOnce();
+    expect(runtime.queuedMessages.value.map((q) => q.content)).toEqual(["排队消息"]);
     expect(api.getSessionMessages).not.toHaveBeenCalled();
-    stream.resolve(undefined);
+    queuedStream.resolve(undefined);
+    firstStream.resolve(undefined);
     await first;
+    expect(api.streamChat).toHaveBeenCalledTimes(2);
+    expect(runtime.queuedMessages.value).toEqual([]);
     expect(runtime.isBusy.value).toBe(false);
+  });
+
+  it("支持队列排序、停止暂停队列、立即发送打断与放弃挂起审批", async () => {
+    const firstStream = deferred<void>();
+    vi.mocked(api.streamChat)
+      .mockReturnValueOnce(firstStream.promise)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined);
+
+    const first = runtime.send("任务一");
+    await runtime.send("任务二");
+    await runtime.send("任务三");
+    const secondId = runtime.queuedMessages.value[0].id;
+    runtime.moveQueued(secondId, 1);
+    expect(runtime.queuedMessages.value.map((q) => q.content)).toEqual(["任务三", "任务二"]);
+
+    // 点停止：标注已停止并暂停队列
+    runtime.stop("stopped");
+    expect(runtime.queuePaused.value).toBe(true);
+    expect(store.messages.at(-1)?.turnState).toBe("stopped");
+    firstStream.resolve(undefined);
+    await first;
+    expect(api.streamChat).toHaveBeenCalledOnce();
+
+    // 队列项立即发送：执行任务三并在其完成后自动顺延执行剩余队列项（任务二）
+    const thirdId = runtime.queuedMessages.value[0].id;
+    await runtime.sendQueuedNow(thirdId);
+    expect(api.streamChat).toHaveBeenCalledTimes(3);
+    expect(runtime.queuedMessages.value).toEqual([]);
+
+    // HITL 挂起时放弃并发送新指令
+    store.interrupt = { interrupt_id: "i-pending", interrupt_type: "hitl_approval" };
+    await runtime.discardInterruptAndSend("改为查询台账");
+    expect(store.interrupt).toBeNull();
+    expect(store.messages.some((m) => m.content === "已放弃上一待确认操作。")).toBe(true);
+    expect(api.streamChat).toHaveBeenCalledTimes(4);
   });
 
   it("多次选择时只提交最后选中的会话和中断", async () => {

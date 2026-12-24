@@ -3,8 +3,16 @@ import { HttpError } from "@shared/src/http";
 import type { SseHandlers } from "../chat/sse";
 import { extractAsyncTaskId, pollAsyncTask, type PollHandle } from "../chat/asyncTask";
 import { normalizeReport, normalizeVisualization } from "../chat/artifacts";
+import { describeToolActivity } from "../chat/chatState";
 import { useChatStore, type ChatMessage } from "../stores/chat";
 import * as api from "../api/chat";
+
+export interface QueuedMessage {
+  id: string;
+  content: string;
+}
+
+let queueSeq = 0;
 
 const THREAD_KEY = "fire-safety.current-thread-id";
 
@@ -54,9 +62,30 @@ export function useChatRuntime() {
   const isSending = ref(false);
   const isOpening = ref(false);
   const isManagingSession = ref(false);
+  const queuedMessages = ref<QueuedMessage[]>([]);
+  const queuePaused = ref(false);
   const hasActiveChat = computed(() => isSending.value || store.isResuming);
   const isBusy = computed(() => isChecking.value || isOpening.value || isManagingSession.value || hasActiveChat.value);
+  const liveActivity = computed(() => {
+    if (store.isResuming) return "正在继续执行原任务…";
+    if (!hasActiveChat.value) {
+      if (queuePaused.value && queuedMessages.value.length > 0) {
+        return `队列已暂停（${queuedMessages.value.length} 条待发送）`;
+      }
+      return "";
+    }
+    for (let i = store.messages.length - 1; i >= 0; i -= 1) {
+      const m = store.messages[i];
+      if ((m.role === "tool" || m.role === "delegation") && (m.toolStatus === "calling" || m.toolStatus === "pending")) {
+        return `${describeToolActivity(m.toolName, m.toolStatus, m.subagentName)}…`;
+      }
+      if (m.role === "user") break;
+    }
+    return store.isStreaming ? "正在整理回复…" : "正在分析需求…";
+  });
   const controller = new AbortController();
+  let turnAbort: AbortController | null = null;
+  let turnSeq = 0;
   const pollers = new Map<string, PollHandle>();
   let navigationRequest = 0;
   let listRequest = 0;
@@ -74,6 +103,11 @@ export function useChatRuntime() {
   function clearSession() {
     navigationRequest += 1;
     listRequest += 1;
+    turnSeq += 1;
+    turnAbort?.abort();
+    turnAbort = null;
+    queuedMessages.value = [];
+    queuePaused.value = false;
     stopPolling();
     currentUser.value = null;
     threadId.value = null;
@@ -127,9 +161,13 @@ export function useChatRuntime() {
     pollers.set(taskId, handle);
   }
 
-  function handlers(): SseHandlers & { onStarted?: () => void } {
+  function handlers(runId?: number, signal?: AbortSignal): SseHandlers & { onStarted?: () => void } {
     const user = currentUser.value;
-    const active = () => !controller.signal.aborted && currentUser.value === user;
+    const active = () =>
+      !controller.signal.aborted
+      && !signal?.aborted
+      && (runId === undefined || runId === turnSeq)
+      && currentUser.value === user;
     return {
       onStarted: () => {
         if (active()) store.isStreaming = true;
@@ -245,11 +283,106 @@ export function useChatRuntime() {
     }
   }
 
+  function enqueue(content: string) {
+    const cleaned = content.trim();
+    if (!cleaned) return;
+    queueSeq += 1;
+    queuedMessages.value.push({ id: `q-${Date.now().toString(36)}-${queueSeq}`, content: cleaned });
+  }
+
+  function moveQueued(id: string, delta: -1 | 1) {
+    const idx = queuedMessages.value.findIndex((item) => item.id === id);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= queuedMessages.value.length) return;
+    const next = [...queuedMessages.value];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    queuedMessages.value = next;
+  }
+
+  function removeQueued(id: string) {
+    queuedMessages.value = queuedMessages.value.filter((item) => item.id !== id);
+    if (queuedMessages.value.length === 0) queuePaused.value = false;
+  }
+
+  function editQueued(id: string): string {
+    const item = queuedMessages.value.find((entry) => entry.id === id);
+    if (!item) return "";
+    removeQueued(id);
+    return item.content;
+  }
+
+  function stop(reason: "stopped" | "interrupted" = "stopped") {
+    if (!hasActiveChat.value && !turnAbort) return;
+    turnSeq += 1;
+    turnAbort?.abort();
+    turnAbort = null;
+    isSending.value = false;
+    store.isStreaming = false;
+    store.isResuming = false;
+    store.markTurnState(reason);
+    if (reason === "stopped" && queuedMessages.value.length > 0) {
+      queuePaused.value = true;
+    }
+  }
+
+  async function drainNextIfReady() {
+    if (queuePaused.value || isBusy.value || store.interrupt || queuedMessages.value.length === 0) return;
+    const next = queuedMessages.value.shift();
+    if (!next) return;
+    await send(next.content);
+  }
+
+  function resumeQueue() {
+    queuePaused.value = false;
+    void drainNextIfReady();
+  }
+
+  async function sendQueuedNow(id: string) {
+    const item = queuedMessages.value.find((entry) => entry.id === id);
+    if (!item) return;
+    queuedMessages.value = queuedMessages.value.filter((entry) => entry.id !== id);
+    queuePaused.value = false;
+    if (hasActiveChat.value) {
+      stop("interrupted");
+    }
+    if (store.interrupt) {
+      await discardInterruptAndSend(item.content);
+      return;
+    }
+    await send(item.content);
+  }
+
+  async function discardInterruptAndSend(content: string) {
+    const cleaned = content.trim();
+    if (!cleaned) return;
+    store.interrupt = null;
+    store.messages.push({
+      id: `notice-${Date.now().toString(36)}`,
+      role: "assistant",
+      content: "已放弃上一待确认操作。",
+    });
+    await send(cleaned);
+  }
+
   async function send(content: string) {
     const user = currentUser.value;
     const thread = threadId.value;
     const message = content.trim();
-    if (!user || !thread || isBusy.value || store.interrupt || !message) return;
+    if (!user || !thread || !message) return;
+    // 执行中自动进入队列，不丢消息也不阻塞用户输入。
+    if (isBusy.value) {
+      enqueue(message);
+      return;
+    }
+    if (store.interrupt) return;
+
+    const myTurn = ++turnSeq;
+    const localAbort = new AbortController();
+    turnAbort = localAbort;
+    const onParentAbort = () => localAbort.abort();
+    controller.signal.addEventListener("abort", onParentAbort, { once: true });
+
     isSending.value = true;
     store.addUserMessage(message, user.username);
     store.error = "";
@@ -260,18 +393,23 @@ export function useChatRuntime() {
           userId: user.userId,
           username: user.username,
           threadId: thread,
-          signal: controller.signal,
+          signal: localAbort.signal,
         },
-        handlers(),
+        handlers(myTurn, localAbort.signal),
       );
     } catch (error) {
-      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+      if (myTurn === turnSeq && currentUser.value === user && !localAbort.signal.aborted && !expireSession(error)) {
         store.fail(error instanceof Error ? error.message : "请求失败");
       }
     } finally {
-      isSending.value = false;
-      store.isStreaming = false;
-      await refreshSessionList();
+      controller.signal.removeEventListener("abort", onParentAbort);
+      if (myTurn === turnSeq) {
+        turnAbort = null;
+        isSending.value = false;
+        store.isStreaming = false;
+        await refreshSessionList();
+        await drainNextIfReady();
+      }
     }
   }
 
@@ -286,6 +424,11 @@ export function useChatRuntime() {
     store.interrupt = null;
     store.isResuming = true;
     store.error = "";
+    const myTurn = ++turnSeq;
+    const localAbort = new AbortController();
+    turnAbort = localAbort;
+    const onParentAbort = () => localAbort.abort();
+    controller.signal.addEventListener("abort", onParentAbort, { once: true });
     try {
       await api.resumeChat(
         {
@@ -293,12 +436,12 @@ export function useChatRuntime() {
           userId: user.userId,
           username: user.username,
           resume: resumePayload,
-          signal: controller.signal,
+          signal: localAbort.signal,
         },
-        handlers(),
+        handlers(myTurn, localAbort.signal),
       );
     } catch (error) {
-      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+      if (myTurn === turnSeq && currentUser.value === user && !localAbort.signal.aborted && !expireSession(error)) {
         // 先向服务端核对最新会话状态，避免后端已提交状态转移时重新展示过期审批卡片。
         try {
           const refreshed = await api.getSessionMessages(user.userId, thread, controller.signal);
@@ -311,9 +454,14 @@ export function useChatRuntime() {
         store.fail(error instanceof Error ? error.message : "恢复失败");
       }
     } finally {
-      store.isStreaming = false;
-      store.isResuming = false;
-      await refreshSessionList();
+      controller.signal.removeEventListener("abort", onParentAbort);
+      if (myTurn === turnSeq) {
+        turnAbort = null;
+        store.isStreaming = false;
+        store.isResuming = false;
+        await refreshSessionList();
+        await drainNextIfReady();
+      }
     }
   }
 
@@ -417,11 +565,22 @@ export function useChatRuntime() {
     currentUser,
     threadId,
     sessions,
+    queuedMessages,
+    queuePaused,
+    liveActivity,
     isChecking,
     isBusy,
     hasActiveChat,
     bootstrap,
     send,
+    stop,
+    enqueue,
+    moveQueued,
+    removeQueued,
+    editQueued,
+    sendQueuedNow,
+    resumeQueue,
+    discardInterruptAndSend,
     resume,
     selectSession,
     newSession,
