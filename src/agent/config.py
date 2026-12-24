@@ -63,10 +63,9 @@ MAIN_AGENT_TOOL_RUN_LIMIT = 50
 SUBAGENT_MODEL_RUN_LIMIT = 50
 SUBAGENT_TOOL_RUN_LIMIT = 50
 ASYNC_SUBAGENT_MODEL_RUN_LIMIT = 50
-# 采购分析通常要先确认图表 Schema、检索多组订单再生成交付物；16 次工具调用仍可能
-# 在“查询 + 图表 + Markdown 报告”的完整流程中提前终止。提高到 32 只扩大单次运行预算，
-# 不改变每次新询问重新计数的语义，也继续保留循环保护。
-ASYNC_SUBAGENT_TOOL_RUN_LIMIT = 32
+# 合规值班简报通常需盘点台账、到期/超期、巡检履历、配备缺口、设施停用与风险汇总，
+# 32 次工具调用易在收尾前提前截断；与主 Agent/同步子 Agent 对齐为 50，仍保留循环保护。
+ASYNC_SUBAGENT_TOOL_RUN_LIMIT = 50
 # 显式高于模型/工具限额之和，确保由中间件 exit_behavior="end" 优雅收尾而非触发 GraphRecursionError。
 GRAPH_RECURSION_LIMIT = int(os.getenv("MYAGENT_GRAPH_RECURSION_LIMIT", "120"))
 

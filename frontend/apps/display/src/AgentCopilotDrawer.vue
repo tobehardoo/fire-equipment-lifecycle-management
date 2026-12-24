@@ -9,7 +9,7 @@ import InterruptPanel, { type InterruptData } from "./agent/components/Interrupt
 import MarkdownContent from "./agent/components/MarkdownContent.vue";
 import MessageArtifacts from "./agent/components/MessageArtifacts.vue";
 import ApiSettings from "./agent/components/ApiSettings.vue";
-import { useChatStore } from "./agent/stores/chat";
+import { useChatStore, type ChatMessage } from "./agent/stores/chat";
 import type { useChatRuntime } from "./agent/composables/useChatRuntime";
 
 const props = defineProps<{
@@ -46,6 +46,86 @@ const visibleMessages = computed(() =>
     return true;
   }),
 );
+
+interface TurnBlock {
+  id: string;
+  user: ChatMessage | null;
+  steps: ChatMessage[];
+  final: ChatMessage | null;
+  artifacts: ChatMessage[];
+  isActive: boolean;
+  collapsed: boolean;
+}
+
+const turns = computed<TurnBlock[]>(() => {
+  const list = visibleMessages.value;
+  if (list.length === 0) return [];
+  const groups: Array<{ user: ChatMessage | null; body: ChatMessage[] }> = [];
+  for (const msg of list) {
+    if (msg.role === "user") {
+      groups.push({ user: msg, body: [] });
+    } else if (groups.length === 0) {
+      groups.push({ user: null, body: [msg] });
+    } else {
+      groups[groups.length - 1]!.body.push(msg);
+    }
+  }
+  return groups.map((group, gIdx) => {
+    const isActive = gIdx === groups.length - 1 && isRunning.value;
+    const body = group.body;
+    let finalMsg: ChatMessage | null = null;
+    let steps = body;
+    // 只有当前轮已输出完成（不再流式/执行）且末尾是助手正文时，才将前面的过程自动折叠。
+    if (!isActive && body.length > 0) {
+      const last = body[body.length - 1]!;
+      if (last.role === "assistant") {
+        finalMsg = last;
+        steps = body.slice(0, -1);
+      }
+    }
+    const artifacts = steps.filter(
+      (m) => m.role === "delegation" && (m.visualization || m.report),
+    );
+    return {
+      id: group.user?.id || body[0]?.id || `turn-${gIdx}`,
+      user: group.user,
+      steps,
+      final: finalMsg,
+      artifacts,
+      isActive,
+      collapsed: Boolean(finalMsg && steps.length > 0),
+    };
+  });
+});
+
+function resolveStepStatus(
+  msg: ChatMessage,
+  idx: number,
+  turn: TurnBlock,
+): "calling" | "pending" | "done" | "failed" {
+  if (msg.toolStatus === "failed" || msg.deliveryStatus === "retryable") return "failed";
+  if (msg.role === "delegation" && msg.toolName === "start_async_task") {
+    if (msg.deliveryStatus === "delivered" || msg.result || msg.report || msg.visualization) {
+      return "done";
+    }
+    return "pending";
+  }
+  const hasLaterOutput = idx < turn.steps.length - 1 || Boolean(turn.final);
+  if (hasLaterOutput || !turn.isActive) return "done";
+  return msg.toolStatus === "pending" ? "pending" : "calling";
+}
+
+function stepCountLabel(turn: TurnBlock): string {
+  const toolCount = turn.steps.filter((m) => m.role === "tool" || m.role === "delegation").length;
+  const count = toolCount || turn.steps.length;
+  const hasPendingAsync = turn.steps.some(
+    (m, i) =>
+      m.role === "delegation"
+      && m.toolName === "start_async_task"
+      && resolveStepStatus(m, i, turn) === "pending",
+  );
+  return hasPendingAsync ? `执行过程 · ${count} 步（后台任务生成中）` : `已完成 · ${count} 步`;
+}
 
 watch(
   () => [props.open, visibleMessages.value.length, store.interrupt, store.isStreaming],
@@ -260,72 +340,131 @@ function handleKeydown(event: KeyboardEvent) {
           </div>
         </div>
 
-        <article
-          v-for="msg in visibleMessages"
-          :key="msg.id"
-          class="msg-block"
-          :class="`role-${msg.role}`"
-        >
-          <template v-if="msg.role === 'user'">
-            <div class="user-pill">{{ msg.content }}</div>
-          </template>
+        <section v-for="turn in turns" :key="turn.id" class="turn-block">
+          <div v-if="turn.user" class="msg-block role-user">
+            <div class="user-pill">{{ turn.user.content }}</div>
+          </div>
 
-          <!-- 极简活动时间线（Codex / Antigravity 风格）：默认仅展示自然语言动作与状态点 -->
-          <template v-else-if="msg.role === 'tool' || msg.role === 'delegation'">
-            <details class="activity-row" :class="msg.toolStatus || 'done'" :open="showDetails && Boolean(msg.args)">
-              <summary class="activity-summary">
-                <i
-                  class="activity-dot"
-                  :class="{
-                    running: msg.toolStatus === 'calling' || msg.toolStatus === 'pending',
-                    failed: msg.toolStatus === 'failed',
-                    done: msg.toolStatus === 'done',
-                  }"
-                  aria-hidden="true"
-                />
-                <span class="activity-text">
-                  {{ describeToolActivity(msg.toolName, msg.toolStatus, msg.subagentName) }}
-                </span>
-                <span v-if="msg.turnState" class="turn-tag">
-                  {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
-                </span>
-                <button
-                  v-if="msg.deliveryStatus === 'retryable'"
-                  type="button"
-                  class="inline-retry"
-                  @click.prevent="runtime.retryTask(msg)"
-                >重试</button>
-              </summary>
-
-              <!-- 仅在点击展开或管理员开启「显示工具调用过程」时呈现原始细节 -->
-              <div class="activity-detail">
-                <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
-                <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
-                <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
-                  <MarkdownContent :content="msg.result" />
+          <!-- 完成后自动折叠前面的过程步骤；执行中按真实时序逐条展开 -->
+          <details
+            v-if="turn.collapsed"
+            class="turn-steps"
+            :open="showDetails"
+          >
+            <summary class="turn-steps-summary">
+              <span class="steps-label">{{ stepCountLabel(turn) }}</span>
+            </summary>
+            <div class="turn-steps-body">
+              <template v-for="(msg, sIdx) in turn.steps" :key="msg.id">
+                <details
+                  v-if="msg.role === 'tool' || msg.role === 'delegation'"
+                  class="activity-row"
+                  :class="resolveStepStatus(msg, sIdx, turn)"
+                  :open="showDetails && Boolean(msg.args)"
+                >
+                  <summary class="activity-summary">
+                    <i
+                      class="activity-dot"
+                      :class="{
+                        running: resolveStepStatus(msg, sIdx, turn) === 'calling' || resolveStepStatus(msg, sIdx, turn) === 'pending',
+                        failed: resolveStepStatus(msg, sIdx, turn) === 'failed',
+                        done: resolveStepStatus(msg, sIdx, turn) === 'done',
+                      }"
+                      aria-hidden="true"
+                    />
+                    <span class="activity-text">
+                      {{ describeToolActivity(msg.toolName, resolveStepStatus(msg, sIdx, turn), msg.subagentName) }}
+                    </span>
+                    <button
+                      v-if="msg.deliveryStatus === 'retryable'"
+                      type="button"
+                      class="inline-retry"
+                      @click.prevent="runtime.retryTask(msg)"
+                    >重试</button>
+                  </summary>
+                  <div class="activity-detail">
+                    <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
+                    <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
+                    <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
+                      <MarkdownContent :content="msg.result" />
+                    </div>
+                    <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+                  </div>
+                </details>
+                <div v-else class="assistant-step-note">
+                  <MarkdownContent v-if="msg.content" :content="msg.content" />
                 </div>
-                <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
-              </div>
-            </details>
-            <!-- 异步任务完成后产物直接平铺可见，无需再手动展开 -->
-            <div
-              v-if="msg.role === 'delegation' && (msg.visualization || msg.report) && !showDetails"
-              class="artifact-inline"
-            >
-              <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+              </template>
             </div>
-          </template>
+          </details>
 
           <template v-else>
-            <div class="assistant-doc">
-              <MarkdownContent v-if="msg.content" :content="msg.content" />
-              <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
-              <div v-if="msg.turnState" class="turn-state-line">
-                {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
+            <template v-for="(msg, sIdx) in turn.steps" :key="msg.id">
+              <details
+                v-if="msg.role === 'tool' || msg.role === 'delegation'"
+                class="activity-row"
+                :class="resolveStepStatus(msg, sIdx, turn)"
+                :open="showDetails && Boolean(msg.args)"
+              >
+                <summary class="activity-summary">
+                  <i
+                    class="activity-dot"
+                    :class="{
+                      running: resolveStepStatus(msg, sIdx, turn) === 'calling' || resolveStepStatus(msg, sIdx, turn) === 'pending',
+                      failed: resolveStepStatus(msg, sIdx, turn) === 'failed',
+                      done: resolveStepStatus(msg, sIdx, turn) === 'done',
+                    }"
+                    aria-hidden="true"
+                  />
+                  <span class="activity-text">
+                    {{ describeToolActivity(msg.toolName, resolveStepStatus(msg, sIdx, turn), msg.subagentName) }}
+                  </span>
+                  <span v-if="msg.turnState" class="turn-tag">
+                    {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
+                  </span>
+                  <button
+                    v-if="msg.deliveryStatus === 'retryable'"
+                    type="button"
+                    class="inline-retry"
+                    @click.prevent="runtime.retryTask(msg)"
+                  >重试</button>
+                </summary>
+                <div class="activity-detail">
+                  <div v-if="showDetails && msg.toolName" class="detail-meta">工具：{{ msg.toolName }}</div>
+                  <pre v-if="showDetails && msg.args" class="tool-pre">{{ msg.args }}</pre>
+                  <div v-if="msg.result && (showDetails || msg.role === 'delegation')" class="tool-result">
+                    <MarkdownContent :content="msg.result" />
+                  </div>
+                  <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+                </div>
+              </details>
+              <div v-else class="assistant-doc">
+                <MarkdownContent v-if="msg.content" :content="msg.content" />
+                <MessageArtifacts :visualization="msg.visualization" :report="msg.report" />
+                <div v-if="msg.turnState" class="turn-state-line">
+                  {{ msg.turnState === "stopped" ? "已停止" : "已打断" }}
+                </div>
               </div>
-            </div>
+            </template>
           </template>
-        </article>
+
+          <!-- 异步任务交付产物始终平铺在主流程中，不随折叠隐藏 -->
+          <div
+            v-for="art in turn.artifacts"
+            :key="`art-${art.id}`"
+            class="artifact-inline"
+          >
+            <MessageArtifacts :visualization="art.visualization" :report="art.report" />
+          </div>
+
+          <div v-if="turn.final" class="assistant-doc">
+            <MarkdownContent v-if="turn.final.content" :content="turn.final.content" />
+            <MessageArtifacts :visualization="turn.final.visualization" :report="turn.final.report" />
+            <div v-if="turn.final.turnState" class="turn-state-line">
+              {{ turn.final.turnState === "stopped" ? "已停止" : "已打断" }}
+            </div>
+          </div>
+        </section>
 
         <!-- 实时活动提示行 -->
         <div v-if="isRunning" class="live-line" role="status">
@@ -654,6 +793,44 @@ function handleKeydown(event: KeyboardEvent) {
 }
 .prompt-chip:hover { border-color: var(--border-strong); color: var(--text-1); }
 .empty-note { margin: 8px 0; text-align: center; font-size: 12px; color: var(--text-3); }
+
+.turn-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.turn-steps {
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+}
+.turn-steps-summary {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 12px;
+  list-style: none;
+  padding: 2px 0;
+  user-select: none;
+}
+.turn-steps-summary::-webkit-details-marker { display: none; }
+.turn-steps-summary::before {
+  content: "▸ ";
+  display: inline-block;
+}
+.turn-steps[open] > .turn-steps-summary::before {
+  content: "▾ ";
+}
+.turn-steps-summary:hover { color: var(--text-1); }
+.turn-steps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.assistant-step-note {
+  font-size: 12.5px;
+  color: var(--text-2);
+  padding-left: 2px;
+}
 
 .msg-block { display: flex; flex-direction: column; }
 .msg-block.role-user { align-items: flex-end; margin-top: 6px; }
