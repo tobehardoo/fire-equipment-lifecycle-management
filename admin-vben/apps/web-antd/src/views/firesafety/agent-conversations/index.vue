@@ -75,8 +75,12 @@ function formatTime(value?: null | string) {
     : date.toLocaleString('zh-CN', { hour12: false });
 }
 
+function rowKey(record: AdminSessionRow) {
+  return `${record.user_id}:${record.thread_id}`;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { credentials: 'same-origin', ...init });
+  const response = await fetch(url, { credentials: 'include', ...init });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.detail || `请求失败 (${response.status})`);
@@ -143,7 +147,10 @@ async function hardDelete(row: AdminSessionRow) {
       { method: 'DELETE' },
     );
     message.success('已彻底删除会话');
-    if (activeSession.value?.thread_id === row.thread_id) {
+    if (
+      activeSession.value?.user_id === row.user_id
+      && activeSession.value?.thread_id === row.thread_id
+    ) {
       drawerOpen.value = false;
       activeSession.value = null;
     }
@@ -202,7 +209,7 @@ onMounted(() => {
         :data-source="rows"
         :loading="loading"
         :pagination="{ pageSize: 15, showSizeChanger: false }"
-        row-key="thread_id"
+        :row-key="rowKey"
         size="middle"
       >
         <template #bodyCell="{ column, record }">

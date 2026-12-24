@@ -1,6 +1,39 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { BarChart, LineChart, PieChart, type BarSeriesOption, type LineSeriesOption, type PieSeriesOption } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  TitleComponent,
+  TooltipComponent,
+  type GridComponentOption,
+  type LegendComponentOption,
+  type TitleComponentOption,
+  type TooltipComponentOption,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+
+echarts.use([
+  BarChart,
+  LineChart,
+  PieChart,
+  GridComponent,
+  LegendComponent,
+  TitleComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
+
+type InlineEChartsOption = echarts.ComposeOption<
+  | BarSeriesOption
+  | LineSeriesOption
+  | PieSeriesOption
+  | GridComponentOption
+  | LegendComponentOption
+  | TitleComponentOption
+  | TooltipComponentOption
+>;
 
 export interface InlineChartSpec {
   type: "bar" | "line" | "pie";
@@ -26,14 +59,14 @@ function cssVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-function buildOption(spec: InlineChartSpec): echarts.EChartsOption {
+function buildOption(spec: InlineChartSpec): InlineEChartsOption {
   const text1 = cssVar("--text-1", "#0f172a");
   const text2 = cssVar("--text-2", "#475569");
   const border = cssVar("--border", "#e2e8f0");
   const surface = cssVar("--surface-solid", "#ffffff");
   const unit = spec.unit ? ` ${spec.unit}` : "";
 
-  const base: echarts.EChartsOption = {
+  const base: InlineEChartsOption = {
     color: PALETTE,
     backgroundColor: "transparent",
     title: spec.title
