@@ -66,8 +66,9 @@ ASYNC_SUBAGENT_MODEL_RUN_LIMIT = 50
 # 合规值班简报通常需盘点台账、到期/超期、巡检履历、配备缺口、设施停用与风险汇总，
 # 32 次工具调用易在收尾前提前截断；与主 Agent/同步子 Agent 对齐为 50，仍保留循环保护。
 ASYNC_SUBAGENT_TOOL_RUN_LIMIT = 50
-# 显式高于模型/工具限额之和，确保由中间件 exit_behavior="end" 优雅收尾而非触发 GraphRecursionError。
-GRAPH_RECURSION_LIMIT = int(os.getenv("MYAGENT_GRAPH_RECURSION_LIMIT", "120"))
+# 显式高于模型/工具限额之和及节点跳转开销（每轮含 middleware/model/tools 多跳），
+# 确保由中间件 exit_behavior="end" 优雅收尾而非触发 GraphRecursionError。
+GRAPH_RECURSION_LIMIT = int(os.getenv("MYAGENT_GRAPH_RECURSION_LIMIT", "200"))
 
 # ============================================================
 # OpenSandbox 配置
