@@ -20,6 +20,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from api.auth import is_admin_user, request_dependency, require_http_user, resolve_request_user_id
 
 from agent.schema import (
+    AdminSession,
+    AdminSessionListResponse,
+    ArchiveSessionRequest,
     DeleteSessionResponse,
     Message,
     RenameSessionRequest,
@@ -215,13 +218,40 @@ def _session_from_index(item: dict[str, Any], message_count: int) -> Session:
 
     空会话没有 checkpoint 消息，但仍需出现在侧边栏，供用户在输入首条消息前识别和切换当前会话。
     """
+    raw_archived_at = item.get("archived_at")
     return Session(
         thread_id=item["thread_id"],
         title=item.get("title") or DEFAULT_SESSION_TITLE,
         created_at=datetime.fromisoformat(item["created_at"]),
         updated_at=datetime.fromisoformat(item["updated_at"]),
         message_count=message_count,
+        archived=bool(item.get("archived", False)),
+        archived_at=datetime.fromisoformat(raw_archived_at) if raw_archived_at else None,
     )
+
+
+def _admin_session_from_index(item: dict[str, Any], message_count: int) -> AdminSession:
+    raw_archived_at = item.get("archived_at")
+    return AdminSession(
+        thread_id=item["thread_id"],
+        user_id=item["user_id"],
+        username=item.get("username"),
+        title=item.get("title") or DEFAULT_SESSION_TITLE,
+        created_at=datetime.fromisoformat(item["created_at"]),
+        updated_at=datetime.fromisoformat(item["updated_at"]),
+        message_count=message_count,
+        archived=bool(item.get("archived", False)),
+        archived_at=datetime.fromisoformat(raw_archived_at) if raw_archived_at else None,
+    )
+
+
+async def _require_admin_user(http_request: Request | None) -> dict[str, Any]:
+    if http_request is None:
+        raise HTTPException(status_code=403, detail="仅平台管理员可访问")
+    user = await require_http_user(http_request)
+    if not await is_admin_user(user):
+        raise HTTPException(status_code=403, detail="仅平台管理员可访问")
+    return user
 
 
 @router.post("", response_model=Session)
@@ -245,12 +275,13 @@ async def list_sessions(
     user_id: str = Query("u1", min_length=1),
     http_request: Annotated[Request | None, Depends(request_dependency)] = None,
     include_message_counts: Annotated[bool, Query()] = False,
+    archived: Annotated[bool, Query()] = False,
 ) -> SessionListResponse:
     """
-    获取当前用户已登记的会话列表。
+    获取当前用户已登记的会话列表（默认仅返回未归档会话）。
     """
     user_id = await resolve_request_user_id(http_request, user_id)
-    indexed_sessions = await agent_loader.list_sessions(user_id)
+    indexed_sessions = await agent_loader.list_sessions(user_id, archived=archived)
 
     if not include_message_counts:
         return SessionListResponse(sessions=[_session_from_index(item, message_count=0) for item in indexed_sessions])
@@ -262,6 +293,89 @@ async def list_sessions(
         messages = await agent_loader.get_thread_messages(item["thread_id"])
         sessions.append(_session_from_index(item, message_count=len(serialize_messages(messages, include_tool_details=False))))
     return SessionListResponse(sessions=sessions)
+
+
+@router.get("/admin/sessions", response_model=AdminSessionListResponse)
+async def admin_list_sessions(
+    user_id: str | None = Query(None),
+    archived: bool | None = Query(None),
+    q: str | None = Query(None),
+    include_message_counts: Annotated[bool, Query()] = True,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> AdminSessionListResponse:
+    """管理员跨用户查询所有活跃/已归档会话。"""
+    await _require_admin_user(http_request)
+    rows = await agent_loader.list_all_sessions(user_id=user_id, archived=archived, query=q)
+    sessions: list[AdminSession] = []
+    for item in rows:
+        count = 0
+        if include_message_counts:
+            messages = await agent_loader.get_thread_messages(item["thread_id"])
+            count = len(serialize_messages(messages, user_id=item["user_id"], include_tool_details=True))
+        sessions.append(_admin_session_from_index(item, message_count=count))
+    return AdminSessionListResponse(sessions=sessions)
+
+
+@router.get("/admin/sessions/{owner_user_id}/{thread_id}/messages", response_model=SessionMessagesResponse)
+async def admin_get_session_messages(
+    owner_user_id: str,
+    thread_id: str,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> SessionMessagesResponse:
+    """管理员只读查看指定用户会话的完整消息与工具调用摘要。"""
+    await _require_admin_user(http_request)
+    if await agent_loader.get_session(owner_user_id, thread_id) is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    state = await agent_loader.get_thread_state(thread_id)
+    interrupts = state.interrupts
+    return SessionMessagesResponse(
+        thread_id=thread_id,
+        messages=serialize_messages(
+            list(state.values.get("messages", [])),
+            user_id=owner_user_id,
+            include_tool_details=True,
+        ),
+        interrupt=serialize_interrupt(interrupts[0], thread_id) if interrupts else None,
+    )
+
+
+@router.patch("/admin/sessions/{owner_user_id}/{thread_id}/archive", response_model=Session)
+async def admin_set_session_archived(
+    owner_user_id: str,
+    thread_id: str,
+    request: ArchiveSessionRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> Session:
+    """管理员归档或恢复指定用户的会话。"""
+    await _require_admin_user(http_request)
+    session = await agent_loader.set_session_archived(owner_user_id, thread_id, request.archived)
+    return _session_from_index(session, message_count=0)
+
+
+@router.delete("/admin/sessions/{owner_user_id}/{thread_id}", response_model=DeleteSessionResponse)
+async def admin_delete_session(
+    owner_user_id: str,
+    thread_id: str,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> DeleteSessionResponse:
+    """管理员彻底删除指定用户的会话及底层 checkpoint 数据。"""
+    await _require_admin_user(http_request)
+    if await agent_loader.get_session(owner_user_id, thread_id) is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    await agent_loader.delete_session(owner_user_id, thread_id)
+    return DeleteSessionResponse(success=True)
+
+
+@router.patch("/{thread_id}/archive", response_model=Session)
+async def set_session_archived(
+    thread_id: str,
+    request: ArchiveSessionRequest,
+    http_request: Annotated[Request | None, Depends(request_dependency)] = None,
+) -> Session:
+    """归档或恢复当前用户的会话（软删除，不删底层消息）。"""
+    user_id = await resolve_request_user_id(http_request, None)
+    session = await agent_loader.set_session_archived(user_id, thread_id, request.archived)
+    return _session_from_index(session, message_count=0)
 
 
 @router.get("/{thread_id}/messages", response_model=SessionMessagesResponse)

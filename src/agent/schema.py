@@ -229,6 +229,27 @@ class Session(BaseModel):
     created_at: datetime = Field(..., description="会话创建时间")
     updated_at: datetime = Field(..., description="最后一次消息写入时间")
     message_count: int = Field(0, ge=0, description="会话中的展示消息数")
+    archived: bool = Field(False, description="是否已归档（软删除）")
+    archived_at: Optional[datetime] = Field(None, description="归档时间")
+
+
+class ArchiveSessionRequest(BaseModel):
+    """归档或恢复指定会话。"""
+
+    archived: bool = Field(..., description="true 归档，false 恢复")
+
+
+class AdminSession(Session):
+    """后台管理列表展示的跨用户会话条目。"""
+
+    user_id: str = Field(..., description="会话所属用户 ID")
+    username: Optional[str] = Field(None, description="会话所属用户名")
+
+
+class AdminSessionListResponse(BaseModel):
+    """返回管理员查询到的跨用户会话列表。"""
+
+    sessions: List[AdminSession] = Field(default_factory=list, description="按更新时间倒序的会话")
 
 
 class SessionListResponse(BaseModel):

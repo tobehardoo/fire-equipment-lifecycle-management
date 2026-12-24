@@ -58,6 +58,7 @@ export function useChatRuntime() {
   const currentUser = ref<{ userId: string; username: string; role?: string | null; platformAdmin: boolean } | null>(null);
   const threadId = ref<string | null>(null);
   const sessions = ref<api.Session[]>([]);
+  const archivedSessions = ref<api.Session[]>([]);
   const isChecking = ref(true);
   const isSending = ref(false);
   const isOpening = ref(false);
@@ -112,6 +113,7 @@ export function useChatRuntime() {
     currentUser.value = null;
     threadId.value = null;
     sessions.value = [];
+    archivedSessions.value = [];
     isOpening.value = false;
     store.reset();
   }
@@ -552,6 +554,72 @@ export function useChatRuntime() {
     }
   }
 
+  async function loadArchivedSessions(): Promise<void> {
+    const user = currentUser.value;
+    if (!user) return;
+    try {
+      const list = await api.getSessions(user.userId, controller.signal, true);
+      if (currentUser.value === user && !controller.signal.aborted) {
+        archivedSessions.value = list;
+      }
+    } catch (error) {
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法读取已归档会话。";
+      }
+    }
+  }
+
+  async function archiveSession(id: string): Promise<boolean> {
+    const user = currentUser.value;
+    if (!user || isBusy.value) return false;
+    isManagingSession.value = true;
+    store.error = "";
+    try {
+      const updated = await api.setSessionArchived(id, true, controller.signal);
+      if (currentUser.value !== user || controller.signal.aborted) return false;
+      listRequest += 1;
+      sessions.value = sessions.value.filter((session) => session.threadId !== id);
+      archivedSessions.value = [updated, ...archivedSessions.value.filter((s) => s.threadId !== id)];
+      if (threadId.value === id) {
+        stopPolling();
+        threadId.value = null;
+        localStorage.removeItem(THREAD_KEY);
+        store.reset();
+        if (sessions.value.length) await openSession(sessions.value[0].threadId);
+      }
+      return true;
+    } catch (error) {
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法归档会话。";
+      }
+      return false;
+    } finally {
+      isManagingSession.value = false;
+    }
+  }
+
+  async function restoreSession(id: string): Promise<boolean> {
+    const user = currentUser.value;
+    if (!user || isBusy.value) return false;
+    isManagingSession.value = true;
+    store.error = "";
+    try {
+      const updated = await api.setSessionArchived(id, false, controller.signal);
+      if (currentUser.value !== user || controller.signal.aborted) return false;
+      listRequest += 1;
+      archivedSessions.value = archivedSessions.value.filter((session) => session.threadId !== id);
+      sessions.value = [updated, ...sessions.value.filter((s) => s.threadId !== id)];
+      return true;
+    } catch (error) {
+      if (currentUser.value === user && !controller.signal.aborted && !expireSession(error)) {
+        store.error = error instanceof Error ? error.message : "无法恢复会话。";
+      }
+      return false;
+    } finally {
+      isManagingSession.value = false;
+    }
+  }
+
   /** 轮询放弃后用户可点卡片重试，不再是一条没有出口的错误提示。 */
   function retryTask(message: ChatMessage) {
     if (!message.asyncTaskId || message.deliveryStatus !== "retryable") return;
@@ -565,6 +633,7 @@ export function useChatRuntime() {
     currentUser,
     threadId,
     sessions,
+    archivedSessions,
     queuedMessages,
     queuePaused,
     liveActivity,
@@ -585,6 +654,9 @@ export function useChatRuntime() {
     selectSession,
     newSession,
     renameSession,
+    archiveSession,
+    restoreSession,
+    loadArchivedSessions,
     deleteSession,
     clearSession,
     retryTask,

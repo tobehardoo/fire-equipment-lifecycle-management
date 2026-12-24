@@ -63,6 +63,10 @@ export default defineConfig(async () => {
             changeOrigin: true,
             target: FASTAPI_ORIGIN,
           },
+          '/history': {
+            changeOrigin: true,
+            target: FASTAPI_ORIGIN,
+          },
         },
       },
     },

@@ -190,6 +190,17 @@ const routes: RouteRecordRaw[] = [
         name: 'SystemManagement',
         path: '/business-administration',
       },
+      {
+        component: () =>
+          import('#/views/firesafety/agent-conversations/index.vue'),
+        meta: {
+          authority: ['system.manage'],
+          icon: 'lucide:message-square-text',
+          title: '智能助手对话记录',
+        },
+        name: 'AgentConversations',
+        path: '/agent-conversations',
+      },
     ],
   },
 ];

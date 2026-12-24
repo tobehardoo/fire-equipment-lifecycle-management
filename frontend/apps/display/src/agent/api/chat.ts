@@ -85,12 +85,16 @@ export interface Session {
   threadId: string;
   title: string;
   createdAt: string;
+  archived?: boolean;
+  archivedAt?: string | null;
 }
 
 interface RawSession {
   thread_id: string;
   title: string;
   created_at: string;
+  archived?: boolean;
+  archived_at?: string | null;
 }
 
 export function normalizeSession(raw: RawSession): Session {
@@ -98,6 +102,8 @@ export function normalizeSession(raw: RawSession): Session {
     threadId: String(raw.thread_id ?? ""),
     title: String(raw.title || "新对话"),
     createdAt: String(raw.created_at ?? ""),
+    archived: Boolean(raw.archived),
+    archivedAt: raw.archived_at ?? null,
   };
 }
 
@@ -106,12 +112,30 @@ export function normalizeSessionList(body: { sessions?: RawSession[] }): Session
   return (body.sessions ?? []).map(normalizeSession);
 }
 
-export async function getSessions(userId: string, signal?: AbortSignal): Promise<Session[]> {
+export async function getSessions(
+  userId: string,
+  signal?: AbortSignal,
+  archived = false,
+): Promise<Session[]> {
   const body = await requestJson<{ sessions?: RawSession[] }>(
-    `/history?user_id=${encodeURIComponent(userId)}&include_message_counts=false`,
+    `/history?user_id=${encodeURIComponent(userId)}&include_message_counts=false&archived=${archived ? "true" : "false"}`,
     { signal },
   );
   return normalizeSessionList(body);
+}
+
+export async function setSessionArchived(
+  threadId: string,
+  archived: boolean,
+  signal?: AbortSignal,
+): Promise<Session> {
+  const raw = await requestJson<RawSession>(`/history/${encodeURIComponent(threadId)}/archive`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ archived }),
+    signal,
+  });
+  return normalizeSession(raw);
 }
 
 export async function createSession(userId: string, signal?: AbortSignal): Promise<Session> {

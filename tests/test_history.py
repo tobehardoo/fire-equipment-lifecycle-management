@@ -118,6 +118,68 @@ class HistorySessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[0].tool_status, "done")
         self.assertEqual(messages[1].async_task_id, task_id)
 
+    async def test_set_session_archived_and_admin_rbac(self) -> None:
+        from fastapi import HTTPException
+        from agent.schema import ArchiveSessionRequest
+        from api.history import (
+            admin_delete_session,
+            admin_list_sessions,
+            admin_set_session_archived,
+            set_session_archived,
+        )
+
+        now = datetime.now(timezone.utc).isoformat()
+        archived_record = {
+            "thread_id": "t-1",
+            "title": "归档测试",
+            "created_at": now,
+            "updated_at": now,
+            "archived": True,
+            "archived_at": now,
+        }
+        with (
+            patch("api.history.resolve_request_user_id", new=AsyncMock(return_value="u1")),
+            patch("api.history.agent_loader.set_session_archived", new=AsyncMock(return_value=archived_record)) as mock_archive,
+        ):
+            res = await set_session_archived("t-1", ArchiveSessionRequest(archived=True), http_request=MagicMock())
+        self.assertTrue(res.archived)
+        mock_archive.assert_awaited_once_with("u1", "t-1", True)
+
+        # 非管理员访问管理端接口必须 403
+        with (
+            patch("api.history.require_http_user", new=AsyncMock(return_value={"user_id": "u1"})),
+            patch("api.history.is_admin_user", new=AsyncMock(return_value=False)),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                await admin_list_sessions(http_request=MagicMock())
+            self.assertEqual(ctx.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as ctx:
+                await admin_set_session_archived("u1", "t-1", ArchiveSessionRequest(archived=False), http_request=MagicMock())
+            self.assertEqual(ctx.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as ctx:
+                await admin_delete_session("u1", "t-1", http_request=MagicMock())
+            self.assertEqual(ctx.exception.status_code, 403)
+
+        # 管理员可跨用户查询、恢复与删除
+        admin_row = {**archived_record, "user_id": "u2"}
+        with (
+            patch("api.history.require_http_user", new=AsyncMock(return_value={"user_id": "u-admin"})),
+            patch("api.history.is_admin_user", new=AsyncMock(return_value=True)),
+            patch("api.history.agent_loader.list_all_sessions", new=AsyncMock(return_value=[admin_row])),
+            patch("api.history.agent_loader.get_session", new=AsyncMock(return_value=admin_row)),
+            patch("api.history.agent_loader.set_session_archived", new=AsyncMock(return_value={**archived_record, "archived": False, "archived_at": None})),
+            patch("api.history.agent_loader.delete_session", new=AsyncMock(return_value=True)) as mock_del,
+        ):
+            listed = await admin_list_sessions(include_message_counts=False, http_request=MagicMock())
+            self.assertEqual(len(listed.sessions), 1)
+            self.assertEqual(listed.sessions[0].user_id, "u2")
+            self.assertTrue(listed.sessions[0].archived)
+            restored = await admin_set_session_archived("u2", "t-1", ArchiveSessionRequest(archived=False), http_request=MagicMock())
+            self.assertFalse(restored.archived)
+            deleted = await admin_delete_session("u2", "t-1", http_request=MagicMock())
+            self.assertTrue(deleted.success)
+            mock_del.assert_awaited_once_with("u2", "t-1")
+
     def test_failed_tool_results_remain_errors_in_history(self) -> None:
         for name in ["request_erp", "task", "start_async_task"]:
             messages = serialize_messages([

@@ -25,6 +25,7 @@ const emit = defineEmits<{
 const store = useChatStore();
 const streamRef = ref<HTMLElement | null>(null);
 const showSessions = ref(false);
+const showArchived = ref(false);
 const showMoreMenu = ref(false);
 const showSettings = ref(false);
 const showDetails = ref(false);
@@ -78,6 +79,13 @@ function sendDraft(text?: string) {
 function editQueuedItem(id: string) {
   const text = props.runtime.editQueued(id);
   if (text) draft.value = text;
+}
+
+function toggleArchived(next: boolean) {
+  showArchived.value = next;
+  if (next) {
+    void props.runtime.loadArchivedSessions();
+  }
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -179,19 +187,61 @@ function handleKeydown(event: KeyboardEvent) {
       </div>
     </header>
 
-    <!-- 历史会话下拉 -->
+    <!-- 历史会话下拉（支持归档与恢复，前台不提供物理删除） -->
     <div v-if="showSessions && !showSettings" class="session-dropdown">
-      <button
-        v-for="item in runtime.sessions.value"
-        :key="item.threadId"
-        type="button"
-        class="session-item"
-        :class="{ current: item.threadId === runtime.threadId.value }"
-        @click="runtime.selectSession(item.threadId); showSessions = false"
-      >
-        <span>{{ item.title || "未命名会话" }}</span>
-      </button>
-      <p v-if="runtime.sessions.value.length === 0" class="empty-note">暂无历史会话</p>
+      <div class="session-tabs">
+        <button type="button" class="session-tab" :class="{ active: !showArchived }" @click="toggleArchived(false)">
+          进行中 ({{ runtime.sessions.value.length }})
+        </button>
+        <button type="button" class="session-tab" :class="{ active: showArchived }" @click="toggleArchived(true)">
+          已归档
+        </button>
+      </div>
+      <template v-if="!showArchived">
+        <div
+          v-for="item in runtime.sessions.value"
+          :key="item.threadId"
+          class="session-row"
+          :class="{ current: item.threadId === runtime.threadId.value }"
+        >
+          <button
+            type="button"
+            class="session-item"
+            @click="runtime.selectSession(item.threadId); showSessions = false"
+          >
+            <span>{{ item.title || "未命名会话" }}</span>
+          </button>
+          <button
+            type="button"
+            class="session-action"
+            title="归档会话"
+            :disabled="isRunning"
+            @click.stop="runtime.archiveSession(item.threadId)"
+          >
+            归档
+          </button>
+        </div>
+        <p v-if="runtime.sessions.value.length === 0" class="empty-note">暂无进行中会话</p>
+      </template>
+      <template v-else>
+        <div
+          v-for="item in runtime.archivedSessions.value"
+          :key="item.threadId"
+          class="session-row"
+        >
+          <span class="session-item archived-title">{{ item.title || "未命名会话" }}</span>
+          <button
+            type="button"
+            class="session-action restore"
+            title="恢复会话"
+            :disabled="isRunning"
+            @click.stop="runtime.restoreSession(item.threadId)"
+          >
+            恢复
+          </button>
+        </div>
+        <p v-if="runtime.archivedSessions.value.length === 0" class="empty-note">暂无已归档会话</p>
+      </template>
     </div>
 
     <div v-if="showSettings && isAdmin" class="settings-body">
@@ -503,15 +553,60 @@ function handleKeydown(event: KeyboardEvent) {
 .more-menu button:hover { background: var(--surface-2); }
 
 .session-dropdown {
-  max-height: 190px;
+  max-height: 240px;
   overflow-y: auto;
   border-bottom: 1px solid var(--border);
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   background: var(--surface-2);
 }
+.session-tabs {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.session-tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.session-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding-right: 4px;
+}
+.session-row:hover { background: var(--surface-3, rgba(128, 128, 128, 0.08)); }
+.session-row.current { background: var(--accent-soft); }
+.session-action {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+.session-action:hover { background: var(--surface-2); color: var(--text-1); opacity: 1; }
+.session-action.restore { color: var(--accent); opacity: 1; }
+.session-action:disabled { opacity: 0.35; cursor: not-allowed; }
+.archived-title { color: var(--text-2); cursor: default; }
 .session-item {
   border: 0;
   background: transparent;

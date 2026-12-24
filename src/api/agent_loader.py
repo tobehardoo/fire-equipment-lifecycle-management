@@ -272,7 +272,20 @@ class AgentLoader:
             await self._store.aput((*SESSION_NAMESPACE_PREFIX, user_id), thread_id, session, index=False)
             return session
 
-    async def list_sessions(self, user_id: str) -> list[dict[str, Any]]:
+    async def set_session_archived(self, user_id: str, thread_id: str, archived: bool) -> dict[str, Any]:
+        """归档或恢复指定用户会话索引，不删除底层 checkpoint 消息。"""
+        await self.require_session(user_id, thread_id)
+        async with self.thread_operation(thread_id):
+            session = await self.get_session(user_id, thread_id)
+            if session is None:
+                raise HTTPException(status_code=404, detail="会话不存在或无权访问")
+            assert self._store is not None
+            session["archived"] = archived
+            session["archived_at"] = datetime.now(timezone.utc).isoformat() if archived else None
+            await self._store.aput((*SESSION_NAMESPACE_PREFIX, user_id), thread_id, session, index=False)
+            return session
+
+    async def list_sessions(self, user_id: str, *, archived: bool | None = None) -> list[dict[str, Any]]:
         """
         读取当前用户已登记的会话索引，并按更新时间倒序返回。
         """
@@ -283,7 +296,47 @@ class AgentLoader:
             limit=1_000,
         )
         sessions = [dict(item.value) for item in items]
+        if archived is not None:
+            sessions = [s for s in sessions if bool(s.get("archived", False)) is archived]
         return sorted(sessions, key=lambda session: session.get("updated_at", ""), reverse=True)
+
+    async def list_all_sessions(
+        self,
+        *,
+        user_id: str | None = None,
+        archived: bool | None = None,
+        query: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """管理员跨用户读取会话索引（按更新时间倒序）。"""
+        await self.initialize()
+        assert self._store is not None
+        # shortcut: scans store namespaces in memory; add a SQL index table if sessions exceed a few thousand.
+        if user_id:
+            target_namespaces = [(*SESSION_NAMESPACE_PREFIX, user_id)]
+        else:
+            target_namespaces = await self._store.alist_namespaces(
+                prefix=SESSION_NAMESPACE_PREFIX,
+                limit=1_000,
+            )
+        keyword = (query or "").strip().lower()
+        results: list[dict[str, Any]] = []
+        for ns in target_namespaces:
+            if len(ns) < len(SESSION_NAMESPACE_PREFIX) + 1:
+                continue
+            owner_id = ns[-1]
+            items = await self._store.asearch(ns, limit=1_000)
+            for item in items:
+                record = dict(item.value)
+                record["user_id"] = owner_id
+                if archived is not None and bool(record.get("archived", False)) is not archived:
+                    continue
+                if keyword:
+                    title = str(record.get("title") or "").lower()
+                    tid = str(record.get("thread_id") or "").lower()
+                    if keyword not in title and keyword not in tid and keyword not in owner_id.lower():
+                        continue
+                results.append(record)
+        return sorted(results, key=lambda s: s.get("updated_at", ""), reverse=True)
 
     async def get_session(self, user_id: str, thread_id: str) -> dict[str, Any] | None:
         """
