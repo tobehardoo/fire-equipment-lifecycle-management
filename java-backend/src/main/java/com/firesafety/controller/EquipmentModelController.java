@@ -59,17 +59,6 @@ public class EquipmentModelController {
         return Result.success(modelService.listByCategory(category));
     }
 
-    @Operation(summary = "获取单个器材型号")
-    @BusinessPermission(value = "equipment.view", anyOf = {"masterdata.manage"})
-    @GetMapping("/get/{id}")
-    public Result<EquipmentModel> getById(@Parameter(description = "型号ID") @PathVariable Long id) {
-        EquipmentModel model = modelService.getById(id);
-        if (model == null) {
-            return Result.error(ResultCode.DATA_NOT_EXISTS);
-        }
-        return Result.success(model);
-    }
-
     @Operation(summary = "新增器材型号")
     @BusinessPermission("masterdata.manage")
     @PostMapping("/create")

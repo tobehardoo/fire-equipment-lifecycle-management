@@ -87,20 +87,6 @@ public class SupplierController {
     }
 
     /**
-     * 获取单个供应商
-     */
-    @Operation(summary = "获取单个供应商")
-    @BusinessPermission(value = "equipment.view", anyOf = {"request.convert", "order.view", "masterdata.manage"})
-    @GetMapping("/get/{id}")
-    public Result<Supplier> getById(@Parameter(description = "供应商ID") @PathVariable Long id) {
-        Supplier supplier = supplierService.getById(id);
-        if (supplier == null) {
-            return Result.error(ResultCode.DATA_NOT_EXISTS);
-        }
-        return Result.success(supplier);
-    }
-
-    /**
      * 分页查询供应商
      */
     @Operation(summary = "分页查询供应商")
@@ -115,51 +101,5 @@ public class SupplierController {
         Page<Supplier> page = new Page<>(current, size);
         Page<Supplier> result = supplierService.pageSuppliers(page, name, status, creditRating);
         return Result.success(PageResult.from(result));
-    }
-
-    /**
-     * 搜索供应商
-     */
-    @Operation(summary = "搜索供应商")
-    @BusinessPermission("equipment.view")
-    @GetMapping("/search")
-    public Result<List<Supplier>> search(
-            @Parameter(description = "供应商名称关键字") @RequestParam String name) {
-        List<Supplier> list = supplierService.searchByName(name);
-        return Result.success(list);
-    }
-
-    /**
-     * 更新供应商状态
-     */
-    @Operation(summary = "更新供应商状态")
-    @BusinessPermission("masterdata.manage")
-    @PatchMapping("/update-status/{id}")
-    @BusinessWrite
-    public Result<Void> updateStatus(
-            @Parameter(description = "供应商ID") @PathVariable Long id,
-            @Parameter(description = "新状态") @RequestParam Integer status) {
-        boolean success = supplierService.updateStatus(id, status);
-        if (!success) {
-            return Result.error(ResultCode.DATA_NOT_EXISTS);
-        }
-        return Result.success();
-    }
-
-    /**
-     * 更新信用评级
-     */
-    @Operation(summary = "更新信用评级")
-    @BusinessPermission("masterdata.manage")
-    @PatchMapping("/update-credit-rating/{id}")
-    @BusinessWrite
-    public Result<Void> updateCreditRating(
-            @Parameter(description = "供应商ID") @PathVariable Long id,
-            @Parameter(description = "新信用评级") @RequestParam String creditRating) {
-        boolean success = supplierService.updateCreditRating(id, creditRating);
-        if (!success) {
-            return Result.error(ResultCode.DATA_NOT_EXISTS);
-        }
-        return Result.success();
     }
 }

@@ -54,18 +54,6 @@ public class PlacementLocationController {
         return Result.success(locationService.listAll());
     }
 
-    @Operation(summary = "获取单个点位")
-    @BusinessPermission("equipment.view")
-    @GetMapping("/get/{id}")
-    public Result<PlacementLocation> getById(@Parameter(description = "点位ID") @PathVariable Long id) {
-        BusinessDataScope.current().requireLocation(id);
-        PlacementLocation location = locationService.getById(id);
-        if (location == null) {
-            return Result.error(ResultCode.DATA_NOT_EXISTS);
-        }
-        return Result.success(location);
-    }
-
     @Operation(summary = "新增点位")
     @BusinessPermission("masterdata.manage")
     @PostMapping("/create")
