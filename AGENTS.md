@@ -2,52 +2,19 @@
 
 本文件约束在本仓库中工作的 AI 编码代理，人工贡献者同样适用。
 
-## 原则
-
-- 动手前先读相关实现、`CONTEXT.md`（领域词汇）、`docs/adr/`（架构决策）与 `docs/` 下对应文档，确认影响范围；只改必要部分，不扩大范围、不过度设计，遵循既有架构与代码风格。
-- 新增或修改代码补适量注释，说明「为什么」而非复述代码。
-
-## 验证
-
-- 行为变更须有对应测试并实际跑通；测试失败查根因，禁止删测试或降低验收标准。
-- 未实际验证的工作不算完成；汇报时明确区分「已验证」与「未验证」（涉及数据库、OpenSandbox、MCP 或外部服务的未实测运行时行为，须标明「未运行时验证」）。
-- 网页/前端验证默认走 `ego-browser` Skill：先加载该 Skill，再按其规范打开页面、取数据与截图，不直接用其他浏览器子代理。
-
-## 文档与提交
-
-- 接口、架构、配置变更同步更新 `docs/` 中对应文档；新需求与任务收尾在 `docs/YYYYMMDD/` 留一份当日方案，长期文档（架构、表设计、ADR、接口规范）留在 `docs/` 根目录或 `docs/adr/`。
-- 每个独立任务单独提交一次 Git，提交信息写清改了什么；完成后简要汇报：改动内容、验证结果、Commit、遗留问题。
-
 ## 红线
+- 涉及推送远程 GitHub（`git push`）、破坏性 Git 操作、合并主分支、删除重要数据或部署生产前，必须先列出「提交号 + 涉及文件」并等用户明确确认。
+- 密钥、账号、密码、`.env` 敏感配置、大体积安装介质/资源包及本机私有脚本放仓库外，不入库。
 
-- 未经授权不执行破坏性 Git 操作、不删除重要数据、不合并主分支、不部署生产。
-- 密钥、账号、密码、`.env` 敏感配置与大体积安装介质/资源包一律不入库；本机环境私有脚本放仓库外。
+## 项目硬约束
+- **数据库与权限**：统一使用 PostgreSQL，初始化与增量 SQL 仅维护在 `java-backend/src/main/resources/db/` 并经 `DatabaseInitializer` 注册；所有业务查询与变更严格遵循 RBAC（部门任职 + 楼栋数据隔离；**片区 `region_id` 仅用于组织与筛选，不是数据权限边界**）。
+- **管理后台**：默认使用 `admin-vben/`（Vue Vben Admin v5），认证 Pinia store ID 保持 `vben-auth`（避免与 `@legacy-admin/stores/auth` 冲突），动态路由组件使用标准 `() => import(...)`。
+- **验证与诚实汇报**：行为变更须有对应测试并实际跑通，禁止删测试或放宽断言；网页/前端验证默认走 `ego-browser` Skill；涉及 PostgreSQL、OpenSandbox、MCP 或外部服务的未实测行为，汇报时必须标明「未运行时验证」。
+- **本地提交**：每完成一轮独立任务或修复且验证通过后，自动提交到本地 Git（仅 `git add` 明确修改路径，不用 `git add -A` / `git add .`，提交信息写清改了什么）；推送远程 GitHub 按红线须先经用户确认。
 
-## 项目约定
-
-- **技术栈**：Spring Boot ERP 后端（`java-backend/`）、FastAPI + DeepAgents/LangGraph 智能体与 MCP 层（`src/`）、Vue 3 前端（后台 `admin-vben/`，对话端与大屏 `frontend/`）、OpenSandbox 执行环境。
-- **数据库与权限**：统一使用 PostgreSQL，初始化与增量 SQL 维护在 `java-backend/src/main/resources/db/` 并通过 `DatabaseInitializer` 注册；涉及业务查询与变更须遵循 RBAC 与空间三级架构（区域—楼栋—点位）的数据隔离约束。
-- **前端约定**：后台管理默认使用 `admin-vben/`（Vue Vben Admin v5），认证 Pinia store ID 保持 `vben-auth`（避免与复用旧模块 `@legacy-admin/stores/auth` 冲突），动态路由组件使用标准 `() => import(...)`。
-- **并行协作**：多 agent 并行调度前先对齐 `docs/`、`CONTEXT.md` 与项目现状，避免重复或冲突方案。
-
-## 常用命令
-
-```bash
-# Java 后端编译与测试
-mvn -f java-backend/pom.xml -DskipTests compile
-mvn -f java-backend/pom.xml test
-
-# Python 单元测试
-PYTHONPATH=src python -m unittest discover -s tests -p "test_*.py"
-
-# 前端开发与构建（frontend/ 代理 admin-vben、agent、display）
-cd frontend && npm run dev:admin      # 后台管理（Vben v5），http://127.0.0.1:4001/admin/
-cd frontend && npm run build:admin    # 构建 Vben v5 后台
-cd frontend && npm run dev:agent      # Agent 对话端，http://127.0.0.1:4100
-cd frontend && npm run test:agent     # Agent vitest
-cd frontend && npm run dev:display    # 大厅大屏，http://127.0.0.1:4200/display/
-cd frontend && npm test && npm run build
-
-# 启动全部本地服务
-.\.venv\Scripts\python.exe .\start_web.py
-```
+## 按需查阅
+- 消防安全运营领域术语、生命周期状态、合规口径与禁用词 → 读 `CONTEXT.md`
+- 常用编译/测试/启动命令、核心文档与 ADR 索引、以及当日方案归档规范（`docs/YYYYMMDD/`）→ 读 `docs/README.md`
+- 完成多轮功能迭代后，或用户提及「审查代码」/ 触发 `/check` 时 → 按 `.agents/skills/check/SKILL.md` 执行代码与前后端质量审查（默认只审不改，末尾自动跑受影响模块测试并输出 P0/P1/P2 分级报告）
+- 需对 `/check` 审查结果执行闭环修复，或用户提及「修复审查问题」/ 触发 `/fix` 时 → 按 `.agents/skills/fix/SKILL.md` 执行（按 P0 → P1 → P2 分批修复，每轮过编译/测试门禁、重跑 `/check` 并自动本地 `git commit`，直至清空）
+- 需对当前项目做发散性产品、功能合理性与三端展示审视，或触发 `/make_better` 时 → 按 `.agents/skills/make_better/SKILL.md` 执行（只出提案不改代码，立足代码/领域事实并按需用 `ego-browser` 实机巡检）
