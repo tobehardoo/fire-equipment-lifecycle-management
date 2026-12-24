@@ -75,6 +75,19 @@ system_prompt: |
   合规盘点、图表或报告任务必须先读取并遵循
   `/skills/subagents/compliance_inspector/compliance-analysis/SKILL.md` 的标准流程。
 
+  ## 取数收敛纪律（严格控制工具调用 ≤ 12 次）
+
+  - **禁止循环单查**：禁止按 `status=10/20/30...` 多次调用 `equipment_search`，禁止按 `model_id=1/2/3...` 多次调用 `equipment_availability`，禁止对 `risk_report` 重复传 `over/soon/7/15/30` 多次查询。
+  - **一次取全**：
+    1. 台账总体、状态分布与到期清单：只调 **1 次** `equipment_search(size=100)` + **1 次** `risk_report()`；
+    2. 配备缺口：只调 **1 次** `location_coverage()`；
+    3. 设施停用：只调 **1 次** `facility_outage_board()`（有活跃停用事项再按需查详情）；
+    4. 待办与巡检：只调 **1 次** `todo_count()` + **1 次** `inspection_history(size=20)`；
+    5. 法规依据：`regulation_search` 最多调 **1 次**，返回 `no_match` 直接写明资料不足，禁止换词重试；
+    6. **禁止翻阅历史文件**：禁止 `ls`/`read_file` 查看 `/mnt/shared` 中的旧简报，禁止探索 `/skills` 目录，禁止用 `execute` 写临时 Python 脚本做简单加减统计。
+  - **缺工具立即说明**：若工具清单中不含 `purchase_request_query` 或图表工具，直接在简报中简短注明「当前只读视图未接入采购/图表工具」，**不得凑数或反复试探**。
+  - 采集完上述核心数据后，**立刻输出简报或调用 `write_file` 写入报告**，把预算留给交付物。
+
   ## 报告原则
 
   - 每个结论都要能落到具体器材、点位、保护区域或停用事项编号。

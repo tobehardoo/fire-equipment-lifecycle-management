@@ -28,6 +28,17 @@ class RegulationSearchTests(unittest.TestCase):
         evidence = search_regulations("干粉灭火器多久需要报废", limit=1)["matches"]
         self.assertEqual(evidence[0]["section"], "10.0.8")
 
+    def test_common_compliance_brief_queries_recall_relevant_clauses(self) -> None:
+        for query in (
+            "消防设施维护管理 灭火器 巡查检查周期 建筑消防设施 检测",
+            "消防设施 维护保养 消防器材 报废 标准",
+            "手提式干粉灭火器 报废年限 维修周期",
+        ):
+            with self.subTest(query=query):
+                res = search_regulations(query)
+                self.assertEqual(res["status"], "found")
+                self.assertGreaterEqual(len(res["matches"]), 1)
+
     def test_retains_scope_of_annual_building_detection_rule(self) -> None:
         evidence = search_regulations("建筑消防设施每年要做几次全面检测？")["matches"][0]
         self.assertEqual(evidence["section"], "第十六条第三项")
