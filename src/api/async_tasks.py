@@ -37,8 +37,10 @@ _INTERNAL_ARTIFACT_LINE_PATTERN = re.compile(
 )
 REPORT_REQUEST_PATTERN = re.compile(r"(?:报告|报表|分析报告|markdown)|\breport\b", re.IGNORECASE)
 REPORT_REQUEST_NEGATION_PATTERN = re.compile(
-    r"(?:不要|无需|不需要|不用|不生成|不提供|不输出)[^。！？\n]{0,12}"
-    r"(?:报告|报表|分析报告|markdown)|(?:no|without|不要)\s+\breport",
+    r"(?:不要|无需|不需要|不用|不生成|不提供|不输出)[^。！？\n]{0,16}"
+    r"(?:报告|报表|分析报告|markdown|写入文件|文件|下载入口)"
+    r"|直接输出[^。！？\n]{0,12}(?:正文|文本)"
+    r"|(?:no|without|不要)\s+\breport",
     re.IGNORECASE,
 )
 REPORT_PATH_LINE_PATTERN = re.compile(

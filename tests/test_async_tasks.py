@@ -113,6 +113,37 @@ class AsyncTaskStatusTests(unittest.IsolatedAsyncioTestCase):
         register.assert_awaited_once_with("task-1", REPORT_PATH)
         self.assertEqual(publish.await_args.kwargs["report"]["report_id"], "b" * 32)
 
+    async def test_inline_markdown_brief_without_file_is_not_discarded_as_error(self) -> None:
+        """对话直接输出 Markdown 正文（不要写入文件）时不得误判失败或丢弃正文。"""
+        client = SimpleNamespace(
+            runs=SimpleNamespace(list=AsyncMock(return_value=[{"status": "success", "run_id": "run-brief"}])),
+            threads=SimpleNamespace(
+                get_state=AsyncMock(
+                    return_value=SimpleNamespace(
+                        values={
+                            "messages": [
+                                {
+                                    "role": "human",
+                                    "content": "生成「今日消防值班简报」。请在对话中直接输出简报正文（Markdown 格式文本即可，不要写入文件、不要登记下载入口）。",
+                                },
+                                {"role": "assistant", "content": "# 今日消防值班简报\n\n在册 46 台。"},
+                            ]
+                        }
+                    )
+                )
+            ),
+        )
+        with (
+            patch("api.async_tasks.get_client", return_value=client),
+            patch("api.async_tasks.agent_loader.publish_async_task_result", new=AsyncMock(return_value=True)) as publish,
+        ):
+            response = await get_async_task_status("task-1", user_id="u1")
+
+        self.assertEqual(response.status, "success")
+        self.assertIsNone(response.error)
+        self.assertIn("# 今日消防值班简报", response.result)
+        self.assertFalse(publish.await_args.kwargs["failed"])
+
     async def test_chart_only_task_does_not_require_or_publish_report(self) -> None:
         """只要求图表时，成功终态不能凭空出现报告下载入口。"""
         artifact_id = "c" * 32
