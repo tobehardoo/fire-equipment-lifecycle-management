@@ -28,7 +28,7 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_project_dotenv(PROJECT_ROOT, override=True)
+load_project_dotenv(PROJECT_ROOT)
 MODEL_KEY_REQUIRED_MESSAGE = "尚未配置 DeepSeek API Key，请联系管理员"
 
 

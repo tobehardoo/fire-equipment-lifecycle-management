@@ -199,39 +199,21 @@ const selectedFloors = computed(() => {
 
 const statusBars = computed(() => {
   const r = campusRisk.value;
-  const max = Math.max(1, r.total);
-  const rc = riskReport.value?.riskCounts;
-  const normal = rc?.NORMAL ?? r.normal;
-  const dueSoon = rc?.DUE_SOON ?? r.dueSoon;
-  const overdue = (rc?.OVER ?? r.overdue) + (rc?.AGED ?? 0);
-  const abnormal = r.abnormal;
-  const denom = Math.max(1, normal + dueSoon + overdue + abnormal, max);
+  // 统一使用已绑定点位口径（r），与卡片标题“已绑定点位器材状态”一致。
+  const denom = Math.max(1, r.total);
   return [
-    { label: "在用正常", value: normal, pct: Math.round((normal / denom) * 100), color: "var(--c-ok)" },
-    { label: "临期预警", value: dueSoon, pct: Math.round((dueSoon / denom) * 100), color: "var(--c-warn)" },
-    { label: "超期超龄", value: overdue, pct: Math.round((overdue / denom) * 100), color: "var(--c-danger)" },
-    { label: "维保异常", value: abnormal, pct: Math.round((abnormal / denom) * 100), color: "var(--c-outage)" },
+    { label: "在用正常", value: r.normal, pct: Math.round((r.normal / denom) * 100), color: "var(--c-ok)" },
+    { label: "临期预警", value: r.dueSoon, pct: Math.round((r.dueSoon / denom) * 100), color: "var(--c-warn)" },
+    { label: "超期超龄", value: r.overdue, pct: Math.round((r.overdue / denom) * 100), color: "var(--c-danger)" },
+    { label: "维保异常", value: r.abnormal, pct: Math.round((r.abnormal / denom) * 100), color: "var(--c-outage)" },
   ];
 });
 
-const trendSvgPoints = computed(() => {
+const latestTrendRate = computed<number | null>(() => {
   const days = trends.value?.days ?? [];
-  if (days.length < 2) return { line: "", area: "", latestRate: null as number | null };
-  const rates = days.map((d) =>
-    d.inspectionsDue > 0 ? Math.min(100, Math.round((d.inspectionsOnTime / d.inspectionsDue) * 100)) : 100,
-  );
-  const w = 220;
-  const h = 56;
-  const pts = rates.map((rate, i) => {
-    const x = (i / (rates.length - 1)) * w;
-    const y = h - (rate / 100) * (h - 8) - 4;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  return {
-    line: pts.join(" "),
-    area: `0,${h} ${pts.join(" ")} ${w},${h}`,
-    latestRate: rates[rates.length - 1] ?? null,
-  };
+  if (days.length < 2) return null;
+  const last = days[days.length - 1]!;
+  return last.inspectionsDue > 0 ? Math.min(100, Math.round((last.inspectionsOnTime / last.inspectionsDue) * 100)) : 100;
 });
 
 async function refreshPublicData() {
@@ -263,7 +245,7 @@ async function refreshAuthData() {
     return;
   }
   const signal = controller?.signal;
-  const [cov, tr, rr, fb, ms] = await Promise.all([
+  const settled = await Promise.allSettled([
     getComplianceCoverage(signal),
     getComplianceTrends(30, signal),
     getComplianceRiskReport(signal),
@@ -271,11 +253,11 @@ async function refreshAuthData() {
     getMaintenanceSummary(signal),
   ]);
   if (signal?.aborted) return;
-  coverage.value = cov;
-  trends.value = tr;
-  riskReport.value = rr;
-  facilityBoard.value = fb;
-  maintenanceSummary.value = ms;
+  if (settled[0].status === "fulfilled") coverage.value = settled[0].value;
+  if (settled[1].status === "fulfilled") trends.value = settled[1].value;
+  if (settled[2].status === "fulfilled") riskReport.value = settled[2].value;
+  if (settled[3].status === "fulfilled") facilityBoard.value = settled[3].value;
+  if (settled[4].status === "fulfilled") maintenanceSummary.value = settled[4].value;
 }
 
 async function refreshAll(triggerWave = false) {
@@ -310,7 +292,6 @@ function submitCommand() {
 async function handleLoginSuccess() {
   loginOpen.value = false;
   await runtime.bootstrap();
-  await refreshAuthData();
 }
 
 async function handleLogout() {
@@ -483,7 +464,7 @@ onBeforeUnmount(() => {
             <span>30 天合规趋势</span>
             <div class="seg-group mini" role="group" aria-label="趋势指标切换">
               <button type="button" :class="{ active: trendMode === 'rate' }" @click="trendMode = 'rate'">
-                按期率{{ trendSvgPoints.latestRate !== null ? ` ${trendSvgPoints.latestRate}%` : "" }}
+                按期率{{ latestTrendRate !== null ? ` ${latestTrendRate}%` : "" }}
               </button>
               <button type="button" :class="{ active: trendMode === 'gap' }" @click="trendMode = 'gap'">缺口</button>
             </div>
